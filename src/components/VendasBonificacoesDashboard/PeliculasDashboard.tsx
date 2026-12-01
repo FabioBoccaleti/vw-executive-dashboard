@@ -355,10 +355,10 @@ export function PeliculasDashboard({ onBack, onOpenCadastros }: PeliculasDashboa
   useEffect(() => {
     loadPeliculasRows().then(r => { setRows(r); setLoading(false); });
     loadPeliculasVendedores().then(list => {
-      setCadastroVendedores(list.map(v => v.nome));
+      setCadastroVendedores(list.filter(v => v.ativo !== false).map(v => v.nome));
       setVendedoresCompletos(list.map(v => ({ nome: v.nome, cargo: v.cargo })));
     });
-    loadPeliculasVendedoresAcessorios().then(list => setCadastroVendedoresAcessorios(list.map(v => v.nome)));
+    loadPeliculasVendedoresAcessorios().then(list => setCadastroVendedoresAcessorios(list.filter(v => v.ativo !== false).map(v => v.nome)));
     loadPeliculasProdutos().then(list => setCadastroProdutos(list.map(p => p.nome)));
     loadPeliculasAliquotas().then(list => {
       const TIPOS = ['iss', 'pis', 'cofins'];
@@ -1024,6 +1024,7 @@ export function PeliculasDashboard({ onBack, onOpenCadastros }: PeliculasDashboa
                                     </span>
                                   ) : isSelector ? (
                                     <select
+                                      aria-label={col.label}
                                       value={val}
                                       onChange={e => changeField(col.key, e.target.value)}
                                       className={`w-full bg-white border rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 ${
@@ -1031,6 +1032,9 @@ export function PeliculasDashboard({ onBack, onOpenCadastros }: PeliculasDashboa
                                       }`}
                                     >
                                       <option value="">— selecione —</option>
+                                      {col.key !== 'produto' && val && val === row[col.key] && !selectorOptions.includes(val) && (
+                                        <option value={val} disabled>{val}</option>
+                                      )}
                                       {selectorOptions.map(opt => (
                                         <option key={opt} value={opt}>{opt}</option>
                                       ))}
@@ -1442,7 +1446,7 @@ export function PeliculasDashboard({ onBack, onOpenCadastros }: PeliculasDashboa
               {/* Vendedor */}
               <div className="flex flex-col gap-1">
                 <label className="text-xs font-semibold text-slate-600">Vendedor <span className="text-red-500">*</span></label>
-                <select value={registerDraft.vendedor} onChange={e => setRegisterDraft(p => ({ ...p, vendedor: e.target.value }))} className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white">
+                <select aria-label="Vendedor" value={registerDraft.vendedor} onChange={e => setRegisterDraft(p => ({ ...p, vendedor: e.target.value }))} className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white">
                   <option value="">Selecione...</option>
                   {cadastroVendedores.map(v => <option key={v} value={v}>{v}</option>)}
                 </select>
@@ -1450,7 +1454,7 @@ export function PeliculasDashboard({ onBack, onOpenCadastros }: PeliculasDashboa
               {/* Vendedor de Acessórios */}
               <div className="flex flex-col gap-1">
                 <label className="text-xs font-semibold text-slate-600">Vendedor de Acessórios <span className="text-red-500">*</span></label>
-                <select value={registerDraft.vendedorAcessorios} onChange={e => setRegisterDraft(p => ({ ...p, vendedorAcessorios: e.target.value }))} className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white">
+                <select aria-label="Vendedor de Acessórios" value={registerDraft.vendedorAcessorios} onChange={e => setRegisterDraft(p => ({ ...p, vendedorAcessorios: e.target.value }))} className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white">
                   <option value="">Selecione...</option>
                   {cadastroVendedoresAcessorios.map(v => <option key={v} value={v}>{v}</option>)}
                 </select>

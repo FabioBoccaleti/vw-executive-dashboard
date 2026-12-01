@@ -136,11 +136,15 @@ export async function savePrestadores(items: Prestador[]): Promise<boolean> {
 // ── Películas: Vendedores ──────────────────────────────────────────────────────
 const KEY_PELICULAS_VENDEDORES = 'peliculas_cadastro_vendedores';
 
-export async function loadPeliculasVendedores(): Promise<Vendedor[]> {
-  return (await kvGet<Vendedor[]>(KEY_PELICULAS_VENDEDORES)) ?? [];
+export interface VendedorPeliculas extends Vendedor {
+  ativo?: boolean;
 }
 
-export async function savePeliculasVendedores(items: Vendedor[]): Promise<boolean> {
+export async function loadPeliculasVendedores(): Promise<VendedorPeliculas[]> {
+  return (await kvGet<VendedorPeliculas[]>(KEY_PELICULAS_VENDEDORES)) ?? [];
+}
+
+export async function savePeliculasVendedores(items: VendedorPeliculas[]): Promise<boolean> {
   return kvSet(KEY_PELICULAS_VENDEDORES, items);
 }
 
@@ -195,11 +199,15 @@ export interface VendedorAcessorios {
   nome: string;
 }
 
-export async function loadPeliculasVendedoresAcessorios(): Promise<VendedorAcessorios[]> {
-  return (await kvGet<VendedorAcessorios[]>(KEY_PELICULAS_VENDEDORES_ACESSORIOS)) ?? [];
+export interface VendedorAcessoriosPeliculas extends VendedorAcessorios {
+  ativo?: boolean;
 }
 
-export async function savePeliculasVendedoresAcessorios(items: VendedorAcessorios[]): Promise<boolean> {
+export async function loadPeliculasVendedoresAcessorios(): Promise<VendedorAcessoriosPeliculas[]> {
+  return (await kvGet<VendedorAcessoriosPeliculas[]>(KEY_PELICULAS_VENDEDORES_ACESSORIOS)) ?? [];
+}
+
+export async function savePeliculasVendedoresAcessorios(items: VendedorAcessoriosPeliculas[]): Promise<boolean> {
   return kvSet(KEY_PELICULAS_VENDEDORES_ACESSORIOS, items);
 }
 
@@ -243,10 +251,14 @@ export async function savePeliculasDsr(items: DsrConfig[]): Promise<boolean> {
 // ── Estética: Vendedores ───────────────────────────────────────────────────────
 const KEY_ESTETICA_VENDEDORES = 'estetica_cadastro_vendedores';
 
-export async function loadEsteticaVendedores(): Promise<Vendedor[]> {
-  return (await kvGet<Vendedor[]>(KEY_ESTETICA_VENDEDORES)) ?? [];
+export interface VendedorEstetica extends Vendedor {
+  ativo?: boolean;
 }
-export async function saveEsteticaVendedores(items: Vendedor[]): Promise<boolean> {
+
+export async function loadEsteticaVendedores(): Promise<VendedorEstetica[]> {
+  return (await kvGet<VendedorEstetica[]>(KEY_ESTETICA_VENDEDORES)) ?? [];
+}
+export async function saveEsteticaVendedores(items: VendedorEstetica[]): Promise<boolean> {
   return kvSet(KEY_ESTETICA_VENDEDORES, items);
 }
 
@@ -287,10 +299,14 @@ export async function saveEsteticaProdutos(items: ProdutoServico[]): Promise<boo
 // ── Estética: Vendedores de Acessórios ────────────────────────────────────────
 const KEY_ESTETICA_VENDEDORES_ACESSORIOS = 'estetica_cadastro_vendedores_acessorios';
 
-export async function loadEsteticaVendedoresAcessorios(): Promise<VendedorAcessorios[]> {
-  return (await kvGet<VendedorAcessorios[]>(KEY_ESTETICA_VENDEDORES_ACESSORIOS)) ?? [];
+export interface VendedorServicoEstetica extends VendedorAcessorios {
+  ativo?: boolean;
 }
-export async function saveEsteticaVendedoresAcessorios(items: VendedorAcessorios[]): Promise<boolean> {
+
+export async function loadEsteticaVendedoresAcessorios(): Promise<VendedorServicoEstetica[]> {
+  return (await kvGet<VendedorServicoEstetica[]>(KEY_ESTETICA_VENDEDORES_ACESSORIOS)) ?? [];
+}
+export async function saveEsteticaVendedoresAcessorios(items: VendedorServicoEstetica[]): Promise<boolean> {
   return kvSet(KEY_ESTETICA_VENDEDORES_ACESSORIOS, items);
 }
 

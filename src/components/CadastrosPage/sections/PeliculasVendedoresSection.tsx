@@ -7,12 +7,12 @@ import {
   loadPeliculasVendedores,
   savePeliculasVendedores,
   CARGOS_VENDEDOR_PELICULAS as CARGOS_VENDEDOR,
-  type Vendedor,
+  type VendedorPeliculas,
   type CargoVendedor,
 } from '../cadastrosStorage';
 
 export function PeliculasVendedoresSection() {
-  const [items, setItems] = useState<Vendedor[]>([]);
+  const [items, setItems] = useState<VendedorPeliculas[]>([]);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [novoNome, setNovoNome] = useState('');
@@ -23,19 +23,24 @@ export function PeliculasVendedoresSection() {
   const [editCodigo, setEditCodigo] = useState('');
   const [editCargo, setEditCargo] = useState<CargoVendedor>('Vendedor');
 
-  const sortAlpha = (list: Vendedor[]) =>
+  const sortAlpha = (list: VendedorPeliculas[]) =>
     [...list].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
 
   useEffect(() => {
     loadPeliculasVendedores().then(d => { setItems(sortAlpha(d)); setLoading(false); });
   }, []);
 
-  const persist = async (updated: Vendedor[]) => {
+  const persist = async (updated: VendedorPeliculas[]): Promise<boolean> => {
     setSaving(true);
     try {
       const ok = await savePeliculasVendedores(updated);
       if (!ok) toast.error('Erro ao salvar.');
       else setItems(updated);
+      return ok;
+    } catch (error) {
+      console.error('Erro ao salvar vendedores de películas:', error);
+      toast.error('Erro ao salvar.');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -49,7 +54,7 @@ export function PeliculasVendedoresSection() {
       toast.error('Já existe um vendedor com esse código.');
       return;
     }
-    await persist(sortAlpha([...items, { id: crypto.randomUUID(), codigo, nome, cargo: novoCargo }]));
+    if (!await persist(sortAlpha([...items, { id: crypto.randomUUID(), codigo, nome, cargo: novoCargo }]))) return;
     setNovoNome('');
     setNovoCodigo('');
     toast.success('Vendedor cadastrado');
@@ -63,14 +68,20 @@ export function PeliculasVendedoresSection() {
       toast.error('Já existe um vendedor com esse código.');
       return;
     }
-    await persist(sortAlpha(items.map(i => i.id === editingId ? { ...i, codigo, nome, cargo: editCargo } : i)));
+    if (!await persist(sortAlpha(items.map(i => i.id === editingId ? { ...i, codigo, nome, cargo: editCargo } : i)))) return;
     setEditingId(null);
     toast.success('Vendedor atualizado');
   };
 
   const remove = async (id: string) => {
-    await persist(items.filter(i => i.id !== id));
-    toast.success('Vendedor removido');
+    if (await persist(items.filter(i => i.id !== id))) toast.success('Vendedor removido');
+  };
+
+  const toggleAtivo = async (item: VendedorPeliculas) => {
+    const ativo = item.ativo === false;
+    if (await persist(items.map(i => i.id === item.id ? { ...i, ativo } : i))) {
+      toast.success(ativo ? 'Vendedor ativado' : 'Vendedor inativado');
+    }
   };
 
   if (loading) return <div className="text-slate-400 text-sm py-8 text-center">Carregando...</div>;
@@ -100,12 +111,13 @@ export function PeliculasVendedoresSection() {
               <th className="text-white text-left px-4 py-3 text-xs font-semibold w-32">Código</th>
               <th className="text-white text-left px-4 py-3 text-xs font-semibold">Nome</th>
               <th className="text-white text-left px-4 py-3 text-xs font-semibold">Cargo</th>
-              <th className="text-white text-center px-4 py-3 text-xs font-semibold w-24">Ações</th>
+              <th className="text-white text-left px-4 py-3 text-xs font-semibold">Status</th>
+              <th className="text-white text-center px-4 py-3 text-xs font-semibold">Ações</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 && (
-              <tr><td colSpan={4} className="text-center text-slate-400 text-xs py-8">Nenhum vendedor cadastrado</td></tr>
+              <tr><td colSpan={5} className="text-center text-slate-400 text-xs py-8">Nenhum vendedor cadastrado</td></tr>
             )}
             {items.map((item, idx) => (
               <tr key={item.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
@@ -131,6 +143,9 @@ export function PeliculasVendedoresSection() {
                     </select>
                   ) : item.cargo}
                 </td>
+                <td className="px-4 py-2 text-xs text-slate-700">
+                  {item.ativo === false ? 'Inativo' : 'Ativo'}
+                </td>
                 <td className="px-4 py-2">
                   <div className="flex items-center justify-center gap-1.5">
                     {editingId === item.id ? (
@@ -140,8 +155,11 @@ export function PeliculasVendedoresSection() {
                       </>
                     ) : (
                       <>
-                        <button onClick={() => { setEditingId(item.id); setEditNome(item.nome); setEditCodigo(item.codigo ?? ''); setEditCargo(item.cargo); }} className="text-blue-500 hover:text-blue-700 p-1 rounded"><Pencil className="w-3.5 h-3.5" /></button>
-                        <button onClick={() => remove(item.id)} className="text-red-400 hover:text-red-600 p-1 rounded"><Trash2 className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => toggleAtivo(item)} disabled={saving} className="text-indigo-600 hover:text-indigo-800 p-1 rounded" aria-label={`${item.ativo === false ? 'Ativar' : 'Inativar'} ${item.nome}`}>
+                          {item.ativo === false ? 'Ativar' : 'Inativar'}
+                        </button>
+                        <button onClick={() => { setEditingId(item.id); setEditNome(item.nome); setEditCodigo(item.codigo ?? ''); setEditCargo(item.cargo); }} disabled={saving} className="text-blue-500 hover:text-blue-700 p-1 rounded"><Pencil className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => remove(item.id)} disabled={saving} className="text-red-400 hover:text-red-600 p-1 rounded"><Trash2 className="w-3.5 h-3.5" /></button>
                       </>
                     )}
                   </div>
