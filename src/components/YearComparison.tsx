@@ -3,9 +3,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ChevronDown, ChevronUp, TrendingUp, TrendingDown, ArrowLeft } from "lucide-react"
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect } from "react"
 import { loadMetricsData, loadDREData, loadSharedMetricsData, type Department, type Brand } from "@/lib/dataStorage"
 import { getBrandConfig } from "@/lib/brands"
+import { subscribeBaseGerencialUpdated } from "@/components/BaseGerencialDashboard/baseGerencialEvents"
+import { loadYearComparisonDre } from "@/components/yearComparisonDreSource"
 import { ChartContainer, ChartTooltip } from "@/components/ui/chart"
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line } from "recharts"
 
@@ -50,8 +52,32 @@ export function YearComparison({ onBack, initialYear1 = 2025, initialYear2 = 202
   // Carregar dados dos dois anos com o departamento selecionado e marca
   const data1 = useMemo(() => loadMetricsData(year1, selectedDepartmentFilter as Department, brand), [year1, selectedDepartmentFilter, brand])
   const data2 = useMemo(() => loadMetricsData(year2, selectedDepartmentFilter as Department, brand), [year2, selectedDepartmentFilter, brand])
-  const dre1 = useMemo(() => loadDREData(year1, selectedDepartmentFilter as Department, brand), [year1, selectedDepartmentFilter, brand])
-  const dre2 = useMemo(() => loadDREData(year2, selectedDepartmentFilter as Department, brand), [year2, selectedDepartmentFilter, brand])
+  const legacyDre1 = useMemo(() => loadDREData(year1, selectedDepartmentFilter as Department, brand), [year1, selectedDepartmentFilter, brand])
+  const legacyDre2 = useMemo(() => loadDREData(year2, selectedDepartmentFilter as Department, brand), [year2, selectedDepartmentFilter, brand])
+  const [loadedDre, setLoadedDre] = useState<{ key: string; dre1: any[] | null; dre2: any[] | null } | null>(null)
+  const [baseGerencialRevision, setBaseGerencialRevision] = useState(0)
+  const dreKey = `${brand}_${selectedDepartmentFilter}_${year1}_${year2}_${baseGerencialRevision}`
+
+  useEffect(() => subscribeBaseGerencialUpdated(() => {
+    setBaseGerencialRevision(revision => revision + 1)
+  }), [])
+
+  useEffect(() => {
+    let cancelled = false
+    const department = selectedDepartmentFilter as Department
+    Promise.all([
+      loadYearComparisonDre(year1, department, brand),
+      loadYearComparisonDre(year2, department, brand),
+    ])
+      .then(([loaded1, loaded2]) => {
+        if (!cancelled) setLoadedDre({ key: dreKey, dre1: loaded1, dre2: loaded2 })
+      })
+      .catch(error => console.warn('⚠️ Erro ao carregar DRE da comparação de anos:', error))
+    return () => { cancelled = true }
+  }, [dreKey])
+
+  const dre1 = loadedDre?.key === dreKey ? loadedDre.dre1 : legacyDre1
+  const dre2 = loadedDre?.key === dreKey ? loadedDre.dre2 : legacyDre2
 
   const toggleSection = (section: string) => {
     const newExpanded = new Set(expandedSections)
