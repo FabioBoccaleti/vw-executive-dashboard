@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Users, Car, CalendarCog, Receipt, Boxes } from 'lucide-react';
+import { Users, Car, CalendarCog, Receipt, Boxes, UserCog } from 'lucide-react';
 import { VeiculosRegrasPage } from './VeiculosRegrasPage';
 import { VendedoresRemuneracaoPage } from './VendedoresRemuneracaoPage';
 import { VendasDsrSection } from './VendasDsrSection';
 import { AliquotasImpostoSection } from './AliquotasImpostoSection';
 import { RemuneracaoProdutosSection } from './RemuneracaoProdutosSection';
+import { GerentesSupervisoresSection } from './GerentesSupervisoresSection';
 
-type SectionId = 'vendedores' | 'remuneracaoProdutos' | 'veiculos' | 'dsr' | 'aliquotas';
+type SectionId = 'vendedores' | 'gerentesSupervisores' | 'remuneracaoProdutos' | 'veiculos' | 'dsr' | 'aliquotas';
 
 interface MenuItem {
   id: SectionId;
@@ -21,6 +22,12 @@ const MENU_ITEMS: MenuItem[] = [
     label: 'Vendedores e Regra de Remuneração de Venda de Veículos',
     description: 'Percentuais de comissão e bônus de produtividade por modalidade de venda',
     icon: <Users className="w-5 h-5" />,
+  },
+  {
+    id: 'gerentesSupervisores',
+    label: 'Cadastro de Gerente / Supervisor',
+    description: 'Gestores, departamentos sob gestão e regra de pagamento de comissão',
+    icon: <UserCog className="w-5 h-5" />,
   },
   {
     id: 'remuneracaoProdutos',
@@ -95,6 +102,8 @@ export function CadastrosVWPage() {
 
           {/* Placeholders — conteúdo será implementado futuramente */}
           {activeSection === 'vendedores' && <VendedoresRemuneracaoPage />}
+
+          {activeSection === 'gerentesSupervisores' && <GerentesSupervisoresSection />}
 
           {activeSection === 'remuneracaoProdutos' && <RemuneracaoProdutosSection />}
 

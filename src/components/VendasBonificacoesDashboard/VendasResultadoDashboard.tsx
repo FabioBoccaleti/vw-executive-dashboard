@@ -23,6 +23,7 @@ import { loadModelos, loadRegras, getRegra, type VeiculoModelo, type VeiculoRegr
 import { loadJurosRotativoRows, type JurosRotativoRow } from './jurosRotativoStorage';
 import { loadVendasRows, type VendasRow as BlindagemRow } from './vendasStorage';
 import { loadRegistroRows, type RegistroVendasRow } from './registroVendasStorage';
+import { loadGerentesSupervisores, isComissaoBloqueada, type GerenteSupervisor } from './gerentesSupervisoresStorage';
 
 // ─── Helpers numéricos ────────────────────────────────────────────────────────
 function n(v: string | null | undefined): number {
@@ -108,8 +109,8 @@ function getDsrPct(configs: VendasDsrConfig[], dateStr: string): number {
   return cfg ? (parseFloat(cfg.percentual) || 0) : 0;
 }
 
-function calcRow(r: VendasResultadoRow, isDireta = false, isUsados = false, aliquotaBonPct = 0, dsrPct = 0) {
-  const isSemComissao      = isUsados && (r.vendedor ?? '').trim().toUpperCase() === VENDEDOR_SEM_COMISSAO_USADOS;
+function calcRow(r: VendasResultadoRow, isDireta = false, isUsados = false, aliquotaBonPct = 0, dsrPct = 0, semComissao = false) {
+  const isSemComissao      = semComissao || (isUsados && (r.vendedor ?? '').trim().toUpperCase() === VENDEDOR_SEM_COMISSAO_USADOS);
   const comissaoBruta      = isDireta ? n(r.valorVenda) * n(r.pctComissao) / 100 : 0;
   const impostosBase       = isUsados ? calcImpostosUsados(n(r.valorVenda), n(r.valorCusto)) : n(r.impostos);
   const recLiq             = isDireta ? comissaoBruta - impostosBase : n(r.valorVenda) - impostosBase;
@@ -645,6 +646,13 @@ export default function VendasResultadoDashboard() {
   const blindagemMapRef = useRef<Map<string, string>>(new Map());
   const [remuneracao, setRemuneracao] = useState<RemuneracaoData | null>(null);
   const remuneracaoRef = useRef<RemuneracaoData | null>(null);
+  const [gerentes, setGerentes] = useState<GerenteSupervisor[]>([]);
+
+  // Gerente/Supervisor com "não pagar comissão" (ou regra fixa de Usados): zera Comissão, DSR, Provisões e Encargos.
+  const isSemComissaoRow = useCallback((r: VendasResultadoRow) =>
+    (activeTab === 'usados' && (r.vendedor ?? '').trim().toUpperCase() === VENDEDOR_SEM_COMISSAO_USADOS) ||
+    isComissaoBloqueada(gerentes, r.vendedor, activeTab, r.dataVenda),
+  [gerentes, activeTab]);
 
   useEffect(() => {
     if (activeTab === 'novos') {
@@ -725,6 +733,7 @@ export default function VendasResultadoDashboard() {
     });
     loadRemuneracao().then(r => { remuneracaoRef.current = r; setRemuneracao(r); });
     loadVendasDsr().then(setDsrConfigs);
+    loadGerentesSupervisores().then(setGerentes);
     loadVendasRows().then(bRows => {
       const bMap = buildBlindagemMap(bRows);
       blindagemMapRef.current = bMap;
@@ -855,7 +864,8 @@ export default function VendasResultadoDashboard() {
       const tabLabel = SUB_TABS.find(t => t.id === activeTab)?.label ?? activeTab;
       const monthLabel = filterMonth ? MONTHS[filterMonth - 1] : 'Ano-todo';
       const sheetName = `${tabLabel.slice(0, 20)} - ${monthLabel}-${filterYear}`.slice(0, 31);
-      await exportToExcel(filteredRows, sheetName, `${activeTab}_resultado_${filterYear}_${monthLabel}.xlsx`, isDireta, isUsados, aliquotaBonPct, totals, filteredRows.length);
+      const exportRows = filteredRows.map(r => (isSemComissaoRow(r) ? { ...r, comissaoVenda: '0', dsr: '0' } : r));
+      await exportToExcel(exportRows, sheetName, `${activeTab}_resultado_${filterYear}_${monthLabel}.xlsx`, isDireta, isUsados, aliquotaBonPct, totals, filteredRows.length);
       toast.success('Arquivo Excel gerado!');
     } catch (err) {
       console.error(err);
@@ -903,23 +913,23 @@ export default function VendasResultadoDashboard() {
     const totCortesiaEmplacamento  = isUsados ? 0 : sum('cortesiaEmplacamento');
     const totCortesiaTransferencia = isUsados ? sum('cortesiaTransferencia') : 0;
     const totComissaoVenda         = filteredRows.reduce((acc, r) => {
-      if (isUsados && (r.vendedor ?? '').trim().toUpperCase() === VENDEDOR_SEM_COMISSAO_USADOS) return acc;
+      if (isSemComissaoRow(r)) return acc;
       return acc + n(r.comissaoVenda);
     }, 0);
     const totDsr                   = filteredRows.reduce((acc, r) => {
-      if (isUsados && (r.vendedor ?? '').trim().toUpperCase() === VENDEDOR_SEM_COMISSAO_USADOS) return acc;
+      if (isSemComissaoRow(r)) return acc;
       const pct = getDsrPct(dsrConfigs, r.dataVenda);
       return acc + n(r.comissaoVenda) * pct / 100;
     }, 0);
     const totProvisoes             = filteredRows.reduce((acc, r) => {
-      if (isUsados && (r.vendedor ?? '').trim().toUpperCase() === VENDEDOR_SEM_COMISSAO_USADOS) return acc;
+      if (isSemComissaoRow(r)) return acc;
       const pct = getDsrPct(dsrConfigs, r.dataVenda);
       const dsr = n(r.comissaoVenda) * pct / 100;
       const base = n(r.comissaoVenda) + dsr;
       return acc + base * (7 / 36);
     }, 0);
     const totEncargos              = filteredRows.reduce((acc, r) => {
-      if (isUsados && (r.vendedor ?? '').trim().toUpperCase() === VENDEDOR_SEM_COMISSAO_USADOS) return acc;
+      if (isSemComissaoRow(r)) return acc;
       const pct = getDsrPct(dsrConfigs, r.dataVenda);
       const dsr = n(r.comissaoVenda) * pct / 100;
       const base = n(r.comissaoVenda) + dsr;
@@ -940,7 +950,7 @@ export default function VendasResultadoDashboard() {
       totComissaoVenda, totDsr, totProvisoes, totEncargos, totOutrasDespesas,
       resultado, resPct,
     };
-  }, [filteredRows, activeTab, aliquotaBonPct, dsrConfigs]);
+  }, [filteredRows, activeTab, aliquotaBonPct, dsrConfigs, isSemComissaoRow]);
 
   const isDireta = activeTab === 'direta';
   const isUsados = activeTab === 'usados';
@@ -1184,7 +1194,8 @@ export default function VendasResultadoDashboard() {
             )}
             {filteredRows.map((row, ri) => {
               const dsrPct = getDsrPct(dsrConfigs, row.dataVenda);
-              const c = calcRow(row, isDireta, isUsados, aliquotaBonPct, dsrPct);
+              const semComissao = isSemComissaoRow(row);
+              const c = calcRow(row, isDireta, isUsados, aliquotaBonPct, dsrPct, semComissao);
               const bg = row.highlight ? 'bg-yellow-50' : ri % 2 === 0 ? 'bg-white' : 'bg-slate-50/60';
               const td = `${bg} border-b border-slate-100 align-middle`;
               const tdR = `${td} text-right`;
@@ -1249,7 +1260,9 @@ export default function VendasResultadoDashboard() {
                   {!isUsados && <td className={`${tdR} px-2 min-w-[110px]`}>{EC('ciDesconto', 'currency')}</td>}
                   {!isUsados && <td className={`${tdR} px-2 min-w-[130px]`}>{EC('cortesiaEmplacamento', 'currency')}</td>}
                   {isUsados && <td className={`${tdR} px-2 min-w-[130px]`}>{EC('cortesiaTransferencia', 'currency')}</td>}
-                  <td className={`${tdR} px-2 min-w-[110px]`}>{EC('comissaoVenda', 'currency')}</td>
+                  <td className={`${tdR} px-2 min-w-[110px]`} title={semComissao ? 'Sem comissão (Gerente/Supervisor)' : undefined}>
+                    {semComissao ? <CalcCell value={0} negative /> : EC('comissaoVenda', 'currency')}
+                  </td>
                   <td className={`${tdR} px-2 min-w-[80px]`}><CalcCell value={c.dsr} negative /></td>
                   <td className={`${tdR} px-2 min-w-[90px]`}><CalcCell value={c.provisoes} negative /></td>
                   <td className={`${tdR} px-2 min-w-[90px]`}><CalcCell value={c.encargos} negative /></td>

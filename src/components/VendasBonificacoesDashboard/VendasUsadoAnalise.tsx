@@ -12,6 +12,7 @@ import {
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { loadVendasResultadoRows, type VendasResultadoRow } from './vendasResultadoStorage';
+import { loadGerentesSupervisores, applyGerenteSemComissao, type GerenteSupervisor } from './gerentesSupervisoresStorage';
 import {
   loadAliquotas, loadVendasDsr, loadRemuneracao,
   type VendasDsrConfig, type RemuneracaoModalidade, type FaixaBonus,
@@ -698,11 +699,13 @@ export function VendasUsadoAnalise() {
       loadRegras(),
       loadJurosRotativoRows(),
       loadRegistroRows('usados'),
-    ]).then(([rows, aliq, dsr, rem, modelos, regras, jurosRows, regRows]) => {
+      loadGerentesSupervisores(),
+    ]).then(([rows, aliq, dsr, rem, modelos, regras, jurosRows, regRows, gerentes]) => {
       const jurosMap = buildJurosMap(jurosRows as JurosRotativoRow[]);
       const regMap   = buildRegistroMap(regRows as RegistroVendasRow[]);
       let filledRows = applyComissaoAutoFill(rows as VendasResultadoRow[], (rem as { usados: RemuneracaoModalidade }).usados);
       filledRows = applyZeroComissao(filledRows);
+      filledRows = applyGerenteSemComissao(filledRows, 'usados', gerentes as GerenteSupervisor[]);
       filledRows = applyJurosAutoFill(filledRows, jurosMap);
       if ((modelos as VeiculoModelo[]).length > 0) {
         filledRows = applyAutoFill(filledRows, modelos as VeiculoModelo[], regras as VeiculoRegra[]);

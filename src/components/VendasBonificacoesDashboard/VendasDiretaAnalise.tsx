@@ -12,6 +12,7 @@ import {
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { loadVendasResultadoRows, type VendasResultadoRow } from './vendasResultadoStorage';
+import { loadGerentesSupervisores, applyGerenteSemComissao, type GerenteSupervisor } from './gerentesSupervisoresStorage';
 import {
   loadAliquotas, loadVendasDsr, loadRemuneracao,
   type VendasDsrConfig, type RemuneracaoModalidade, type FaixaBonus,
@@ -625,12 +626,14 @@ export function VendasDiretaAnalise() {
       loadJurosRotativoRows(),
       loadVendasRows(),
       loadRegistroRows('frotista'),
-    ]).then(([rows, aliq, dsr, rem, jurosRows, blindRows, regRows]) => {
+      loadGerentesSupervisores(),
+    ]).then(([rows, aliq, dsr, rem, jurosRows, blindRows, regRows, gerentes]) => {
       const jurosMap = buildJurosMap(jurosRows as JurosRotativoRow[]);
       const blindMap = buildBlindagemMap(blindRows as BlindagemRow[]);
       const regMap   = buildRegistroMap(regRows as RegistroVendasRow[]);
       let filledRows = applyComissaoAutoFill(rows as VendasResultadoRow[], (rem as { vd_frotista: RemuneracaoModalidade }).vd_frotista);
       filledRows = applyZeroComissao(filledRows);
+      filledRows = applyGerenteSemComissao(filledRows, 'direta', gerentes as GerenteSupervisor[]);
       filledRows = applyJurosAutoFill(filledRows, jurosMap);
       filledRows = applyBlindagemAutoFill(filledRows, blindMap);
       filledRows = applyDiasEstoqueFromRegistros(filledRows, regMap);

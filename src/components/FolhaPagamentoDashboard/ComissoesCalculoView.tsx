@@ -28,6 +28,11 @@ import {
   type AssinaturaDigital,
 } from './comissoesLancamentosStorage';
 import { ComissoesCalculoDemonstrativo } from './ComissoesCalculoDemonstrativo';
+import {
+  loadGerentesSupervisores,
+  isComissaoBloqueada,
+  type GerenteSupervisor,
+} from '@/components/VendasBonificacoesDashboard/gerentesSupervisoresStorage';
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 const MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'] as const;
@@ -368,6 +373,7 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
   const [aliquotaBonPct, setAliquotaBonPct] = useState(0);
   const [loading, setLoading]         = useState(true);
   const [lancamentosMap, setLancamentosMap] = useState<LancamentosMap>({});
+  const [gerentes, setGerentes] = useState<GerenteSupervisor[]>([]);
 
   // Navegação para demonstrativo
   const [selectedVendedor, setSelectedVendedor] = useState<string | null>(null);
@@ -421,12 +427,14 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
       loadAliquotas(),
       loadPeriodos(tab),
       loadLancamentos(tab),
-    ]).then(([vendasRows, remun, aliquotas, periodos, lancs]) => {
+      loadGerentesSupervisores(),
+    ]).then(([vendasRows, remun, aliquotas, periodos, lancs, cadastrosGestao]) => {
       setRows(vendasRows);
       setRemuneracao(remun);
       setAliquotaBonPct(aliquotas.reduce((acc, i) => acc + (parseFloat(i.aliquota) || 0), 0));
       setPeriodoMap(periodos);
       setLancamentosMap(lancs);
+      setGerentes(cadastrosGestao);
     }).finally(() => setLoading(false));
   }, [tab]);
 
@@ -956,6 +964,7 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
 
     const all = { ...lancamentosMap };
     let changed = false;
+    const semComissao = (r: VendasResultadoRow) => isComissaoBloqueada(gerentes, r.vendedor, tab, r.dataVenda);
 
     vendedoresMap.forEach(([vendedor, vRows]) => {
       const existing       = all[pk]?.[vendedor];
@@ -976,7 +985,7 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
       // Linhas de venda já no lançamento mas com comVenda=0 (manual adicionada com transação vazia)
       const hasUnpricedSaleRows = derived.some((r, ri) => {
         const linha = getLinhaComissao(existingLinhas, r, ri);
-        return r.transacao === txVenda && !!linha && (linha.comVenda ?? 0) === 0;
+        return r.transacao === txVenda && !!linha && (linha.comVenda ?? 0) === 0 && !semComissao(r);
       });
       if (hasManualComVenda && !hasNewRows && !hasUnpricedSaleRows) return;
 
@@ -1046,6 +1055,11 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
         });
       }
 
+      // Gerente/Supervisor com "não pagar comissão": linhas zeradas a partir da data no cargo.
+      derived.forEach((r, ri) => {
+        if (semComissao(r)) linhas[stableRowKey(r, ri)] = { comVenda: 0, comLB: 0 };
+      });
+
       all[pk] = {
         ...(all[pk] ?? {}),
         [vendedor]: {
@@ -1059,11 +1073,33 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
       changed = true;
     });
 
+    // Lançamentos já existentes (não pagos) que não foram recalculados acima.
+    if (gerentes.length > 0) {
+      vendedoresMap.forEach(([vendedor, vRows]) => {
+        const lanc = all[pk]?.[vendedor];
+        if (!lanc || lanc.pago) return;
+        let linhas = lanc.linhas ?? {};
+        let touched = false;
+        vRows.forEach((r, ri) => {
+          if (!semComissao(r)) return;
+          const key = [stableRowKey(r, ri), legacyRowKey(r, ri)].find(k => linhas[k]);
+          if (!key) return;
+          const linha = linhas[key];
+          if ((linha.comVenda ?? 0) === 0 && (linha.comLB ?? 0) === 0) return;
+          if (!touched) { linhas = { ...linhas }; touched = true; }
+          linhas[key] = { comVenda: 0, comLB: 0 };
+        });
+        if (!touched) return;
+        all[pk] = { ...all[pk], [vendedor]: { ...lanc, linhas } };
+        changed = true;
+      });
+    }
+
     if (!changed) return;
     bulkSaveLancamentos(tab, all).then(() => setLancamentosMap(all));
     // lancamentosMap intencionalmente fora das deps para evitar loop
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, remuneracao, tab, filterYear, filterMonth, vendedoresMap, savedPeriodo]);
+  }, [loading, remuneracao, tab, filterYear, filterMonth, vendedoresMap, savedPeriodo, gerentes]);
 
   // ── Exibe demonstrativo quando vendedor selecionado ──────────────────────
   if (selectedVendedor && remuneracao && filterMonth !== null) {
