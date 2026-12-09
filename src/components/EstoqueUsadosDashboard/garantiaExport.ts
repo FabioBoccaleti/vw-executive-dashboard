@@ -112,6 +112,7 @@ function buildEntriesSheet(
   headers.push(...ruleCols);
   headers.push('Marca', 'Valor da Garantia', 'Estimativa de Juros', 'Data de inclusão', 'Dias em Garantia', 'Data de vencimento');
   headers.push(kind === 'garantia' ? 'Status' : 'Data de pagamento');
+  headers.push('Observação');
 
   // Índices (1-based) das colunas numéricas para aplicar formato.
   const valorCol = headers.indexOf('Valor da Garantia') + 1;
@@ -153,6 +154,7 @@ function buildEntriesSheet(
     } else {
       values.push(dateBR((entry as VeiculoHistoricoEntry).dataPagamento));
     }
+    values.push(entry.observacao ?? '');
 
     const row = ws.addRow(values);
     row.getCell(valorCol).numFmt = CURRENCY_FMT;
@@ -290,7 +292,7 @@ function buildHistoricoSheet(
   const allEntries = items.map(i => i.entry);
   const ruleCols = computeRuleCols(allEntries, regras);
 
-  const headers = ['Banco', 'DN', ...ruleCols, 'Marca', 'Valor da Garantia', 'Estimativa de Juros', 'Data de inclusão', 'Dias em Garantia', 'Data de vencimento', 'Data de pagamento'];
+  const headers = ['Banco', 'DN', ...ruleCols, 'Marca', 'Valor da Garantia', 'Estimativa de Juros', 'Data de inclusão', 'Dias em Garantia', 'Data de vencimento', 'Data de pagamento', 'Observação'];
   const valorCol = headers.indexOf('Valor da Garantia') + 1;
   const jurosCol = headers.indexOf('Estimativa de Juros') + 1;
   const diasCol = headers.indexOf('Dias em Garantia') + 1;
@@ -323,6 +325,7 @@ function buildHistoricoSheet(
     values.push(diasEmGarantia ?? '');
     values.push(dateBR(vencimentoISO));
     values.push(dateBR(entry.dataPagamento));
+    values.push(entry.observacao ?? '');
 
     const row = ws.addRow(values);
     row.getCell(valorCol).numFmt = CURRENCY_FMT;

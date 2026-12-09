@@ -24,6 +24,7 @@ import {
   listGarantia,
   removeGarantia,
   updateGarantiaDN,
+  updateGarantiaObservacao,
   addHistorico,
   listHistorico,
   removeHistorico,
@@ -1011,6 +1012,29 @@ function IncluirGarantiaManualModal({
   );
 }
 
+function ObservacaoInput({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => { setDraft(value); }, [value]);
+
+  function commit() {
+    const next = draft.trim();
+    if (next !== value) onSave(next);
+  }
+
+  return (
+    <input
+      type="text"
+      value={draft}
+      onChange={e => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      placeholder="Digite uma observação..."
+      className="w-64 border border-slate-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-sky-400"
+    />
+  );
+}
+
 function GarantiaBancoPanel({ banco }: { banco: GarantiaBanco }) {
   const [loading, setLoading] = useState(true);
   const [entries, setEntries] = useState<VeiculoGarantiaEntry[]>([]);
@@ -1065,6 +1089,16 @@ function GarantiaBancoPanel({ banco }: { banco: GarantiaBanco }) {
       void load();
     } else {
       toast.error('Erro ao atualizar a linha de crédito (DN).');
+    }
+  }
+
+  async function handleChangeObservacao(id: string, observacao: string) {
+    const ok = await updateGarantiaObservacao(banco, id, observacao);
+    if (ok) {
+      setEntries(prev => prev.map(e => (e.id === id ? { ...e, observacao } : e)));
+      toast.success('Observação salva.');
+    } else {
+      toast.error('Erro ao salvar a observação.');
     }
   }
 
@@ -1181,12 +1215,13 @@ function GarantiaBancoPanel({ banco }: { banco: GarantiaBanco }) {
               <th className="border border-slate-200 px-3 py-1.5 text-left whitespace-nowrap">Data de vencimento</th>
               <th className="border border-slate-200 px-3 py-1.5 text-left whitespace-nowrap">Status</th>
               <th className="border border-slate-200 px-3 py-1.5 text-left whitespace-nowrap">Ações</th>
+              <th className="border border-slate-200 px-3 py-1.5 text-left whitespace-nowrap">Observação</th>
             </tr>
           </thead>
           <tbody>
             {visibleEntries.length === 0 ? (
               <tr>
-                <td colSpan={ruleCols.length + (showDN ? 9 : 8)} className="border border-slate-200 px-3 py-6 text-center text-slate-400">
+                <td colSpan={ruleCols.length + (showDN ? 10 : 9)} className="border border-slate-200 px-3 py-6 text-center text-slate-400">
                   Nenhum veículo encontrado para o chassi buscado.
                 </td>
               </tr>
@@ -1241,6 +1276,12 @@ function GarantiaBancoPanel({ banco }: { banco: GarantiaBanco }) {
                       </button>
                     </div>
                   </td>
+                  <td className="border border-slate-200 px-3 py-1.5 whitespace-nowrap">
+                    <ObservacaoInput
+                      value={entry.observacao ?? ''}
+                      onSave={obs => void handleChangeObservacao(entry.id, obs)}
+                    />
+                  </td>
                 </tr>
               );
             })}
@@ -1252,7 +1293,7 @@ function GarantiaBancoPanel({ banco }: { banco: GarantiaBanco }) {
               </td>
               <td className="border border-slate-200 px-3 py-1.5 text-right whitespace-nowrap">R$ {fmtBRL(totais.totalValor)}</td>
               <td className="border border-slate-200 px-3 py-1.5 text-right whitespace-nowrap">R$ {fmtBRL(totais.totalJuros)}</td>
-              <td className="border border-slate-200 px-3 py-1.5" colSpan={5}></td>
+              <td className="border border-slate-200 px-3 py-1.5" colSpan={6}></td>
             </tr>
           </tfoot>
         </table>
@@ -1408,12 +1449,13 @@ function HistoricoBancoPanel({ banco }: { banco: GarantiaBanco }) {
               <th className="border border-slate-200 px-3 py-1.5 text-left whitespace-nowrap">Data de vencimento</th>
               <th className="border border-slate-200 px-3 py-1.5 text-left whitespace-nowrap">Data de pagamento</th>
               <th className="border border-slate-200 px-3 py-1.5 text-left whitespace-nowrap">Ações</th>
+              <th className="border border-slate-200 px-3 py-1.5 text-left whitespace-nowrap">Observação</th>
             </tr>
           </thead>
           <tbody>
             {visibleEntries.length === 0 ? (
               <tr>
-                <td colSpan={ruleCols.length + (showDN ? 9 : 8)} className="border border-slate-200 px-3 py-6 text-center text-slate-400">
+                <td colSpan={ruleCols.length + (showDN ? 10 : 9)} className="border border-slate-200 px-3 py-6 text-center text-slate-400">
                   Nenhum veículo encontrado para o chassi buscado.
                 </td>
               </tr>
@@ -1451,6 +1493,9 @@ function HistoricoBancoPanel({ banco }: { banco: GarantiaBanco }) {
                       <Undo2 className="w-3.5 h-3.5" />Estornar
                     </button>
                   </td>
+                  <td className="border border-slate-200 px-3 py-1.5 max-w-xs whitespace-pre-wrap break-words text-slate-700">
+                    {entry.observacao || <span className="text-slate-400">—</span>}
+                  </td>
                 </tr>
               );
             })}
@@ -1462,7 +1507,7 @@ function HistoricoBancoPanel({ banco }: { banco: GarantiaBanco }) {
               </td>
               <td className="border border-slate-200 px-3 py-1.5 text-right whitespace-nowrap">R$ {fmtBRL(totais.totalValor)}</td>
               <td className="border border-slate-200 px-3 py-1.5 text-right whitespace-nowrap">R$ {fmtBRL(totais.totalJuros)}</td>
-              <td className="border border-slate-200 px-3 py-1.5" colSpan={5}></td>
+              <td className="border border-slate-200 px-3 py-1.5" colSpan={6}></td>
             </tr>
           </tfoot>
         </table>

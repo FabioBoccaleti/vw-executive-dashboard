@@ -23,6 +23,8 @@ export interface VeiculoGarantiaEntry {
   diasVencimento?: number | null;
   /** Linha de crédito (DN) escolhida — exclusivo do Banco Volks. */
   linhaCreditoDN?: string;
+  /** Observação livre digitada pelo usuário. */
+  observacao?: string;
   /** Momento em que foi incluído (timestamp ISO). */
   includedAt: string;
 }
@@ -49,6 +51,12 @@ export async function removeGarantia(banco: GarantiaBanco, id: string): Promise<
 export async function updateGarantiaDN(banco: GarantiaBanco, id: string, dn: string): Promise<boolean> {
   const list = await listGarantia(banco);
   return kvSet(keyFor(banco), list.map(e => (e.id === id ? { ...e, linhaCreditoDN: dn } : e)));
+}
+
+/** Atualiza a observação de um veículo em garantia. */
+export async function updateGarantiaObservacao(banco: GarantiaBanco, id: string, observacao: string): Promise<boolean> {
+  const list = await listGarantia(banco);
+  return kvSet(keyFor(banco), list.map(e => (e.id === id ? { ...e, observacao } : e)));
 }
 
 // ─── Histórico de movimentação (veículos pagos) ───────────────────────────────
