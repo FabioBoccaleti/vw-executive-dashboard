@@ -60,6 +60,24 @@ export async function deleteInventarioVeiculos(inventory: VeiculoInventoryId, mo
   return kvDelete(inventarioKey(inventory, month));
 }
 
+/** Parâmetros da análise salvos por inventário e mês. */
+export interface VeiculoAnaliseConfig {
+  baseDate: string;
+  threshold: number;
+}
+
+function configKey(inventory: VeiculoInventoryId, month: string): string {
+  return `${inventarioPrefix(inventory)}:config:${month}`;
+}
+
+export async function getAnaliseConfigVeiculos(inventory: VeiculoInventoryId, month: string): Promise<VeiculoAnaliseConfig | null> {
+  return kvGet<VeiculoAnaliseConfig>(configKey(inventory, month));
+}
+
+export async function saveAnaliseConfigVeiculos(inventory: VeiculoInventoryId, month: string, config: VeiculoAnaliseConfig): Promise<boolean> {
+  return kvSet(configKey(inventory, month), config);
+}
+
 /** Extrai o mês ('YYYY-MM') do fim de uma chave de storage. */
 function monthFromKey(key: string): string | null {
   const m = key.match(/(\d{4}-\d{2})$/);

@@ -4,10 +4,13 @@ import {
 } from 'recharts';
 import {
   Loader2, Boxes, DollarSign, Tag, Timer, PackageX, Search, ChevronRight, ChevronDown, Car, FileDown,
-  TrendingUp, TrendingDown, Minus,
+  TrendingUp, TrendingDown, Minus, Save, Check,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { getInventarioVeiculos, getLatestMonthVeiculos, type VeiculoImport, type VeiculoInventoryId } from './veiculosStorage';
+import {
+  getInventarioVeiculos, getLatestMonthVeiculos, getAnaliseConfigVeiculos, saveAnaliseConfigVeiculos,
+  type VeiculoImport, type VeiculoInventoryId, type VeiculoAnaliseConfig,
+} from './veiculosStorage';
 import {
   buildAnaliseVeiculos, agruparModelosBase, separarEstoqueTestDrive, AGING_BUCKETS, type VeiculoAnaliseItem,
 } from './veiculosAnalise';
@@ -86,6 +89,8 @@ export function AnaliseVeiculosTab({ brand, name, primary, primaryLight }: Props
   const [baseDate, setBaseDate] = useState<string>(lastDayOfMonthISO(currentMonth()));
   const [threshold, setThreshold] = useState<number>(90);
   const [thresholdInput, setThresholdInput] = useState<string>('90');
+  const [savedConfig, setSavedConfig] = useState<VeiculoAnaliseConfig | null>(null);
+  const [savingConfig, setSavingConfig] = useState(false);
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<VeiculoImport | null>(null);
   const [prevData, setPrevData] = useState<VeiculoImport | null>(null);
@@ -122,11 +127,46 @@ export function AnaliseVeiculosTab({ brand, name, primary, primaryLight }: Props
     return () => { active = false; };
   }, [brand, retry, monthResolved]);
 
-  // Ao selecionar um mês, define a data-base para o último dia desse mês
-  // (o usuário ainda pode alterá-la manualmente depois).
+  // Ao selecionar um mês, carrega a data-base e o limite salvos; sem config salva,
+  // usa o último dia do mês e 90 dias (o usuário ainda pode alterá-los).
   useEffect(() => {
+    let active = true;
     setBaseDate(lastDayOfMonthISO(month));
-  }, [month]);
+    setSavedConfig(null);
+    getAnaliseConfigVeiculos(brand, month).then((cfg) => {
+      if (!active || !cfg) return;
+      setBaseDate(cfg.baseDate);
+      setThreshold(cfg.threshold);
+      setThresholdInput(String(cfg.threshold));
+      setSavedConfig(cfg);
+    }).catch(err => console.error('Erro ao carregar parâmetros salvos:', err));
+    return () => { active = false; };
+  }, [brand, month]);
+
+  const configSalva = !!savedConfig && savedConfig.baseDate === baseDate && savedConfig.threshold === threshold
+    && thresholdInput === String(threshold);
+
+  const handleSaveConfig = async () => {
+    const n = parseInt(thresholdInput, 10);
+    if (!baseDate || !Number.isFinite(n) || n < 0) {
+      toast.error('Informe uma data-base e um número de dias válidos.');
+      return;
+    }
+    setSavingConfig(true);
+    try {
+      const cfg = { baseDate, threshold: n };
+      const ok = await saveAnaliseConfigVeiculos(brand, month, cfg);
+      if (ok) {
+        setThreshold(n);
+        setSavedConfig(cfg);
+        toast.success('Parâmetros salvos.');
+      } else {
+        toast.error('Erro ao salvar os parâmetros.');
+      }
+    } finally {
+      setSavingConfig(false);
+    }
+  };
 
   useEffect(() => {
     if (!monthResolved) return;
@@ -312,6 +352,18 @@ export function AnaliseVeiculosTab({ brand, name, primary, primaryLight }: Props
             style={{ ['--tw-ring-color' as string]: primary }}
           />
         </div>
+        <button
+          type="button"
+          onClick={handleSaveConfig}
+          disabled={savingConfig || !baseDate || configSalva}
+          title={configSalva ? 'Parâmetros salvos' : 'Salvar data-base e limite de dias para este mês'}
+          className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-white disabled:opacity-50 disabled:cursor-not-allowed"
+          style={{ backgroundColor: primary }}
+        >
+          {savingConfig ? <Loader2 className="w-4 h-4 animate-spin" />
+            : configSalva ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+          {configSalva ? 'Salvo' : 'Salvar'}
+        </button>
         <div className="ml-auto flex items-center gap-3">
           <button
             onClick={handleExport}

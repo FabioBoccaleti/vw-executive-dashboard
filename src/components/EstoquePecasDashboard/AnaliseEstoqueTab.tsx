@@ -3,10 +3,10 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell,
   PieChart, Pie, Legend,
 } from 'recharts';
-import { Loader2, AlertCircle, TrendingDown, TrendingUp, Minus, Boxes, PackageX, Timer, Search, ChevronRight, ChevronDown, FileDown } from 'lucide-react';
+import { Loader2, AlertCircle, TrendingDown, TrendingUp, Minus, Boxes, PackageX, Timer, Search, ChevronRight, ChevronDown, FileDown, Save, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import type { EstoquePecasMarca } from './EstoquePecasDashboard';
-import { getInventario, getMovimentacao, getLatestMonthWithBoth, type ImportedTable } from './estoquePecasStorage';
+import { getInventario, getMovimentacao, getLatestMonthWithBoth, getThresholdSalvo, saveThreshold, type ImportedTable } from './estoquePecasStorage';
 import { buildAnalise, AGING_BUCKETS, type AnaliseResult, type AnaliseItem } from './estoqueAnalise';
 import { exportEstoqueExcel } from './estoqueExport';
 import { sumBalanceteAccounts } from '../AnaliseDespesasDashboard/analiseDespesasStorage';
@@ -67,6 +67,8 @@ export function AnaliseEstoqueTab({ marca }: Props) {
   const [monthResolved, setMonthResolved] = useState(false);
   const [threshold, setThreshold] = useState<number>(180);
   const [thresholdInput, setThresholdInput] = useState<string>('180');
+  const [savedThreshold, setSavedThreshold] = useState<number | null>(null);
+  const [savingThreshold, setSavingThreshold] = useState(false);
   const [loading, setLoading] = useState(true);
   const [inventario, setInventario] = useState<ImportedTable | null>(null);
   const [movimentacao, setMovimentacao] = useState<ImportedTable | null>(null);
@@ -127,6 +129,43 @@ export function AnaliseEstoqueTab({ marca }: Props) {
     const n = parseInt(thresholdInput, 10);
     if (Number.isFinite(n) && n >= 0) setThreshold(n);
     else setThresholdInput(String(threshold));
+  };
+
+  // Carrega o limite salvo para a marca/mês (sem config, mantém o valor atual).
+  useEffect(() => {
+    let active = true;
+    setSavedThreshold(null);
+    getThresholdSalvo(marca.id, month).then((saved) => {
+      if (!active || saved === null) return;
+      setThreshold(saved);
+      setThresholdInput(String(saved));
+      setSavedThreshold(saved);
+    }).catch((err) => console.error('Erro ao carregar parâmetro salvo:', err));
+    return () => { active = false; };
+  }, [marca.id, month]);
+
+  const thresholdSalvo = savedThreshold !== null && savedThreshold === threshold
+    && thresholdInput === String(threshold);
+
+  const handleSaveThreshold = async () => {
+    const n = parseInt(thresholdInput, 10);
+    if (!Number.isFinite(n) || n < 0) {
+      toast.error('Informe um número de dias válido.');
+      return;
+    }
+    setSavingThreshold(true);
+    try {
+      const ok = await saveThreshold(marca.id, month, n);
+      if (ok) {
+        setThreshold(n);
+        setSavedThreshold(n);
+        toast.success('Parâmetro salvo.');
+      } else {
+        toast.error('Erro ao salvar o parâmetro.');
+      }
+    } finally {
+      setSavingThreshold(false);
+    }
   };
 
   const handleExport = async () => {
@@ -200,6 +239,17 @@ export function AnaliseEstoqueTab({ marca }: Props) {
               style={{ backgroundColor: marca.primary }}
             >
               Aplicar
+            </button>
+            <button
+              onClick={handleSaveThreshold}
+              disabled={savingThreshold || thresholdSalvo}
+              title={thresholdSalvo ? 'Parâmetro salvo' : 'Salvar o limite de dias para este mês'}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-sm font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed"
+              style={{ backgroundColor: marca.primary }}
+            >
+              {savingThreshold ? <Loader2 className="w-4 h-4 animate-spin" />
+                : thresholdSalvo ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+              {thresholdSalvo ? 'Salvo' : 'Salvar'}
             </button>
           </div>
         </div>

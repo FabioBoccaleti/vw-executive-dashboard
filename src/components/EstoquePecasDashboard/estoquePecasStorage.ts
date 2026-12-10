@@ -33,6 +33,20 @@ function movimentacaoKey(marca: EstoquePecasMarcaId, month: string): string {
   return `${MOVIMENTACAO_PREFIX}${marca}:${month}`;
 }
 
+function configKey(marca: EstoquePecasMarcaId, month: string): string {
+  return `estoque_pecas:config:${marca}:${month}`;
+}
+
+/** Dias para considerar "parado", salvo por marca e mês. */
+export async function getThresholdSalvo(marca: EstoquePecasMarcaId, month: string): Promise<number | null> {
+  const cfg = await kvGet<{ threshold: number }>(configKey(marca, month));
+  return cfg && Number.isFinite(cfg.threshold) ? cfg.threshold : null;
+}
+
+export async function saveThreshold(marca: EstoquePecasMarcaId, month: string, threshold: number): Promise<boolean> {
+  return kvSet(configKey(marca, month), { threshold });
+}
+
 export async function saveInventario(data: InventarioImport): Promise<boolean> {
   return kvSet(inventarioKey(data.marca, data.month), data);
 }

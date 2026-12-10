@@ -13,6 +13,8 @@ import { getVeiculos, type VeiculoGrade } from '@/components/VendasBonificacoesD
 vi.mock('@/components/EstoqueUsadosVwDashboard/veiculosStorage', () => ({
   getInventarioVeiculos: vi.fn(),
   getLatestMonthVeiculos: vi.fn(),
+  getAnaliseConfigVeiculos: vi.fn().mockResolvedValue(null),
+  saveAnaliseConfigVeiculos: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('@/components/EstoqueUsadosVwDashboard/veiculosExport', () => ({
   exportVeiculosExcel: vi.fn(),
