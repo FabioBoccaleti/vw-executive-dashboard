@@ -11,7 +11,7 @@ export const MARCA_LABEL: Record<DespachanteMarca, string> = { vw: 'VW', audi: '
 
 /** Colunas de texto (as demais são tratadas como monetárias). */
 export const TEXT_LABELS = new Set([
-  'processo', 'loja', 'nome', 'placa', 'chassi', 'ficha', 'municipio', 'atualmunicipio',
+  'processo', 'loja', 'nome', 'cliente', 'vendedor', 'placa', 'chassi', 'ficha', 'municipio', 'municipioatual', 'atualmunicipio',
 ]);
 
 export function normalize(value: unknown): string {

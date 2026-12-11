@@ -12,6 +12,7 @@ import { parseDespachanteWorkbook } from './parse';
 import { DESPACHANTE_MONTHS, DESPACHANTE_WEEKS, MARCA_LABEL } from './shared';
 import { DadosTab } from './DadosTab';
 import { ConsolidadoTab } from './ConsolidadoTab';
+import { RecebimentoTab } from './RecebimentoTab';
 import { useAuth } from '@/contexts/useAuth';
 
 interface Props {
@@ -250,6 +251,8 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
             <DadosTab key={`${category}-${year}-${month}-${week}-${marca}`} category={category} year={year} month={month} week={week} marca={marca} />
           ) : view === 'consolidado' ? (
             <ConsolidadoTab key={`${category}-${year}-${month}-${marca}`} category={category} year={year} month={month} marca={marca} />
+          ) : view === 'recebimento' ? (
+            <RecebimentoTab key={`${category}-${year}-${month}-${week}-${marca}`} category={category} year={year} month={month} week={week} marca={marca} />
           ) : null}
         </section>
       </main>
