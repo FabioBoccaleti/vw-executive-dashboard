@@ -13,13 +13,14 @@ import { DESPACHANTE_MONTHS, DESPACHANTE_WEEKS, MARCA_LABEL } from './shared';
 import { DadosTab } from './DadosTab';
 import { ConsolidadoTab } from './ConsolidadoTab';
 import { RecebimentoTab } from './RecebimentoTab';
+import { CadastroServicoDespachanteTab } from './CadastroServicoDespachanteTab';
 import { useAuth } from '@/contexts/useAuth';
 
 interface Props {
   onBack: () => void;
 }
 
-type View = 'importacao' | 'semana' | 'consolidado' | 'recebimento';
+type View = 'cadastroServico' | 'importacao' | 'semana' | 'consolidado' | 'recebimento';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: 8 }, (_, index) => CURRENT_YEAR - 3 + index);
@@ -106,45 +107,57 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
 
       <main className="flex-1 p-4 md:p-6">
         {/* Abas Novos / Usados */}
-        <div className="flex border-b border-slate-200 bg-white rounded-t-lg">
-          {(['novos', 'usados'] as DespachanteCategory[]).map(item => (
-            <button
-              key={item}
-              onClick={() => setCategory(item)}
-              className={`px-6 py-3 text-sm font-semibold border-b-2 transition-colors ${
-                category === item ? 'border-violet-600 text-violet-700' : 'border-transparent text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              {CATEGORY_LABEL[item]}
-            </button>
-          ))}
-        </div>
+        {view !== 'cadastroServico' && (
+          <div className="flex border-b border-slate-200 bg-white rounded-t-lg">
+            {(['novos', 'usados'] as DespachanteCategory[]).map(item => (
+              <button
+                key={item}
+                onClick={() => setCategory(item)}
+                className={`px-6 py-3 text-sm font-semibold border-b-2 transition-colors ${
+                  category === item ? 'border-violet-600 text-violet-700' : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {CATEGORY_LABEL[item]}
+              </button>
+            ))}
+          </div>
+        )}
 
-        <section className="bg-white rounded-b-lg shadow-sm p-4 md:p-6 space-y-5">
+        <section className={`bg-white shadow-sm p-4 md:p-6 space-y-5 ${view === 'cadastroServico' ? 'rounded-lg' : 'rounded-b-lg'}`}>
           {/* Período + visão */}
           <div className="flex flex-wrap items-end gap-3">
-            <label className="text-xs font-semibold text-slate-600">
-              Ano
-              <select
-                value={year}
-                onChange={event => setYear(Number(event.target.value))}
-                className="block mt-1 border border-slate-300 rounded px-3 py-2 text-sm"
-              >
-                {YEARS.map(value => <option key={value} value={value}>{value}</option>)}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-slate-600">
-              Mês
-              <select
-                value={month}
-                onChange={event => setMonth(Number(event.target.value))}
-                className="block mt-1 border border-slate-300 rounded px-3 py-2 text-sm"
-              >
-                {DESPACHANTE_MONTHS.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
-              </select>
-            </label>
-            <div className="ml-auto flex gap-2">
-              {([['importacao', 'Importação'], ['semana', 'Dados da Semana'], ['consolidado', 'Consolidado do Mês'], ['recebimento', 'Controle de Recebimento']] as const).map(([value, label]) => (
+            {view !== 'cadastroServico' && (
+              <>
+                <label className="text-xs font-semibold text-slate-600">
+                  Ano
+                  <select
+                    value={year}
+                    onChange={event => setYear(Number(event.target.value))}
+                    className="block mt-1 border border-slate-300 rounded px-3 py-2 text-sm"
+                  >
+                    {YEARS.map(value => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs font-semibold text-slate-600">
+                  Mês
+                  <select
+                    value={month}
+                    onChange={event => setMonth(Number(event.target.value))}
+                    className="block mt-1 border border-slate-300 rounded px-3 py-2 text-sm"
+                  >
+                    {DESPACHANTE_MONTHS.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+                  </select>
+                </label>
+              </>
+            )}
+            <div className="ml-auto flex flex-wrap justify-end gap-2">
+              {([
+                ['cadastroServico', 'Cadastro Serviço Despachante'],
+                ['importacao', 'Importação'],
+                ['semana', 'Dados da Semana'],
+                ['consolidado', 'Consolidado do Mês'],
+                ['recebimento', 'Controle de Recebimento'],
+              ] as const).map(([value, label]) => (
                 <button
                   key={value}
                   onClick={() => setView(value)}
@@ -159,7 +172,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
           </div>
 
           {/* Seletor de semana (importação e dados da semana) */}
-          {view !== 'consolidado' && (
+          {view !== 'consolidado' && view !== 'cadastroServico' && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-slate-600">Semana:</span>
               {DESPACHANTE_WEEKS.map(value => {
@@ -185,7 +198,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
           )}
 
           {/* Marca (dados da semana e consolidado) */}
-          {view !== 'importacao' && (
+          {view !== 'importacao' && view !== 'cadastroServico' && (
             <div className="flex gap-1 border-b border-slate-100">
               {allowedMarcas.map(item => (
                 <button
@@ -202,7 +215,9 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
           )}
 
           {/* Conteúdo */}
-          {view === 'importacao' ? (
+          {view === 'cadastroServico' ? (
+            <CadastroServicoDespachanteTab />
+          ) : view === 'importacao' ? (
             <>
               <div className="border border-dashed border-violet-300 bg-violet-50 rounded-lg p-8 text-center">
                 <FileSpreadsheet className="w-10 h-10 text-violet-600 mx-auto mb-3" />

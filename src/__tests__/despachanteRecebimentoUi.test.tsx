@@ -1,44 +1,154 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecebimentoTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/RecebimentoTab';
-import { getDespachanteWeek, type DespachanteWeekData } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
+import { CadastroServicoDespachanteTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroServicoDespachanteTab';
+import {
+  getDespachanteReceivingEntries,
+  getDespachanteServices,
+  getDespachanteWeek,
+  saveDespachanteReceivingEntries,
+  saveDespachanteServices,
+  type DespachanteWeekData,
+} from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
 
 vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage', () => ({
+  getDespachanteReceivingEntries: vi.fn(),
+  getDespachanteServices: vi.fn(),
   getDespachanteWeek: vi.fn(),
+  saveDespachanteReceivingEntries: vi.fn(),
+  saveDespachanteServices: vi.fn(),
 }));
 
 const getWeekMock = vi.mocked(getDespachanteWeek);
+const getServicesMock = vi.mocked(getDespachanteServices);
+const getEntriesMock = vi.mocked(getDespachanteReceivingEntries);
+const saveEntriesMock = vi.mocked(saveDespachanteReceivingEntries);
+const saveServicesMock = vi.mocked(saveDespachanteServices);
+
+function makeWeekData(): DespachanteWeekData {
+  return {
+    category: 'novos',
+    year: 2026,
+    month: 12,
+    week: 2,
+    fileName: 'semana.xlsx',
+    importedAt: '2026-12-11T00:00:00.000Z',
+    marcas: [{
+      marca: 'vw',
+      sheetName: 'VW',
+      titulo: 'Demonstrativo Despachante',
+      vencimento: null,
+      headers: ['PROCESSO', 'NOME', 'PLACA', 'CHASSI', 'FICHA', 'VALOR TOTAL'],
+      numericHeaders: ['VALOR TOTAL'],
+      rows: [{
+        PROCESSO: 'P1',
+        NOME: 'CLIENTE TESTE',
+        PLACA: 'ABC1234',
+        CHASSI: 'CHASSI123',
+        FICHA: 'F001',
+        'VALOR TOTAL': 1234.56,
+      }],
+    }],
+  };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getWeekMock.mockResolvedValue(makeWeekData());
+  getServicesMock.mockResolvedValue([{ id: 'taxa-extra', name: 'Taxa Extra' }]);
+  getEntriesMock.mockResolvedValue({});
+  saveEntriesMock.mockResolvedValue();
+  saveServicesMock.mockResolvedValue();
 });
 
 describe('tabela de controle de recebimento', () => {
   it('exibe o layout com dados da semana e título conforme categoria e marca', async () => {
-    const data: DespachanteWeekData = {
-      category: 'novos',
-      year: 2026,
-      month: 12,
-      week: 2,
-      fileName: 'semana.xlsx',
-      importedAt: '2026-12-11T00:00:00.000Z',
-      marcas: [{
-        marca: 'vw',
-        sheetName: 'VW',
-        titulo: 'Demonstrativo Despachante',
-        vencimento: null,
-        headers: ['NOME', 'PLACA', 'VALOR TOTAL'],
-        numericHeaders: ['VALOR TOTAL'],
-        rows: [{ NOME: 'CLIENTE TESTE', PLACA: 'ABC1234', 'VALOR TOTAL': 1234.56 }],
-      }],
-    };
-    getWeekMock.mockResolvedValue(data);
-
     render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
 
     expect(await screen.findByRole('table', { name: 'Controle de recebimento' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Valores a Pagar' })).toBeTruthy();
     expect(screen.getByText('CLIENTE TESTE')).toBeTruthy();
     expect(screen.getByText('Demonstrativo Despachante - Veículos Novos VW')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Serviço Despachante' }).className).toContain('w-[288px]');
+    for (const header of ['IPVA', 'Outros', 'Total']) {
+      expect(screen.getByRole('columnheader', { name: header }).className).toContain('w-[120px]');
+    }
+  });
+
+  it('mantém o campo de valor sempre disponível e alterna para serviço cadastrado', async () => {
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    const amountInput = await screen.findByRole('textbox', { name: 'Valor do Serviço Despachante para CLIENTE TESTE' });
+    expect(amountInput).toBeTruthy();
+    fireEvent.change(amountInput, { target: { value: '1.700,00' } });
+    fireEvent.blur(amountInput);
+
+    await waitFor(() => expect(saveEntriesMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'vw',
+      expect.objectContaining({
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': { type: 'amount', amount: 1700 },
+      }),
+    ));
+    let row = screen.getByText('CLIENTE TESTE').closest('tr');
+    expect(row).toBeTruthy();
+    expect(within(row as HTMLElement).getAllByRole('cell')[16].textContent).toContain('1.700,00');
+
+    const serviceSelect = screen.getByRole('combobox', { name: 'Tipo de Serviço Despachante para CLIENTE TESTE' });
+    expect((serviceSelect as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.change(amountInput, { target: { value: '' } });
+    fireEvent.blur(amountInput);
+    await waitFor(() => expect(saveEntriesMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'vw',
+      expect.objectContaining({
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': { type: 'amount', amount: null },
+      }),
+    ));
+    expect((serviceSelect as HTMLSelectElement).disabled).toBe(false);
+
+    fireEvent.change(serviceSelect, { target: { value: 'service:taxa-extra' } });
+
+    await waitFor(() => expect(saveEntriesMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'vw',
+      expect.objectContaining({
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': {
+          type: 'service',
+          serviceId: 'taxa-extra',
+          serviceName: 'Taxa Extra',
+        },
+      }),
+    ));
+    row = screen.getByText('CLIENTE TESTE').closest('tr');
+    expect(row).toBeTruthy();
+    expect(within(row as HTMLElement).getAllByRole('cell')[16].textContent).toBe('');
+    expect((amountInput as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByRole('textbox', { name: 'Valor do Serviço Despachante para CLIENTE TESTE' })).toHaveValue('');
+  });
+});
+
+describe('cadastro de serviços de despachante', () => {
+  it('salva o nome cadastrado para disponibilizá-lo na tabela', async () => {
+    getServicesMock.mockResolvedValue([]);
+    render(<CadastroServicoDespachanteTab />);
+
+    const nameInput = await screen.findByRole('textbox', { name: 'Nome do serviço' });
+    fireEvent.change(nameInput, { target: { value: 'Serviço de teste' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
+
+    await waitFor(() => expect(saveServicesMock).toHaveBeenCalledWith([
+      expect.objectContaining({ name: 'Serviço de teste' }),
+    ]));
+    expect(await screen.findByText('Serviço de teste')).toBeTruthy();
   });
 });

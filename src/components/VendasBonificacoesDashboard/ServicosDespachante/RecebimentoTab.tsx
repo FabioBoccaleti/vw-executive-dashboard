@@ -1,13 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { toast } from 'sonner';
 import {
+  getDespachanteReceivingEntries,
+  getDespachanteServices,
   getDespachanteWeek,
+  saveDespachanteReceivingEntries,
   type DespachanteCategory,
   type DespachanteMarca,
+  type DespachanteReceivingEntries,
+  type DespachanteReceivingSelection,
+  type DespachanteServiceOption,
   type DespachanteWeekData,
 } from './storage';
 import { formatBRL, MARCA_LABEL } from './shared';
-import { mapControleRecebimentoRow, type ControleRecebimentoRow } from './recebimento';
+import {
+  applyDespachanteReceivingSelection,
+  getDespachanteReceiptRowKeys,
+  mapControleRecebimentoRow,
+  type ControleRecebimentoRow,
+} from './recebimento';
 
 interface Props {
   category: DespachanteCategory;
@@ -51,10 +63,10 @@ const COLUMN_GROUPS: Array<{ label: string; columns: Column[] }> = [
   {
     label: 'Valores Recebidos',
     columns: [
-      { key: 'servicoDespachante', label: 'Serviço Despachante' },
-      { key: 'ipvaRecebido', label: 'IPVA' },
-      { key: 'outrosRecebidos', label: 'Outros' },
-      { key: 'totalRecebido', label: 'Total' },
+      { key: 'servicoDespachante', label: 'Serviço Despachante', currency: true },
+      { key: 'ipvaRecebido', label: 'IPVA', currency: true },
+      { key: 'outrosRecebidos', label: 'Outros', currency: true },
+      { key: 'totalRecebido', label: 'Total', currency: true },
     ],
   },
   {
@@ -76,34 +88,167 @@ const COLUMN_GROUPS: Array<{ label: string; columns: Column[] }> = [
 
 const COLUMN_COUNT = COLUMN_GROUPS.reduce((total, group) => total + group.columns.length, 0);
 
+function columnWidthClass(key: Column['key']): string {
+  if (key === 'servicoDespachante') return 'w-[288px] min-w-[288px] max-w-[288px]';
+  if (key === 'ipvaRecebido' || key === 'outrosRecebidos' || key === 'totalRecebido') {
+    return 'w-[120px] min-w-[120px] max-w-[120px]';
+  }
+  return '';
+}
+
 function cellValue(row: ControleRecebimentoRow, column: Column): string {
   if (column.key === 'spacer') return '';
   const value = row[column.key];
   if (value === null || value === '') return '';
-  if (column.currency) return formatBRL(Number(value));
+  if (column.currency && typeof value === 'number') return formatBRL(value);
   return String(value);
+}
+
+function formatAmountInput(value: number): string {
+  return new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+}
+
+function parseAmountInput(input: string): number | null | undefined {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const numeric = trimmed.includes(',')
+    ? trimmed.replace(/\./g, '').replace(',', '.')
+    : trimmed.replace(/\./g, '');
+  const amount = Number(numeric);
+  return Number.isFinite(amount) && amount >= 0 ? amount : undefined;
+}
+
+interface ServiceValueCellProps {
+  label: string;
+  selection: DespachanteReceivingSelection | undefined;
+  services: DespachanteServiceOption[];
+  amountDraft: string | undefined;
+  onSelectionChange: (value: string) => void;
+  onAmountDraftChange: (value: string) => void;
+  onAmountCommit: (value: string) => void;
+}
+
+function ServiceValueCell({
+  label,
+  selection,
+  services,
+  amountDraft,
+  onSelectionChange,
+  onAmountDraftChange,
+  onAmountCommit,
+}: ServiceValueCellProps) {
+  const selectionValue = selection?.type === 'service' ? `service:${selection.serviceId}` : '';
+  const hasManualValue = (selection?.type === 'amount' && selection.amount !== null)
+    || Boolean(amountDraft?.trim());
+  const hasSelectedService = selection?.type === 'service';
+  const selectedServiceIsInactive = selection?.type === 'service'
+    && !services.some(service => service.id === selection.serviceId);
+
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <input
+        aria-label={`Valor do Serviço Despachante para ${label}`}
+        inputMode="decimal"
+        disabled={hasSelectedService}
+        value={amountDraft ?? (selection?.type === 'amount' && selection.amount !== null
+          ? formatAmountInput(selection.amount)
+          : '')}
+        onChange={event => onAmountDraftChange(event.target.value)}
+        onBlur={event => {
+          if (selection?.type === 'service' && amountDraft === undefined && !event.currentTarget.value.trim()) return;
+          if (!event.currentTarget.value.trim() && selection === undefined && amountDraft === undefined) return;
+          onAmountCommit(event.currentTarget.value);
+        }}
+        onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+        placeholder="1.700,00"
+        title={hasSelectedService ? 'Remova o serviço selecionado para digitar um valor.' : undefined}
+        className="w-28 min-w-28 flex-none rounded border border-slate-300 px-2 py-1 text-right text-xs tabular-nums focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+      />
+      <select
+        aria-label={`Tipo de Serviço Despachante para ${label}`}
+        value={selectionValue}
+        disabled={hasManualValue}
+        onChange={event => onSelectionChange(event.target.value)}
+        title={hasManualValue ? 'Limpe o valor digitado para selecionar um serviço.' : undefined}
+        className="w-36 min-w-36 flex-none rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+      >
+        <option value="">Selecionar serviço</option>
+        {selectedServiceIsInactive && selection?.type === 'service' && (
+          <option value={selectionValue}>{selection.serviceName} (fora do cadastro)</option>
+        )}
+        {services.length > 0 ? (
+          services.map(service => (
+            <option key={service.id} value={`service:${service.id}`}>{service.name}</option>
+          ))
+        ) : (
+          <option disabled>Nenhum serviço cadastrado</option>
+        )}
+      </select>
+    </div>
+  );
 }
 
 export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const [data, setData] = useState<DespachanteWeekData | null>(null);
+  const [services, setServices] = useState<DespachanteServiceOption[]>([]);
+  const [entries, setEntries] = useState<DespachanteReceivingEntries>({});
+  const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
     setData(null);
-    getDespachanteWeek(category, year, month, week)
-      .then(result => { if (!cancelled) setData(result); })
+    setEntries({});
+    setAmountDrafts({});
+    Promise.all([
+      getDespachanteWeek(category, year, month, week),
+      getDespachanteServices(),
+      getDespachanteReceivingEntries(category, year, month, week, marca),
+    ])
+      .then(([weekData, serviceOptions, savedEntries]) => {
+        if (!cancelled) {
+          setData(weekData);
+          setServices(serviceOptions);
+          setEntries(savedEntries);
+        }
+      })
       .catch(loadError => {
         if (!cancelled) {
-          setError(loadError instanceof Error ? loadError.message : 'Não foi possível carregar os dados importados.');
+          setError(loadError instanceof Error ? loadError.message : 'Não foi possível carregar os dados de recebimento.');
         }
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [category, year, month, week]);
+  }, [category, year, month, week, marca]);
+
+  function persistEntries(updated: DespachanteReceivingEntries) {
+    const queuedSave = saveQueue.current.then(() =>
+      saveDespachanteReceivingEntries(category, year, month, week, marca, updated),
+    );
+    saveQueue.current = queuedSave.catch(saveError => {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível salvar os valores de recebimento.');
+    });
+  }
+
+  function updateSelection(rowKey: string, selection?: DespachanteReceivingSelection) {
+    const updated = { ...entries };
+    if (selection) updated[rowKey] = selection;
+    else delete updated[rowKey];
+    setEntries(updated);
+    persistEntries(updated);
+  }
+
+  function clearAmountDraft(rowKey: string) {
+    setAmountDrafts(current => {
+      const next = { ...current };
+      delete next[rowKey];
+      return next;
+    });
+  }
 
   const marcaData = data?.marcas.find(item => item.marca === marca);
 
@@ -125,15 +270,18 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   }
 
   const titleCategory = category === 'novos' ? 'Novos' : 'Usados';
-  const rows = marcaData.rows.map(mapControleRecebimentoRow);
+  const rowKeys = getDespachanteReceiptRowKeys(marcaData.rows);
+  const rows = marcaData.rows.map((sourceRow, index) =>
+    applyDespachanteReceivingSelection(mapControleRecebimentoRow(sourceRow), entries[rowKeys[index]]),
+  );
 
   return (
     <div>
-      <div className="overflow-auto max-h-[calc(100vh-360px)] border border-slate-400">
-        <table aria-label="Controle de recebimento" className="min-w-[2200px] w-full text-[11px] border-collapse">
+      <div className="overflow-auto max-h-[calc(100vh-360px)] rounded-lg border border-slate-200 bg-white shadow-sm">
+        <table aria-label="Controle de recebimento" className="min-w-[2200px] w-full text-xs border-collapse">
           <thead className="sticky top-0 z-10">
             <tr>
-              <th colSpan={COLUMN_COUNT} className="border border-slate-500 bg-slate-200 px-2 py-1 text-center font-bold">
+              <th colSpan={COLUMN_COUNT} className="border-b border-violet-800 bg-violet-700 px-3 py-2 text-center text-sm font-bold text-white">
                 Demonstrativo Despachante - Veículos {titleCategory} {MARCA_LABEL[marca]}
               </th>
             </tr>
@@ -142,7 +290,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                 <th
                   key={`${group.label}-${index}`}
                   colSpan={group.columns.length}
-                  className={`${group.label ? 'border border-slate-500 bg-slate-200' : 'border-0 bg-white'} px-2 py-1 text-center font-semibold`}
+                  className={`${group.label ? 'border border-slate-200 border-b-violet-200 bg-violet-50 text-violet-900' : 'border-0 bg-white'} px-3 py-1.5 text-center text-[10px] font-bold uppercase tracking-wide`}
                 >
                   {group.label}
                 </th>
@@ -152,8 +300,8 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               {COLUMN_GROUPS.flatMap(group => group.columns).map((column, index) => (
                 <th
                   key={`${column.key}-${index}`}
-                  className={`border border-slate-500 px-2 py-1 text-center font-semibold whitespace-nowrap ${
-                    column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.highlighted ? 'bg-yellow-300' : 'bg-slate-200'
+                  className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-2 text-center font-semibold whitespace-nowrap ${
+                    column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.highlighted ? 'bg-amber-100 text-amber-950' : 'bg-slate-100 text-slate-700'
                   }`}
                 >
                   {column.label}
@@ -162,20 +310,62 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, rowIndex) => (
-              <tr key={rowIndex}>
-                {COLUMN_GROUPS.flatMap(group => group.columns).map((column, columnIndex) => (
-                  <td
-                    key={`${column.key}-${columnIndex}`}
-                    className={`border border-slate-500 px-2 py-1 whitespace-nowrap ${
-                      column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.highlighted ? 'bg-yellow-200' : 'bg-white'
-                    } ${column.currency ? 'text-right tabular-nums' : 'text-left'}`}
-                  >
-                    {cellValue(row, column)}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {rows.map((row, rowIndex) => {
+              const rowKey = rowKeys[rowIndex];
+              const selection = entries[rowKey];
+              const label = row.cliente || row.placa || String(rowIndex + 1);
+              const selectService = (value: string) => {
+                clearAmountDraft(rowKey);
+                if (!value) {
+                  updateSelection(rowKey);
+                } else {
+                  const service = services.find(item => `service:${item.id}` === value);
+                  if (service) {
+                    updateSelection(rowKey, {
+                      type: 'service',
+                      serviceId: service.id,
+                      serviceName: service.name,
+                    });
+                  }
+                }
+              };
+              const commitAmount = (raw: string) => {
+                const amount = parseAmountInput(raw);
+                if (amount === undefined) {
+                  toast.error('Informe um valor válido, por exemplo 1.700,00.');
+                  return;
+                }
+                clearAmountDraft(rowKey);
+                updateSelection(rowKey, { type: 'amount', amount });
+              };
+
+              return (
+                <tr key={rowKey} className={rowIndex % 2 === 0 ? 'bg-white hover:bg-violet-50/50' : 'bg-slate-50 hover:bg-violet-50/50'}>
+                  {COLUMN_GROUPS.flatMap(group => group.columns).map((column, columnIndex) => (
+                    <td
+                      key={`${column.key}-${columnIndex}`}
+                      className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-1.5 whitespace-nowrap ${
+                        column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.highlighted ? 'bg-amber-50' : column.key === 'totalPagar' ? 'bg-violet-50 font-semibold text-violet-900' : 'bg-transparent'
+                      } ${column.currency && column.key !== 'servicoDespachante' ? 'text-right tabular-nums' : 'text-left'}`}
+                    >
+                      {column.key === 'servicoDespachante' ? (
+                        <ServiceValueCell
+                          label={label}
+                          selection={selection}
+                          services={services}
+                          amountDraft={amountDrafts[rowKey]}
+                          onSelectionChange={selectService}
+                          onAmountDraftChange={value => {
+                            setAmountDrafts(current => ({ ...current, [rowKey]: value }));
+                          }}
+                          onAmountCommit={commitAmount}
+                        />
+                      ) : cellValue(row, column)}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

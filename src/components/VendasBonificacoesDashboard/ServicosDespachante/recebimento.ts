@@ -1,4 +1,5 @@
 import { normalize } from './shared';
+import type { DespachanteReceivingSelection } from './storage';
 
 export interface ControleRecebimentoRow {
   codigoCliente: string;
@@ -14,7 +15,7 @@ export interface ControleRecebimentoRow {
   taxas: number | null;
   honorarios: number | null;
   totalPagar: number | null;
-  servicoDespachante: number | null;
+  servicoDespachante: number | string | null;
   ipvaRecebido: number | null;
   outrosRecebidos: number | null;
   totalRecebido: number | null;
@@ -26,6 +27,7 @@ export interface ControleRecebimentoRow {
 }
 
 type ImportedRow = Record<string, string | number>;
+const ROW_ID_FIELDS = ['processo', 'ficha', 'chassi', 'placa'];
 
 function findField(row: ImportedRow, aliases: string[]): string | number | undefined {
   const normalizedAliases = new Set(aliases.map(normalize));
@@ -41,6 +43,23 @@ function textField(row: ImportedRow, aliases: string[]): string {
 function numericField(row: ImportedRow, aliases: string[]): number | null {
   const value = findField(row, aliases);
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function getDespachanteReceiptRowKeys(rows: ImportedRow[]): string[] {
+  const occurrences = new Map<string, number>();
+  return rows.map((row, index) => {
+    const identity = ROW_ID_FIELDS
+      .map(field => {
+        const value = findField(row, [field]);
+        return value === undefined || String(value).trim() === '' ? '' : `${field}:${normalize(value)}`;
+      })
+      .filter(Boolean)
+      .join('|');
+    const baseKey = identity || `row:${index}`;
+    const occurrence = occurrences.get(baseKey) ?? 0;
+    occurrences.set(baseKey, occurrence + 1);
+    return occurrence === 0 ? baseKey : `${baseKey}|${occurrence}`;
+  });
 }
 
 export function mapControleRecebimentoRow(row: ImportedRow): ControleRecebimentoRow {
@@ -76,5 +95,24 @@ export function mapControleRecebimentoRow(row: ImportedRow): ControleRecebimento
     valorEvoraDespachante: null,
     codigoClienteResumo: '',
     nfPrestacaoServico: '',
+  };
+}
+
+export function applyDespachanteReceivingSelection(
+  row: ControleRecebimentoRow,
+  selection: DespachanteReceivingSelection | undefined,
+): ControleRecebimentoRow {
+  const manualAmount = selection?.type === 'amount' ? selection.amount : null;
+  const receivedValues = [manualAmount, row.ipvaRecebido, row.outrosRecebidos]
+    .filter((value): value is number => value !== null);
+
+  return {
+    ...row,
+    servicoDespachante: selection?.type === 'service'
+      ? selection.serviceName
+      : manualAmount,
+    totalRecebido: receivedValues.length > 0
+      ? receivedValues.reduce((total, value) => total + value, 0)
+      : null,
   };
 }

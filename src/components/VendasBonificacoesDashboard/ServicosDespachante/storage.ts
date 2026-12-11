@@ -31,10 +31,65 @@ export interface DespachanteWeekData {
   marcas: DespachanteMarcaData[];
 }
 
+export interface DespachanteServiceOption {
+  id: string;
+  name: string;
+}
+
+export type DespachanteReceivingSelection =
+  | { type: 'amount'; amount: number | null }
+  | { type: 'service'; serviceId: string; serviceName: string };
+
+export type DespachanteReceivingEntries = Record<string, DespachanteReceivingSelection>;
+
 const mm = (month: number) => String(month).padStart(2, '0');
 
 const keyFor = (category: DespachanteCategory, year: number, month: number, week: number) =>
   `despachante:${category}:${year}:M${mm(month)}:S${week}`;
+
+const DESPACHANTE_SERVICES_KEY = 'despachante:servicos';
+
+const receivingKeyFor = (
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+) => `despachante:recebimento:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
+
+export async function getDespachanteServices(): Promise<DespachanteServiceOption[]> {
+  return (await kvGet<DespachanteServiceOption[]>(DESPACHANTE_SERVICES_KEY, { throwOnError: true })) ?? [];
+}
+
+export async function saveDespachanteServices(services: DespachanteServiceOption[]): Promise<void> {
+  const saved = await kvSet(DESPACHANTE_SERVICES_KEY, services);
+  if (!saved) throw new Error('Não foi possível salvar o cadastro de serviços.');
+}
+
+export async function getDespachanteReceivingEntries(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+): Promise<DespachanteReceivingEntries> {
+  return (await kvGet<DespachanteReceivingEntries>(
+    receivingKeyFor(category, year, month, week, marca),
+    { throwOnError: true },
+  )) ?? {};
+}
+
+export async function saveDespachanteReceivingEntries(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+  entries: DespachanteReceivingEntries,
+): Promise<void> {
+  const saved = await kvSet(receivingKeyFor(category, year, month, week, marca), entries);
+  if (!saved) throw new Error('Não foi possível salvar os valores de recebimento.');
+}
 
 export async function getDespachanteWeek(
   category: DespachanteCategory,

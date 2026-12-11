@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { getDespachanteServices, saveDespachanteServices, type DespachanteServiceOption } from './storage';
+import { normalize } from './shared';
+
+export function CadastroServicoDespachanteTab() {
+  const [services, setServices] = useState<DespachanteServiceOption[]>([]);
+  const [name, setName] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getDespachanteServices()
+      .then(result => { if (!cancelled) setServices(result); })
+      .catch(loadError => {
+        if (!cancelled) setError(loadError instanceof Error ? loadError.message : 'Não foi possível carregar os serviços cadastrados.');
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  async function addService() {
+    const trimmedName = name.trim();
+    if (!trimmedName || saving) return;
+    if (services.some(service => normalize(service.name) === normalize(trimmedName))) {
+      toast.error('Este serviço já está cadastrado.');
+      return;
+    }
+
+    const updated = [...services, { id: crypto.randomUUID(), name: trimmedName }];
+    setSaving(true);
+    try {
+      await saveDespachanteServices(updated);
+      setServices(updated);
+      setName('');
+      toast.success('Serviço cadastrado.');
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível salvar o serviço.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeService(id: string) {
+    if (saving) return;
+    const updated = services.filter(service => service.id !== id);
+    setSaving(true);
+    try {
+      await saveDespachanteServices(updated);
+      setServices(updated);
+      toast.success('Serviço removido do catálogo.');
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível remover o serviço.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return <div className="py-12 text-center text-slate-500">Carregando serviços cadastrados...</div>;
+  }
+
+  if (error) {
+    return <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>;
+  }
+
+  return (
+    <div className="max-w-3xl space-y-5">
+      <div>
+        <h2 className="text-base font-bold text-slate-800">Cadastro Serviço Despachante</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Cadastre os nomes disponíveis na coluna Serviço Despachante. O catálogo é compartilhado entre Novos/Usados e VW/Audi.
+        </p>
+      </div>
+
+      <form
+        className="flex flex-wrap gap-2"
+        onSubmit={event => { event.preventDefault(); void addService(); }}
+      >
+        <input
+          aria-label="Nome do serviço"
+          value={name}
+          onChange={event => setName(event.target.value)}
+          placeholder="Nome do serviço..."
+          className="min-w-64 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+        />
+        <button
+          type="submit"
+          disabled={saving || !name.trim()}
+          className="inline-flex items-center gap-2 rounded-md bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Plus className="h-4 w-4" />
+          Adicionar
+        </button>
+      </form>
+
+      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
+          Serviços cadastrados ({services.length})
+        </div>
+        {services.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-slate-500">Nenhum serviço cadastrado.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {services.map(service => (
+              <li key={service.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm text-slate-700">
+                <span>{service.name}</span>
+                <button
+                  type="button"
+                  aria-label={`Remover ${service.name}`}
+                  title={`Remover ${service.name}`}
+                  disabled={saving}
+                  onClick={() => void removeService(service.id)}
+                  className="rounded p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
