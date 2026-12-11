@@ -18,7 +18,7 @@ interface Props {
   onBack: () => void;
 }
 
-type View = 'importacao' | 'semana' | 'consolidado';
+type View = 'importacao' | 'semana' | 'consolidado' | 'recebimento';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: 8 }, (_, index) => CURRENT_YEAR - 3 + index);
@@ -143,7 +143,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
               </select>
             </label>
             <div className="ml-auto flex gap-2">
-              {([['importacao', 'Importação'], ['semana', 'Dados da Semana'], ['consolidado', 'Consolidado do Mês']] as const).map(([value, label]) => (
+              {([['importacao', 'Importação'], ['semana', 'Dados da Semana'], ['consolidado', 'Consolidado do Mês'], ['recebimento', 'Controle de Recebimento']] as const).map(([value, label]) => (
                 <button
                   key={value}
                   onClick={() => setView(value)}
@@ -248,9 +248,9 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
             </>
           ) : view === 'semana' ? (
             <DadosTab key={`${category}-${year}-${month}-${week}-${marca}`} category={category} year={year} month={month} week={week} marca={marca} />
-          ) : (
+          ) : view === 'consolidado' ? (
             <ConsolidadoTab key={`${category}-${year}-${month}-${marca}`} category={category} year={year} month={month} marca={marca} />
-          )}
+          ) : null}
         </section>
       </main>
 
