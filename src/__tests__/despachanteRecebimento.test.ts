@@ -1,7 +1,10 @@
 import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import { parseDespachanteWorkbook } from '../components/VendasBonificacoesDashboard/ServicosDespachante/parse';
-import { mapControleRecebimentoRow } from '../components/VendasBonificacoesDashboard/ServicosDespachante/recebimento';
+import {
+  applyDespachanteReceivingSelection,
+  mapControleRecebimentoRow,
+} from '../components/VendasBonificacoesDashboard/ServicosDespachante/recebimento';
 
 describe('controle de recebimento do despachante', () => {
   it('preenche os campos compatíveis da semana importada e deixa os demais em branco', () => {
@@ -32,6 +35,60 @@ describe('controle de recebimento do despachante', () => {
       totalPagar: 150,
       servicoDespachante: null,
       nfPrestacaoServico: '',
+    });
+  });
+
+  it('calcula IPVA, Outros e total recebido quando há valor manual', () => {
+    const row = mapControleRecebimentoRow({
+      'PLACA ESPECIAL': 10,
+      IPVA: 20,
+      DPVAT: 30,
+    });
+
+    expect(applyDespachanteReceivingSelection(row, { type: 'amount', amount: 1700 })).toMatchObject({
+      servicoDespachante: 1700,
+      ipvaRecebido: 20,
+      outrosRecebidos: 40,
+      totalRecebido: 1760,
+    });
+  });
+
+  it('mantém IPVA e Outros em zero para serviço selecionado e em branco sem seleção', () => {
+    const row = mapControleRecebimentoRow({
+      'PLACA ESPECIAL': 10,
+      IPVA: 20,
+      DPVAT: 30,
+    });
+    const serviceSelection = {
+      type: 'service' as const,
+      serviceId: 'servico-1',
+      serviceName: 'Transferência',
+    };
+
+    expect(applyDespachanteReceivingSelection(row, serviceSelection)).toMatchObject({
+      servicoDespachante: 'Transferência',
+      ipvaRecebido: 0,
+      outrosRecebidos: 0,
+      totalRecebido: 0,
+    });
+    expect(applyDespachanteReceivingSelection(row, undefined)).toMatchObject({
+      ipvaRecebido: null,
+      outrosRecebidos: null,
+      totalRecebido: null,
+    });
+  });
+
+  it('preserva zeros nos valores recebidos quando os valores a pagar são zero', () => {
+    const row = mapControleRecebimentoRow({
+      'PLACA ESPECIAL': 0,
+      IPVA: 0,
+      DPVAT: 0,
+    });
+
+    expect(applyDespachanteReceivingSelection(row, { type: 'amount', amount: 100 })).toMatchObject({
+      ipvaRecebido: 0,
+      outrosRecebidos: 0,
+      totalRecebido: 100,
     });
   });
 });

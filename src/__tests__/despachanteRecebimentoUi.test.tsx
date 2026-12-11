@@ -131,7 +131,10 @@ describe('tabela de controle de recebimento', () => {
     ));
     row = screen.getByText('CLIENTE TESTE').closest('tr');
     expect(row).toBeTruthy();
-    expect(within(row as HTMLElement).getAllByRole('cell')[16].textContent).toBe('');
+    const receivedCells = within(row as HTMLElement).getAllByRole('cell');
+    expect(receivedCells[14].textContent).toContain('0,00');
+    expect(receivedCells[15].textContent).toContain('0,00');
+    expect(receivedCells[16].textContent).toContain('0,00');
     expect((amountInput as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByRole('textbox', { name: 'Valor do Serviço Despachante para CLIENTE TESTE' })).toHaveValue('');
   });

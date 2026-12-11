@@ -103,14 +103,25 @@ export function applyDespachanteReceivingSelection(
   selection: DespachanteReceivingSelection | undefined,
 ): ControleRecebimentoRow {
   const manualAmount = selection?.type === 'amount' ? selection.amount : null;
-  const receivedValues = [manualAmount, row.ipvaRecebido, row.outrosRecebidos]
+  const hasManualAmount = manualAmount !== null;
+  const isServiceSelected = selection?.type === 'service';
+  const ipvaRecebido = isServiceSelected ? 0 : hasManualAmount ? row.ipvaPagar : null;
+  const payableOtherValues = [row.placaEspecial, row.dpvat];
+  const outrosRecebidos = isServiceSelected
+    ? 0
+    : hasManualAmount && payableOtherValues.some(value => value !== null)
+      ? payableOtherValues.reduce<number>((total, value) => total + (value ?? 0), 0)
+      : null;
+  const receivedValues = [manualAmount, ipvaRecebido, outrosRecebidos]
     .filter((value): value is number => value !== null);
 
   return {
     ...row,
-    servicoDespachante: selection?.type === 'service'
+    servicoDespachante: isServiceSelected
       ? selection.serviceName
       : manualAmount,
+    ipvaRecebido,
+    outrosRecebidos,
     totalRecebido: receivedValues.length > 0
       ? receivedValues.reduce((total, value) => total + value, 0)
       : null,
