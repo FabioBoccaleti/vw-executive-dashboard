@@ -73,6 +73,11 @@ describe('tabela de controle de recebimento', () => {
     for (const header of ['IPVA', 'Outros', 'Total']) {
       expect(screen.getByRole('columnheader', { name: header }).className).toContain('w-[120px]');
     }
+    for (const header of ['Valor em Caixa', 'Valores IPVA', 'Valores Evora Despachante']) {
+      expect(screen.getByRole('columnheader', { name: header }).className).toContain('w-[120px]');
+    }
+    expect(screen.getByRole('columnheader', { name: 'Valores Evora Despachante' }).className)
+      .toContain('whitespace-normal');
   });
 
   it('mantém o campo de valor sempre disponível e alterna para serviço cadastrado', async () => {

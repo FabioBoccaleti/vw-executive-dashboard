@@ -34,7 +34,7 @@ describe('controle de recebimento do despachante', () => {
       honorarios: 50,
       totalPagar: 150,
       servicoDespachante: null,
-      nfPrestacaoServico: '',
+      nfPrestacaoServico: null,
     });
   });
 
@@ -55,6 +55,7 @@ describe('controle de recebimento do despachante', () => {
       valorCaixa: 1760,
       valoresIpva: 20,
       valorEvoraDespachante: 80,
+      nfPrestacaoServico: 1660,
     });
   });
 
@@ -78,11 +79,13 @@ describe('controle de recebimento do despachante', () => {
       valorCaixa: 0,
       valoresIpva: 0,
       valorEvoraDespachante: 0,
+      nfPrestacaoServico: 0,
     });
     expect(applyDespachanteReceivingSelection(row, undefined)).toMatchObject({
       ipvaRecebido: null,
       outrosRecebidos: null,
       totalRecebido: null,
+      nfPrestacaoServico: 0,
     });
   });
 
@@ -97,6 +100,7 @@ describe('controle de recebimento do despachante', () => {
       ipvaRecebido: 0,
       outrosRecebidos: 0,
       totalRecebido: 100,
+      nfPrestacaoServico: 100,
     });
   });
 });

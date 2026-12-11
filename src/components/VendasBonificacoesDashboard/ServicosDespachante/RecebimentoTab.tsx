@@ -81,7 +81,7 @@ const COLUMN_GROUPS: Array<{ label: string; columns: Column[] }> = [
       { key: 'valorEvoraDespachante', label: 'Valores Evora Despachante', currency: true },
       { key: 'spacer', label: '' },
       { key: 'codigoClienteResumo', label: 'Código Cliente', highlighted: true },
-      { key: 'nfPrestacaoServico', label: 'NF Prestação de Serviço', highlighted: true },
+      { key: 'nfPrestacaoServico', label: 'NF Prestação de Serviço', currency: true, highlighted: true },
     ],
   },
 ];
@@ -90,7 +90,14 @@ const COLUMN_COUNT = COLUMN_GROUPS.reduce((total, group) => total + group.column
 
 function columnWidthClass(key: Column['key']): string {
   if (key === 'servicoDespachante') return 'w-[288px] min-w-[288px] max-w-[288px]';
-  if (key === 'ipvaRecebido' || key === 'outrosRecebidos' || key === 'totalRecebido') {
+  if (
+    key === 'ipvaRecebido'
+    || key === 'outrosRecebidos'
+    || key === 'totalRecebido'
+    || key === 'valorCaixa'
+    || key === 'valoresIpva'
+    || key === 'valorEvoraDespachante'
+  ) {
     return 'w-[120px] min-w-[120px] max-w-[120px]';
   }
   return '';
@@ -300,7 +307,9 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               {COLUMN_GROUPS.flatMap(group => group.columns).map((column, index) => (
                 <th
                   key={`${column.key}-${index}`}
-                  className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-2 text-center font-semibold whitespace-nowrap ${
+                  className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-2 text-center font-semibold ${
+                    column.key === 'valorEvoraDespachante' ? 'whitespace-normal' : 'whitespace-nowrap'
+                  } ${
                     column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.highlighted ? 'bg-amber-100 text-amber-950' : 'bg-slate-100 text-slate-700'
                   }`}
                 >

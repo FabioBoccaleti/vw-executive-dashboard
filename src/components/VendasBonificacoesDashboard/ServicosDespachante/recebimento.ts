@@ -23,7 +23,7 @@ export interface ControleRecebimentoRow {
   valoresIpva: number | null;
   valorEvoraDespachante: number | null;
   codigoClienteResumo: string;
-  nfPrestacaoServico: string;
+  nfPrestacaoServico: number | null;
 }
 
 type ImportedRow = Record<string, string | number>;
@@ -94,7 +94,7 @@ export function mapControleRecebimentoRow(row: ImportedRow): ControleRecebimento
     valoresIpva: null,
     valorEvoraDespachante: null,
     codigoClienteResumo: '',
-    nfPrestacaoServico: '',
+    nfPrestacaoServico: null,
   };
 }
 
@@ -124,6 +124,9 @@ export function applyDespachanteReceivingSelection(
   const valorEvoraDespachante = (isNumericServiceAmount ? row.totalPagar ?? 0 : 0)
     - (valoresIpva ?? 0)
     - (isNumericServiceAmount ? row.honorarios ?? 0 : 0);
+  const nfPrestacaoServico = (totalRecebido ?? 0)
+    - (valoresIpva ?? 0)
+    - valorEvoraDespachante;
 
   return {
     ...row,
@@ -134,5 +137,6 @@ export function applyDespachanteReceivingSelection(
     valorCaixa: totalRecebido,
     valoresIpva,
     valorEvoraDespachante,
+    nfPrestacaoServico,
   };
 }
