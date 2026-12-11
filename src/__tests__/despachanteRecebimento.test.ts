@@ -43,6 +43,8 @@ describe('controle de recebimento do despachante', () => {
       'PLACA ESPECIAL': 10,
       IPVA: 20,
       DPVAT: 30,
+      TAXAS: 40,
+      'HONORARIOS/E-CRV': 5,
     });
 
     expect(applyDespachanteReceivingSelection(row, { type: 'amount', amount: 1700 })).toMatchObject({
@@ -50,6 +52,9 @@ describe('controle de recebimento do despachante', () => {
       ipvaRecebido: 20,
       outrosRecebidos: 40,
       totalRecebido: 1760,
+      valorCaixa: 1760,
+      valoresIpva: 20,
+      valorEvoraDespachante: 80,
     });
   });
 
@@ -70,6 +75,9 @@ describe('controle de recebimento do despachante', () => {
       ipvaRecebido: 0,
       outrosRecebidos: 0,
       totalRecebido: 0,
+      valorCaixa: 0,
+      valoresIpva: 0,
+      valorEvoraDespachante: 0,
     });
     expect(applyDespachanteReceivingSelection(row, undefined)).toMatchObject({
       ipvaRecebido: null,

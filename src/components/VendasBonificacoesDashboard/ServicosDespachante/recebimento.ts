@@ -114,16 +114,25 @@ export function applyDespachanteReceivingSelection(
       : null;
   const receivedValues = [manualAmount, ipvaRecebido, outrosRecebidos]
     .filter((value): value is number => value !== null);
+  const totalRecebido = receivedValues.length > 0
+    ? receivedValues.reduce((total, value) => total + value, 0)
+    : null;
+  const servicoDespachante = isServiceSelected ? selection.serviceName : manualAmount;
+  const valoresIpva = ipvaRecebido;
+  const isNumericServiceAmount = typeof servicoDespachante === 'number'
+    && Number.isFinite(servicoDespachante);
+  const valorEvoraDespachante = (isNumericServiceAmount ? row.totalPagar ?? 0 : 0)
+    - (valoresIpva ?? 0)
+    - (isNumericServiceAmount ? row.honorarios ?? 0 : 0);
 
   return {
     ...row,
-    servicoDespachante: isServiceSelected
-      ? selection.serviceName
-      : manualAmount,
+    servicoDespachante,
     ipvaRecebido,
     outrosRecebidos,
-    totalRecebido: receivedValues.length > 0
-      ? receivedValues.reduce((total, value) => total + value, 0)
-      : null,
+    totalRecebido,
+    valorCaixa: totalRecebido,
+    valoresIpva,
+    valorEvoraDespachante,
   };
 }
