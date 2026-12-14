@@ -155,6 +155,7 @@ describe('tabela de controle de recebimento', () => {
       const cells = within(row as HTMLElement).getAllByRole('cell');
       expect(cells[0]).toHaveTextContent('001234');
       expect(within(cells[0]).queryByRole('textbox')).toBeNull();
+      expect(cells[22]).toHaveTextContent('001234');
     },
   );
 
@@ -187,6 +188,7 @@ describe('tabela de controle de recebimento', () => {
         'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': '222',
       }),
     ));
+    expect(within(row).getAllByRole('cell')[22]).toHaveTextContent('222');
   });
 
   it('permite digitar e salva o código quando não existe venda VW para o chassi', async () => {
@@ -275,16 +277,18 @@ describe('tabela de controle de recebimento', () => {
     ));
   });
 
-  it('permite digitar e salva o código do cliente manualmente na Audi', async () => {
-    const weekData = makeWeekData('novos', 'audi');
+  it.each(['novos', 'usados'] as const)(
+    'permite digitar o código e o copia para Resumo na Audi em %s',
+    async category => {
+    const weekData = makeWeekData(category, 'audi');
     getWeekMock.mockResolvedValue(weekData);
-    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="audi" />);
+    render(<RecebimentoTab category={category} year={2026} month={12} week={2} marca="audi" />);
 
     const codeInput = await screen.findByRole('textbox', { name: 'Código Cliente de CLIENTE TESTE' });
     fireEvent.change(codeInput, { target: { value: '009876' } });
 
     await waitFor(() => expect(saveClientCodeSelectionsMock).toHaveBeenLastCalledWith(
-      'novos',
+      category,
       2026,
       12,
       2,
@@ -293,7 +297,11 @@ describe('tabela de controle de recebimento', () => {
         'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': '009876',
       }),
     ));
-  });
+    const row = screen.getByText('CLIENTE TESTE').closest('tr');
+    expect(row).toBeTruthy();
+    expect(within(row as HTMLElement).getAllByRole('cell')[22]).toHaveTextContent('009876');
+    },
+  );
 
   it('destaca chassis duplicados e salva o vendedor escolhido entre as vendas correspondentes', async () => {
     getWeekMock.mockResolvedValue(makeWeekData('usados'));

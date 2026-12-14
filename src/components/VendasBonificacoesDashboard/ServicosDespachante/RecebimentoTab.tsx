@@ -638,6 +638,8 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                             className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
                           />
                         )
+                      ) : column.key === 'codigoClienteResumo' ? (
+                        marca === 'vw' ? selectedClientCode : savedClientCode
                       ) : column.key === 'vendedor' && marca === 'vw' ? (
                         needsVendorSelection ? (
                           <select
