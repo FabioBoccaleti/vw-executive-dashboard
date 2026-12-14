@@ -693,16 +693,19 @@ describe('tabela de controle de recebimento', () => {
     const summary = await screen.findByRole('table', { name: 'Resumo de serviços de despachante' });
     const summaryRows = within(summary).getAllByRole('row');
     expect(summaryRows).toHaveLength(3);
+    expect(within(summary).getByRole('columnheader', { name: 'Quantidade' })).toBeTruthy();
     const serviceCells = within(summaryRows[1]).getAllByRole('cell');
     expect(serviceCells[0]).toHaveTextContent('Cortesia');
-    expect(serviceCells[1]).toHaveTextContent('15,00');
-    expect(serviceCells[2]).toHaveTextContent('240,00');
-    expect(serviceCells[3]).toHaveTextContent('255,00');
+    expect(serviceCells[1]).toHaveTextContent('2');
+    expect(serviceCells[2]).toHaveTextContent('15,00');
+    expect(serviceCells[3]).toHaveTextContent('240,00');
+    expect(serviceCells[4]).toHaveTextContent('255,00');
     const totalCells = within(summaryRows[2]).getAllByRole('cell');
     expect(totalCells[0]).toHaveTextContent('Total Geral');
-    expect(totalCells[1]).toHaveTextContent('15,00');
-    expect(totalCells[2]).toHaveTextContent('240,00');
-    expect(totalCells[3]).toBeEmptyDOMElement();
+    expect(totalCells[1]).toHaveTextContent('2');
+    expect(totalCells[2]).toHaveTextContent('15,00');
+    expect(totalCells[3]).toHaveTextContent('240,00');
+    expect(totalCells[4]).toBeEmptyDOMElement();
   });
 });
 
