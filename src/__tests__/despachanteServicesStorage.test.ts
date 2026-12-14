@@ -10,6 +10,7 @@ import {
   getDespachanteVendorSelections,
   saveDespachanteVendors,
   saveDespachanteTaxRates,
+  setDespachanteWeek,
   saveDespachanteClientCodeSelections,
   saveDespachanteReceiptRowActions,
   saveDespachanteVendorSelections,
@@ -31,6 +32,24 @@ beforeEach(() => {
 });
 
 describe('catálogo de serviços de despachante', () => {
+  it('não sobrescreve uma semana que já possui dados importados', async () => {
+    const week = {
+      category: 'novos' as const,
+      year: 2026,
+      month: 12,
+      week: 3,
+      fileName: 'semana.xlsx',
+      importedAt: '2026-12-14T12:00:00.000Z',
+      marcas: [],
+    };
+    vi.mocked(kvGet).mockResolvedValue(week);
+
+    await expect(setDespachanteWeek(week))
+      .rejects.toThrow('já possui dados importados');
+
+    expect(kvSet).not.toHaveBeenCalled();
+  });
+
   it('persiste alíquotas globais e encontra uma vigência inclusiva entre anos', async () => {
     const rates: DespachanteTaxRate[] = [{
       id: 'tax-1',

@@ -278,7 +278,13 @@ export async function getDespachanteWeek(
 }
 
 export async function setDespachanteWeek(data: DespachanteWeekData) {
-  return kvSet(keyFor(data.category, data.year, data.month, data.week), data);
+  const key = keyFor(data.category, data.year, data.month, data.week);
+  const existing = await kvGet<DespachanteWeekData>(key, { throwOnError: true });
+  if (existing) {
+    throw new Error(`A Semana ${data.week} já possui dados importados. Remova os dados da semana antes de importar novamente.`);
+  }
+  const saved = await kvSet(key, data);
+  if (!saved) throw new Error(`Não foi possível salvar os dados da Semana ${data.week}.`);
 }
 
 export async function deleteDespachanteWeek(
@@ -287,7 +293,8 @@ export async function deleteDespachanteWeek(
   month: number,
   week: number,
 ) {
-  return kvDelete(keyFor(category, year, month, week));
+  const deleted = await kvDelete(keyFor(category, year, month, week));
+  if (!deleted) throw new Error(`Não foi possível remover os dados da Semana ${week}.`);
 }
 
 /** Semanas (1-5) já importadas para a categoria/mês, em ordem crescente. */

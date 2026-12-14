@@ -44,8 +44,6 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
   const [marca, setMarca] = useState<DespachanteMarca>(canVw ? 'vw' : 'audi');
   const [importedWeeks, setImportedWeeks] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
-  const [confirmReplace, setConfirmReplace] = useState(false);
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
 
   async function refreshWeeks() {
@@ -69,7 +67,6 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
       toast.error(error instanceof Error ? error.message : 'Não foi possível ler o arquivo Excel.');
     } finally {
       setLoading(false);
-      setPendingFile(null);
     }
   }
 
@@ -78,18 +75,21 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
     event.target.value = '';
     if (!file) return;
     if (importedWeeks.includes(week)) {
-      setPendingFile(file);
-      setConfirmReplace(true);
+      toast.error(`A Semana ${week} já possui dados. Remova a semana antes de importar novamente.`);
       return;
     }
     void doImport(file);
   }
 
   async function handleDelete(target: number) {
-    await deleteDespachanteWeek(category, year, month, target);
-    await refreshWeeks();
-    setConfirmDelete(null);
-    toast.success(`Semana ${target} removida.`);
+    try {
+      await deleteDespachanteWeek(category, year, month, target);
+      await refreshWeeks();
+      setConfirmDelete(null);
+      toast.success(`Semana ${target} removida.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Não foi possível remover a semana.');
+    }
   }
 
   return (
@@ -233,15 +233,23 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
                   Importar arquivo — {CATEGORY_LABEL[category]} · {DESPACHANTE_MONTHS[month - 1]} · Semana {week}
                 </h2>
                 <p className="text-sm text-slate-500 mt-1">
-                  Selecione o arquivo Excel da semana ({category === 'novos' ? 'Taxas 0km' : 'Honorários Usados'}). As abas VW e Audi serão lidas automaticamente.
+                  Selecione o arquivo Excel ({category === 'novos' ? 'Taxas 0km' : 'Honorários Usados'}). Serão importadas apenas as tabelas com vencimento no mês e na semana selecionados; outras datas serão ignoradas.
                 </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  A semana é definida pelo dia do vencimento: dias 1–7, 8–14, 15–21, 22–28 e 29–31.
+                </p>
+                {importedWeeks.includes(week) && (
+                  <p className="text-sm font-medium text-amber-700 mt-3">
+                    Esta semana já possui dados. Para importar novamente, remova-a primeiro pelo ícone de lixeira abaixo.
+                  </p>
+                )}
                 <input ref={fileInputRef} type="file" accept=".xlsx,.xls" onChange={handleFileChange} className="hidden" />
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={loading}
+                  disabled={loading || importedWeeks.includes(week)}
                   className="mt-4 inline-flex items-center gap-2 bg-violet-600 text-white rounded px-4 py-2 text-sm font-semibold hover:bg-violet-700 disabled:opacity-50"
                 >
-                  <Upload className="w-4 h-4" />{loading ? 'Processando...' : 'Selecionar Excel'}
+                  <Upload className="w-4 h-4" />{loading ? 'Processando...' : importedWeeks.includes(week) ? 'Semana já importada' : 'Selecionar Excel'}
                 </button>
               </div>
 
@@ -279,31 +287,6 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
           ) : null}
         </section>
       </main>
-
-      {confirmReplace && (
-        <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-6 max-w-md shadow-xl">
-            <h2 className="font-bold text-slate-800">Substituir dados da Semana {week}?</h2>
-            <p className="text-sm text-slate-600 mt-2">
-              Já existem dados importados para {CATEGORY_LABEL[category]} · {DESPACHANTE_MONTHS[month - 1]}/{year} · Semana {week}. A nova importação substituirá os dados anteriores.
-            </p>
-            <div className="flex justify-end gap-2 mt-5">
-              <button
-                onClick={() => { setConfirmReplace(false); setPendingFile(null); }}
-                className="px-4 py-2 text-sm rounded border border-slate-300 text-slate-600 hover:bg-slate-50"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={() => { setConfirmReplace(false); if (pendingFile) void doImport(pendingFile); }}
-                className="px-4 py-2 text-sm rounded bg-violet-600 text-white font-semibold hover:bg-violet-700"
-              >
-                Substituir
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {confirmDelete !== null && (
         <div className="fixed inset-0 bg-slate-900/40 flex items-center justify-center p-4 z-50">

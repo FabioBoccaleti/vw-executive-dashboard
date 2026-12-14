@@ -7,6 +7,35 @@ import {
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/recebimento';
 
 describe('controle de recebimento do despachante', () => {
+  it('importa somente a tabela cuja data de vencimento pertence à semana e ao mês selecionados', () => {
+    const workbook = XLSX.utils.book_new();
+    const header = ['PROCESSO', 'LOJA', 'NOME', 'VALOR TOTAL'];
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['RELATÓRIO BOLETOS - VENC. 04.12.2026'],
+      header,
+      ['001', 'Loja 1', 'CLIENTE SEMANA 1', 100],
+      ['RELATÓRIO BOLETOS - VENC. 11.12.2026'],
+      header,
+      ['002', 'Loja 2', 'CLIENTE SEMANA 2', 200],
+      ['RELATÓRIO BOLETOS - VENC.18.12.2026'],
+      header,
+      ['003', 'Loja 3', 'CLIENTE SEMANA 3', 300],
+      ['RELATÓRIO BOLETOS - VENC. 04.01.2027'],
+      header,
+      ['004', 'Loja 4', 'CLIENTE JANEIRO', 400],
+    ]);
+    XLSX.utils.book_append_sheet(workbook, sheet, 'VW');
+    const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+
+    const imported = parseDespachanteWorkbook(buffer, 'semanas.xlsx', 'novos', 2026, 12, 3);
+
+    expect(imported.marcas).toHaveLength(1);
+    expect(imported.marcas[0].vencimento).toBe('18/12/2026');
+    expect(imported.marcas[0].rows.map(row => row.NOME)).toEqual(['CLIENTE SEMANA 3']);
+    expect(() => parseDespachanteWorkbook(buffer, 'semanas.xlsx', 'novos', 2026, 12, 4))
+      .toThrow('não contém tabelas com vencimento');
+  });
+
   it('preenche os campos compatíveis da semana importada e deixa os demais em branco', () => {
     const workbook = XLSX.utils.book_new();
     const sheet = XLSX.utils.aoa_to_sheet([
