@@ -132,6 +132,14 @@ function cellValue(row: ControleRecebimentoRow, column: Column): string {
   return String(value);
 }
 
+function columnTotal(rows: ControleRecebimentoRow[], column: Column): number | null {
+  if (!column.currency || column.key === 'spacer') return null;
+  return rows.reduce((total, row) => {
+    const value = row[column.key];
+    return total + (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+  }, 0);
+}
+
 function formatAmountInput(value: number): string {
   return new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 }
@@ -402,6 +410,28 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               );
             })}
           </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-violet-300 bg-violet-50 font-bold text-violet-900">
+              {columnGroups.flatMap(group => group.columns).map((column, index) => {
+                const total = columnTotal(rows, column);
+                const keepBlank = category === 'usados' && column.key === 'outrosRecebidos';
+                return (
+                  <td
+                    key={`${column.key}-${index}`}
+                    className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-2 ${
+                      column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.currency ? 'text-right tabular-nums' : 'text-left'
+                    }`}
+                  >
+                    {keepBlank
+                      ? ''
+                      : total !== null
+                        ? formatBRL(total)
+                        : index === 0 ? 'Totais' : ''}
+                  </td>
+                );
+              })}
+            </tr>
+          </tfoot>
         </table>
       </div>
     </div>

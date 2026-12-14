@@ -96,6 +96,63 @@ describe('tabela de controle de recebimento', () => {
     }
   });
 
+  it('mantém Outros vazio e não soma esse valor para veículos usados', async () => {
+    const weekData = makeWeekData('usados');
+    weekData.marcas[0].rows[0] = {
+      ...weekData.marcas[0].rows[0],
+      'Taxas R$': 295.83,
+      'Regulariz. Motor (REG.MOTOR) R$': 10,
+      'Lacração R$': 20,
+      'Multas (Dupla/ MULTAS) R$': 25,
+      'HONORARIOS/E-CRV': 194.36,
+    };
+    getWeekMock.mockResolvedValue(weekData);
+    getEntriesMock.mockResolvedValue({
+      'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': { type: 'amount', amount: 1000 },
+    });
+    render(<RecebimentoTab category="usados" year={2026} month={12} week={2} marca="vw" />);
+
+    const row = (await screen.findByText('CLIENTE TESTE')).closest('tr');
+    expect(row).toBeTruthy();
+    const cells = within(row as HTMLElement).getAllByRole('cell');
+    expect(cells[15]).toBeEmptyDOMElement();
+    expect(cells[16]).toHaveTextContent('R$ 1.025,00');
+
+    const totalsRow = screen.getByText('Totais').closest('tr');
+    expect(totalsRow).toBeTruthy();
+    const totalCells = within(totalsRow as HTMLElement).getAllByRole('cell');
+    expect(totalCells[12]).toHaveTextContent('545,19');
+    expect(totalCells[14]).toHaveTextContent('25,00');
+    expect(totalCells[15]).toBeEmptyDOMElement();
+    expect(totalCells[16]).toHaveTextContent('1.025,00');
+  });
+
+  it('soma as colunas monetárias no rodapé para Novos', async () => {
+    const weekData = makeWeekData();
+    weekData.marcas[0].rows[0] = {
+      ...weekData.marcas[0].rows[0],
+      'PLACA ESPECIAL': 10,
+      IPVA: 20,
+      DPVAT: 30,
+      TAXAS: 40,
+      'HONORARIOS/E-CRV': 5,
+    };
+    getWeekMock.mockResolvedValue(weekData);
+    getEntriesMock.mockResolvedValue({
+      'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': { type: 'amount', amount: 1700 },
+    });
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    const totalsRow = (await screen.findByText('Totais')).closest('tr');
+    expect(totalsRow).toBeTruthy();
+    const totalCells = within(totalsRow as HTMLElement).getAllByRole('cell');
+    expect(totalCells[7]).toHaveTextContent('10,00');
+    expect(totalCells[12]).toHaveTextContent('105,00');
+    expect(totalCells[14]).toHaveTextContent('20,00');
+    expect(totalCells[15]).toHaveTextContent('40,00');
+    expect(totalCells[16]).toHaveTextContent('1.760,00');
+  });
+
   it('mantém o campo de valor sempre disponível e alterna para serviço cadastrado', async () => {
     render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
 

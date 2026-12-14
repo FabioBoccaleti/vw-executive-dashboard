@@ -130,11 +130,13 @@ export function applyDespachanteReceivingSelection(
   const receivedTaxValue = category === 'usados' ? row.taxas : row.ipvaPagar;
   const ipvaRecebido = isServiceSelected ? 0 : hasManualAmount ? receivedTaxValue : null;
   const payableOtherValues = [row.placaEspecial, row.dpvat];
-  const outrosRecebidos = isServiceSelected
-    ? 0
-    : hasManualAmount && payableOtherValues.some(value => value !== null)
-      ? payableOtherValues.reduce<number>((total, value) => total + (value ?? 0), 0)
-      : null;
+  const outrosRecebidos = category === 'usados'
+    ? null
+    : isServiceSelected
+      ? 0
+      : hasManualAmount && payableOtherValues.some(value => value !== null)
+        ? payableOtherValues.reduce<number>((total, value) => total + (value ?? 0), 0)
+        : null;
   const receivedValues = [manualAmount, ipvaRecebido, outrosRecebidos]
     .filter((value): value is number => value !== null);
   const totalRecebido = receivedValues.length > 0

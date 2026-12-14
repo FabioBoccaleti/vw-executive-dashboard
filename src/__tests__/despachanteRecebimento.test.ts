@@ -71,8 +71,8 @@ describe('controle de recebimento do despachante', () => {
     expect(applyDespachanteReceivingSelection(row, { type: 'amount', amount: 1700 }, 'usados'))
       .toMatchObject({
         ipvaRecebido: 40,
-        outrosRecebidos: 40,
-        totalRecebido: 1780,
+        outrosRecebidos: null,
+        totalRecebido: 1740,
         valoresIpva: 40,
       });
   });
