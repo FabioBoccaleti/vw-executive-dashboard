@@ -18,6 +18,7 @@ export interface RegistroVendasRow {
   id: string;
   chassi: string;
   modelo: string;
+  nomeCliente: string;
   valVenda: string;
   nfVenda: string;
   nfEntrada: string;
@@ -130,6 +131,7 @@ export function parseTxtLines(content: string): Record<RegistroSubTab, Omit<Regi
     result[tab].push({
       chassi:       col(fields, 'CHASSI'),
       modelo:       col(fields, 'DES_MODELO'),
+      nomeCliente:  col(fields, 'CLIENTE') || col(fields, 'NOME_CLIENTE') || col(fields, 'DES_CLIENTE'),
       valVenda:     col(fields, 'VAL_VENDA'),
       nfVenda:      col(fields, 'NUMERO_NOTA_FISCAL'),
       nfEntrada:    col(fields, 'NUMERO_NOTA_NFENTRADA'),

@@ -72,6 +72,7 @@ function sumField(rows: RegistroVendasRow[], field: 'valVenda' | 'valCusto'): nu
 const COLS_REGISTRO = [
   { key: 'chassi',       label: 'Chassi',       type: 'text' },
   { key: 'modelo',       label: 'Modelo',       type: 'text' },
+  { key: 'nomeCliente',  label: 'Cliente',      type: 'text' },
   { key: 'valVenda',     label: 'Val. Venda',   type: 'currency' },
   { key: 'nfVenda',      label: 'NF Venda',     type: 'text' },
   { key: 'nfEntrada',    label: 'NF Entrada',   type: 'text' },
@@ -160,6 +161,7 @@ function parseExcelFile(
   return raw.map(r => ({
     chassi:       String(r['Chassi'] ?? r['CHASSI'] ?? ''),
     modelo:       String(r['Modelo'] ?? r['DES_MODELO'] ?? ''),
+    nomeCliente:  String(r['Cliente'] ?? r['CLIENTE'] ?? r['Nome do Cliente'] ?? r['NOME_CLIENTE'] ?? r['DES_CLIENTE'] ?? ''),
     valVenda:     String(r['Val. Venda'] ?? r['VAL_VENDA'] ?? ''),
     nfVenda:      String(r['NF Venda'] ?? r['NUMERO_NOTA_FISCAL'] ?? ''),
     nfEntrada:    String(r['NF Entrada'] ?? r['NUMERO_NOTA_NFENTRADA'] ?? ''),
@@ -473,7 +475,7 @@ export function RegistroVendasDashboard() {
               {([
                 ['chassi','Chassi'],['modelo','Modelo'],['valVenda','Val. Venda'],['nfVenda','NF Venda'],
                 ['nfEntrada','NF Entrada'],['valCusto','Val. Custo'],['dtaEntrada','Dt. Entrada'],
-                ['dtaVenda','Dt. Venda'],['nomeCor','Cor'],['nomeVendedor','Vendedor'],['transacao','Transação'],
+                ['dtaVenda','Dt. Venda'],['nomeCor','Cor'],['nomeCliente','Cliente'],['nomeVendedor','Vendedor'],['transacao','Transação'],
               ] as [keyof RegistroVendasRow, string][]).map(([field, label]) => (
                 <div key={field}>
                   <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">{label}</label>
@@ -816,7 +818,7 @@ export function RegistroVendasDashboard() {
           <table className="w-full border-collapse text-xs">
             <thead className="sticky top-0 z-10">
               <tr className="bg-emerald-700 text-white">
-                {['Chassi','Modelo','Val. Venda','NF Venda','NF Entrada','Val. Custo','Dt. Entrada','Dt. Venda','Cor','Vendedor','Transação'].map((h,i) => (
+                {['Chassi','Modelo','Cliente','Val. Venda','NF Venda','NF Entrada','Val. Custo','Dt. Entrada','Dt. Venda','Cor','Vendedor','Transação'].map((h,i) => (
                   <th key={h} style={i === 0 ? { position: 'sticky', left: 0, zIndex: 21 } : undefined}
                     className="bg-emerald-700 px-3 py-2.5 text-left font-semibold text-[10px] uppercase tracking-wide whitespace-nowrap">
                     {h}
@@ -831,6 +833,7 @@ export function RegistroVendasDashboard() {
                   <tr className={`${row.highlight ? 'bg-amber-50 border-l-4 border-l-amber-400' : i % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'} border-b border-slate-100 hover:bg-emerald-50/40 transition-colors`}>
                   <td className="px-3 py-2 font-mono text-slate-700 whitespace-nowrap" style={{ position: 'sticky', left: 0, zIndex: 4, background: row.highlight ? '#fffbeb' : i % 2 === 0 ? '#ffffff' : '#f8fafc' }}>{row.chassi || '-'}</td>
                   <td className="px-3 py-2 text-slate-700 whitespace-nowrap">{row.modelo || '-'}</td>
+                  <td className="px-3 py-2 text-slate-700 whitespace-nowrap">{row.nomeCliente || '-'}</td>
                   <td className="px-3 py-2 font-mono text-emerald-700 whitespace-nowrap">{fmtCurrency(row.valVenda)}</td>
                   <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{row.nfVenda || '-'}</td>
                   <td className="px-3 py-2 text-slate-600 whitespace-nowrap">{row.nfEntrada || '-'}</td>
