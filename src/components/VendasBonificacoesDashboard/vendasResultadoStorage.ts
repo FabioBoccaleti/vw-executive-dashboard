@@ -14,6 +14,7 @@ export interface VendasResultadoRow {
   notaCompra:       string;
   chassi:           string;
   modelo:           string;
+  nomeCliente:      string;
   cor:              string;
   nfVenda:          string;
   dataVenda:        string;
@@ -94,6 +95,7 @@ const REGISTRO_TO_VENDAS_TAB: Record<'novos' | 'frotista' | 'usados', VendasResu
 export interface RegistroSyncRow {
   chassi:        string;
   modelo:        string;
+  nomeCliente:   string;
   nomeCor:       string;
   nfVenda:       string;
   nfEntrada:     string;
@@ -151,6 +153,7 @@ export async function syncVendasFromRegistro(
       existing.notaCompra    = reg.nfEntrada;
       existing.chassi        = reg.chassi;
       existing.modelo        = reg.modelo;
+      existing.nomeCliente   = reg.nomeCliente;
       existing.cor           = reg.nomeCor;
       existing.nfVenda       = reg.nfVenda;
       existing.dataVenda     = reg.dtaVenda;
@@ -168,6 +171,7 @@ export async function syncVendasFromRegistro(
         notaCompra:         reg.nfEntrada,
         chassi:             reg.chassi,
         modelo:             reg.modelo,
+        nomeCliente:        reg.nomeCliente,
         cor:                reg.nomeCor,
         nfVenda:            reg.nfVenda,
         dataVenda:          reg.dtaVenda,
@@ -187,7 +191,7 @@ export async function syncVendasFromRegistro(
 
 export function emptyVendasResultadoRow(): Omit<VendasResultadoRow, 'id'> {
   return {
-    notaCompra: '', chassi: '', modelo: '', cor: '', nfVenda: '', dataVenda: '', diasEstoque: '', diasCarencia: '',
+    notaCompra: '', chassi: '', modelo: '', nomeCliente: '', cor: '', nfVenda: '', dataVenda: '', diasEstoque: '', diasCarencia: '',
     vendedor: '', transacao: '', valorVenda: '', pctComissao: '', impostos: '', valorCusto: '',
     bonusVarejo: '', bonusTradeIn: '', bonusPIV: '', bonusSIQ: '', bonusPIVE: '',
     bonusAdic1: '', bonusAdic2: '', bonusAdic3: '',

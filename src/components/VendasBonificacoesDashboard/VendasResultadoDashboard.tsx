@@ -90,6 +90,17 @@ function buildRegistroMap(regs: RegistroVendasRow[]): Map<string, RegistroVendas
   return m;
 }
 
+function applyNomeClienteFromRegistros(
+  rows: VendasResultadoRow[],
+  registroMap: Map<string, RegistroVendasRow>,
+): VendasResultadoRow[] {
+  return rows.map(r => {
+    const reg = registroMap.get((r.chassi ?? '').trim().toUpperCase());
+    if (!reg) return r;
+    return reg.nomeCliente ? { ...r, nomeCliente: reg.nomeCliente } : r;
+  });
+}
+
 // ─── Cálculos derivados ───────────────────────────────────────────────────────
 // ─── Regra: vendedor sem comissão em Usados ───────────────────────────────────
 const VENDEDOR_SEM_COMISSAO_USADOS = 'THIAGO DE OLIVEIRA DOMINGOS';
@@ -401,6 +412,7 @@ interface ColDef {
 const COLS: ColDef[] = [
   { key: 'chassi',           label: 'Chassi',                  type: 'text',     w: 'min-w-[130px]' },
   { key: 'modelo',           label: 'Modelo',                  type: 'text',     w: 'min-w-[160px]' },
+  { key: 'nomeCliente',      label: 'Cliente',                 type: 'text',     w: 'min-w-[180px]' },
   { key: 'cor',              label: 'Cor',                     type: 'text',     w: 'min-w-[100px]' },
   { key: 'dataVenda',        label: 'Data da Venda',           type: 'date',     w: 'min-w-[110px]' },
   { key: 'diasEstoque',      label: 'Dias em Estoque',         type: 'number',   w: 'min-w-[90px]' },
@@ -502,7 +514,7 @@ async function exportToExcel(rows: VendasResultadoRow[], sheetName: string, file
   });
 
   const headers = isDireta ? [
-    'Chassi','Modelo','Cor','Data da Venda','Vendedor','Transação',
+    'Chassi','Modelo','Cliente','Cor','Data da Venda','Vendedor','Transação',
     'Valor de Venda','% Comissão','Comissão Bruta','Impostos','Comissão Líquida','% Comissão Líquida',
     'Bônus PIV','Bônus SIQ','Bônus PIVE','Bônus Adic 1','Bônus Adic 2','Bônus Adic 3',
     'Lucro c/ Bon.','% Lucro c/ Bon.',
@@ -510,14 +522,14 @@ async function exportToExcel(rows: VendasResultadoRow[], sheetName: string, file
     'CI de Desconto','Cortesia Emplacamento/IPVA','Comissão Venda','DSR','Provisões','Encargos','Outras Despesas',
     'Resultado da Venda','% Resultado da Venda',
   ] : isUsados ? [
-    'Nota de Compra','Chassi','Modelo','Cor','NF de Venda','Data da Venda','Dias Estoque',
+    'Nota de Compra','Chassi','Modelo','Cliente','Cor','NF de Venda','Data da Venda','Dias Estoque',
     'Vendedor','Transação','Valor de Venda','Impostos','Receita Líquida',
     'Valor de Custo','Trade IN','Lucro Bruto','Lucro Bruto %',
     'Rec. Blindagem','Rec. Financiamento','Rec. Despachante',
     'Juros s/ Estoque','Cortesia Transferência','Comissão Venda','DSR','Provisões','Encargos','Outras Despesas',
     'Resultado da Venda','% Resultado da Venda',
   ] : [
-    'Nota de Compra','Chassi','Modelo','Cor','NF de Venda','Data da Venda','Dias Estoque','Dias Carência',
+    'Nota de Compra','Chassi','Modelo','Cliente','Cor','NF de Venda','Data da Venda','Dias Estoque','Dias Carência',
     'Vendedor','Transação','Valor de Venda','Impostos','Receita Líquida',
     'Valor de Custo','Bônus Varejo','Bônus Trade IN','Lucro Bruto','Lucro Bruto %',
     'Bônus PIV','Bônus SIQ','Bônus PIVE','Bônus Adic 1','Bônus Adic 2','Bônus Adic 3',
@@ -556,7 +568,7 @@ async function exportToExcel(rows: VendasResultadoRow[], sheetName: string, file
     const c = calcRow(row, isDireta, isUsados, aliquotaBonPct);
     const bg = ri % 2 === 0 ? 'FFFFFFFF' : 'FFF0FDF4';
     const vals = isDireta ? [
-      row.chassi, row.modelo, row.cor, row.dataVenda, row.vendedor, row.transacao,
+      row.chassi, row.modelo, row.nomeCliente, row.cor, row.dataVenda, row.vendedor, row.transacao,
       n(row.valorVenda), n(row.pctComissao), c.comissaoBruta, n(row.impostos), c.recLiq, c.comissaoLiquidaPct,
       n(row.bonusPIV), n(row.bonusSIQ), n(row.bonusPIVE),
       n(row.bonusAdic1), n(row.bonusAdic2), n(row.bonusAdic3),
@@ -566,7 +578,7 @@ async function exportToExcel(rows: VendasResultadoRow[], sheetName: string, file
       c.provisoes, c.encargos, n(row.outrasDespesas),
       c.resultado, c.resultadoPct,
     ] : isUsados ? [
-      row.notaCompra, row.chassi, row.modelo, row.cor, row.nfVenda, row.dataVenda,
+      row.notaCompra, row.chassi, row.modelo, row.nomeCliente, row.cor, row.nfVenda, row.dataVenda,
       n(row.diasEstoque),
       row.vendedor, row.transacao,
       n(row.valorVenda), c.impostosBase, c.recLiq,
@@ -578,7 +590,7 @@ async function exportToExcel(rows: VendasResultadoRow[], sheetName: string, file
       c.provisoes, c.encargos, n(row.outrasDespesas),
       c.resultado, c.resultadoPct,
     ] : [
-      row.notaCompra, row.chassi, row.modelo, row.cor, row.nfVenda, row.dataVenda,
+      row.notaCompra, row.chassi, row.modelo, row.nomeCliente, row.cor, row.nfVenda, row.dataVenda,
       n(row.diasEstoque), n(row.diasCarencia),
       row.vendedor, row.transacao,
       n(row.valorVenda), n(row.impostos), c.recLiq,
@@ -678,6 +690,7 @@ export default function VendasResultadoDashboard() {
         rows = m.length > 0 ? applyAutoFill(withJuros, m, r) : withJuros;
         rows = applyBlindagemAutoFill(rows, blindagemMapRef.current);
         rows = applyDiasEstoqueFromRegistros(rows, regMap);
+        rows = applyNomeClienteFromRegistros(rows, regMap);
         const normalized = normalizeV07Bonus(rows);
         // Se havia linhas V07 com bônus positivos, persiste a correção
         const hasChanges = normalized.some((r, i) =>
@@ -688,7 +701,7 @@ export default function VendasResultadoDashboard() {
       });
     } else {
       setModelos([]); setRegras([]); setJurosMap(new Map());
-      const regTab = activeTab === 'usados' ? 'usados' : null;
+      const regTab = activeTab === 'usados' ? 'usados' : activeTab === 'direta' ? 'frotista' : null;
       Promise.all([
         loadVendasResultadoRows(activeTab),
         regTab ? loadRegistroRows(regTab) : Promise.resolve([] as RegistroVendasRow[]),
@@ -702,7 +715,9 @@ export default function VendasResultadoDashboard() {
           rows = applyComissaoAutoFill(loaded, rem.usados, true);
         }
         if (regTab && regs.length > 0) {
-          rows = applyDiasEstoqueFromRegistros(rows, buildRegistroMap(regs));
+          const regMap = buildRegistroMap(regs);
+          rows = applyDiasEstoqueFromRegistros(rows, regMap);
+          rows = applyNomeClienteFromRegistros(rows, regMap);
         }
         setRows(rows);
       });
@@ -1122,7 +1137,7 @@ export default function VendasResultadoDashboard() {
           <thead className="sticky top-0 z-10">
             {/* Grupo de cabeçalho */}
             <tr>
-              <th colSpan={isDireta ? 6 : isUsados ? 9 : 10} className="bg-slate-700 text-white text-center py-1.5 text-[10px] font-semibold tracking-wide border-r border-slate-600">IDENTIFICAÇÃO</th>
+              <th colSpan={isDireta ? 7 : isUsados ? 10 : 11} className="bg-slate-700 text-white text-center py-1.5 text-[10px] font-semibold tracking-wide border-r border-slate-600">IDENTIFICAÇÃO</th>
               <th colSpan={isDireta ? 6 : 3} className="bg-emerald-800 text-white text-center py-1.5 text-[10px] font-semibold tracking-wide border-r border-emerald-700">FINANCEIRO BASE</th>
               {!isDireta && <th colSpan={isUsados ? 5 : 6} className="bg-teal-700 text-white text-center py-1.5 text-[10px] font-semibold tracking-wide border-r border-teal-600">LUCRO BRUTO</th>}
               {!isDireta && !isUsados && <th colSpan={9} className="bg-cyan-700 text-white text-center py-1.5 text-[10px] font-semibold tracking-wide border-r border-cyan-600">BONIFICAÇÕES</th>}
@@ -1135,10 +1150,10 @@ export default function VendasResultadoDashboard() {
             <tr className="text-[10px] font-bold text-white">
               {/* Identificação */}
               {(isDireta
-                ? ['Chassi','Modelo','Cor','Data Venda','Vendedor','Transação']
+                ? ['Chassi','Modelo','Cliente','Cor','Data Venda','Vendedor','Transação']
                 : isUsados
-                  ? ['Nota Compra','Chassi','Modelo','Cor','NF Venda','Data Venda','Dias Est.','Vendedor','Transação']
-                  : ['Nota Compra','Chassi','Modelo','Cor','NF Venda','Data Venda','Dias Est.','Dias Car.','Vendedor','Transação']
+                  ? ['Nota Compra','Chassi','Modelo','Cliente','Cor','NF Venda','Data Venda','Dias Est.','Vendedor','Transação']
+                  : ['Nota Compra','Chassi','Modelo','Cliente','Cor','NF Venda','Data Venda','Dias Est.','Dias Car.','Vendedor','Transação']
               ).map((h,i) => {
                 const frozenStyle = i === 0
                   ? { position: 'sticky' as const, left: 0, zIndex: 21 }
@@ -1187,7 +1202,7 @@ export default function VendasResultadoDashboard() {
           <tbody>
             {filteredRows.length === 0 && (
               <tr>
-                <td colSpan={isDireta ? 25 : isUsados ? 30 : 42} className="text-center py-16 text-slate-300 text-sm">
+                <td colSpan={isDireta ? 26 : isUsados ? 31 : 43} className="text-center py-16 text-slate-300 text-sm">
                   Nenhum registro — clique em "Nova linha" para adicionar
                 </td>
               </tr>
@@ -1219,6 +1234,7 @@ export default function VendasResultadoDashboard() {
                     {EC('chassi')}
                   </td>
                   <td className={`${td} px-2 min-w-[150px]`}>{EC('modelo')}</td>
+                  <td className={`${td} px-2 min-w-[180px]`}>{EC('nomeCliente')}</td>
                   <td className={`${td} px-2 min-w-[90px]`}>{EC('cor')}</td>
                   {!isDireta && <td className={`${td} px-2 min-w-[110px]`}>{EC('nfVenda')}</td>}
                   <td className={`${td} px-2 min-w-[100px]`}>{EC('dataVenda', 'date')}</td>
@@ -1295,7 +1311,7 @@ export default function VendasResultadoDashboard() {
           {filteredRows.length > 0 && (
             <tfoot>
               <tr className="bg-slate-800 text-white text-xs font-bold">
-                <td colSpan={isDireta ? 6 : isUsados ? 9 : 10} className="px-3 py-2 text-left">TOTAIS ({filteredRows.length} registros)</td>
+                <td colSpan={isDireta ? 7 : isUsados ? 10 : 11} className="px-3 py-2 text-left">TOTAIS ({filteredRows.length} registros)</td>
                 <td className="px-2 py-2 text-right font-mono">R$ {fmt(totals.valorVenda)}</td>
                 {isDireta ? (
                   <>
