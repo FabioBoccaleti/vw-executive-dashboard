@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Copy, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { AlertCircle, Check, Copy, Pencil, Plus, Printer, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   getDespachanteClientCodeSelections,
@@ -869,6 +869,75 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       codigoClienteResumo: selectedClientCode,
     };
   }
+  function handlePrintNotesReport() {
+    const reportRows = visibleRowsWithKeys
+      .map(item => getRowValuesForCopy(item))
+      .filter(row => typeof row.nfPrestacaoServico === 'number' && row.nfPrestacaoServico > 0);
+    const totalNf = reportRows.reduce((total, row) => total + (row.nfPrestacaoServico ?? 0), 0);
+    const reportTitle = `Notas a Emitir — ${MARCA_LABEL[marca]} — ${titleCategory} — Semana ${week}`;
+    const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => {
+      const replacements: Record<string, string> = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      };
+      return replacements[character] ?? character;
+    });
+    const rowsHtml = reportRows.length > 0
+      ? reportRows.map(row => `
+          <tr>
+            <td>${escapeHtml(row.cliente)}</td>
+            <td>${escapeHtml(row.codigoCliente)}</td>
+            <td class="amount">${escapeHtml(formatBRL(row.nfPrestacaoServico ?? 0))}</td>
+          </tr>
+        `).join('')
+      : '<tr><td colspan="3" class="empty">Nenhuma nota a emitir nesta semana.</td></tr>';
+    const reportWindow = window.open('', '_blank');
+    if (!reportWindow) {
+      toast.error('O navegador bloqueou o relatório. Permita pop-ups e tente novamente.');
+      return;
+    }
+
+    reportWindow.document.write(`<!doctype html>
+      <html lang="pt-BR">
+        <head>
+          <meta charset="UTF-8" />
+          <title>${escapeHtml(reportTitle)}</title>
+          <style>
+            @page { size: A4 portrait; margin: 18mm; }
+            body { color: #172033; font-family: Arial, sans-serif; margin: 0; }
+            h1 { font-size: 20px; margin: 0 0 6px; }
+            p { color: #475569; font-size: 12px; margin: 0 0 20px; }
+            table { border-collapse: collapse; width: 100%; }
+            th, td { border: 1px solid #cbd5e1; font-size: 12px; padding: 9px 10px; }
+            th { background: #f1f5f9; text-align: left; }
+            .amount { text-align: right; white-space: nowrap; }
+            .empty { color: #64748b; text-align: center; }
+            tfoot td { background: #f1f5f9; font-weight: 700; }
+            @media print { * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+          </style>
+        </head>
+        <body>
+          <h1>${escapeHtml(reportTitle)}</h1>
+          <p>Competência: ${String(month).padStart(2, '0')}/${year}</p>
+          <table>
+            <thead>
+              <tr><th>Nome do Cliente</th><th>Código do Cliente</th><th class="amount">NF Prestação de Serviço</th></tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+            <tfoot>
+              <tr><td colspan="2">Total NF Prestação de Serviço</td><td class="amount">${escapeHtml(formatBRL(totalNf))}</td></tr>
+            </tfoot>
+          </table>
+        </body>
+      </html>`);
+    reportWindow.document.close();
+    window.setTimeout(() => {
+      if (!reportWindow.closed) reportWindow.print();
+    }, 350);
+  }
   const serviceSummaries = summarizeSelectedServices(visibleRows, visibleRowKeys, entries);
   const serviceSummaryTotals = serviceSummaries.reduce(
     (totals, summary) => ({
@@ -881,6 +950,16 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
 
   return (
     <div>
+      <div className="mb-2 flex justify-end">
+        <button
+          type="button"
+          onClick={handlePrintNotesReport}
+          className="inline-flex items-center gap-2 rounded-md bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800"
+        >
+          <Printer className="h-4 w-4" />
+          Relatório de Emissão de Notas
+        </button>
+      </div>
       <div className="overflow-auto max-h-[calc(100vh-360px)] rounded-lg border border-slate-200 bg-white shadow-sm">
         <table aria-label="Controle de recebimento" className="min-w-[2200px] w-full text-xs border-collapse">
           <thead className="sticky top-0 z-10">

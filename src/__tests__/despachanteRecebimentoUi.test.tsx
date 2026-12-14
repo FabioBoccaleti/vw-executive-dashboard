@@ -707,6 +707,58 @@ describe('tabela de controle de recebimento', () => {
     expect(totalCells[3]).toHaveTextContent('240,00');
     expect(totalCells[4]).toBeEmptyDOMElement();
   });
+
+  it('imprime apenas notas com valor positivo e identifica a marca e a semana', async () => {
+    const weekData = makeWeekData('novos', 'audi');
+    const importedRow = weekData.marcas[0].rows[0];
+    weekData.marcas[0].rows = [
+      importedRow,
+      {
+        ...importedRow,
+        PROCESSO: 'P2',
+        NOME: 'CLIENTE SEM NOTA',
+        PLACA: 'XYZ1234',
+        CHASSI: 'CHASSI222',
+        FICHA: 'F002',
+      },
+    ];
+    getWeekMock.mockResolvedValue(weekData);
+    getRowActionsMock.mockResolvedValue({
+      hiddenRows: {},
+      addedRows: [],
+      rowEdits: {
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': {
+          codigoCliente: '00123',
+          nfPrestacaoServico: 25.5,
+        },
+        'processo:p2|ficha:f002|chassi:chassi222|placa:xyz1234': {
+          codigoCliente: '00456',
+          nfPrestacaoServico: 0,
+        },
+      },
+    });
+    const write = vi.fn();
+    const print = vi.fn();
+    const reportWindow = {
+      document: { write, close: vi.fn() },
+      closed: false,
+      print,
+    } as unknown as Window;
+    const open = vi.spyOn(window, 'open').mockReturnValue(reportWindow);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="audi" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Relatório de Emissão de Notas' }));
+
+    expect(open).toHaveBeenCalledWith('', '_blank');
+    const reportHtml = write.mock.calls[0][0] as string;
+    expect(reportHtml).toContain('Notas a Emitir — Audi — Novos — Semana 2');
+    expect(reportHtml).toContain('CLIENTE TESTE');
+    expect(reportHtml).toContain('00123');
+    expect(reportHtml).toContain('25,50');
+    expect(reportHtml).toContain('Total NF Prestação de Serviço');
+    expect(reportHtml).not.toContain('CLIENTE SEM NOTA');
+    expect(reportHtml).not.toContain('00456');
+  });
 });
 
 describe('cadastro de serviços de despachante', () => {
