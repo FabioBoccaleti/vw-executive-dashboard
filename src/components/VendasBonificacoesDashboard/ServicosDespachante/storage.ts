@@ -53,6 +53,7 @@ export type DespachanteReceivingSelection =
 
 export type DespachanteReceivingEntries = Record<string, DespachanteReceivingSelection>;
 export type DespachanteVendorSelections = Record<string, string>;
+export type DespachanteClientCodeSelections = Record<string, string>;
 
 const mm = (month: number) => String(month).padStart(2, '0');
 
@@ -77,6 +78,14 @@ const vendorSelectionsKeyFor = (
   week: number,
   marca: DespachanteMarca,
 ) => `despachante:vendedores:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
+
+const clientCodeSelectionsKeyFor = (
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+) => `despachante:codigos-cliente:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
 
 export async function getDespachanteServices(): Promise<DespachanteServiceOption[]> {
   const stored = await kvGet<StoredDespachanteServiceOption[]>(DESPACHANTE_SERVICES_KEY, { throwOnError: true });
@@ -148,6 +157,31 @@ export async function saveDespachanteVendorSelections(
 ): Promise<void> {
   const saved = await kvSet(vendorSelectionsKeyFor(category, year, month, week, marca), selections);
   if (!saved) throw new Error('Não foi possível salvar os vendedores selecionados.');
+}
+
+export async function getDespachanteClientCodeSelections(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+): Promise<DespachanteClientCodeSelections> {
+  return (await kvGet<DespachanteClientCodeSelections>(
+    clientCodeSelectionsKeyFor(category, year, month, week, marca),
+    { throwOnError: true },
+  )) ?? {};
+}
+
+export async function saveDespachanteClientCodeSelections(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+  selections: DespachanteClientCodeSelections,
+): Promise<void> {
+  const saved = await kvSet(clientCodeSelectionsKeyFor(category, year, month, week, marca), selections);
+  if (!saved) throw new Error('Não foi possível salvar os códigos de cliente selecionados.');
 }
 
 export async function getDespachanteWeek(

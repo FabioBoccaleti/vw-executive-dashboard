@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  getDespachanteClientCodeSelections,
   getDespachanteVendorSelections,
   getDespachanteVendors,
   getDespachanteReceivingEntries,
   getDespachanteServices,
   getDespachanteWeek,
   saveDespachanteReceivingEntries,
+  saveDespachanteClientCodeSelections,
   saveDespachanteVendorSelections,
   type DespachanteCategory,
+  type DespachanteClientCodeSelections,
   type DespachanteMarca,
   type DespachanteReceivingEntries,
   type DespachanteReceivingSelection,
@@ -168,6 +171,15 @@ function uniqueSellerNames(names: string[]): string[] {
   return [...unique.values()].sort((left, right) => left.localeCompare(right, 'pt-BR'));
 }
 
+function uniqueClientCodes(codes: Array<string | number | undefined>): string[] {
+  const unique = new Set<string>();
+  codes.forEach(value => {
+    const code = String(value ?? '').trim();
+    if (code) unique.add(code);
+  });
+  return [...unique].sort((left, right) => left.localeCompare(right, 'pt-BR', { numeric: true }));
+}
+
 function resolveSellerName(options: string[], seller: string): string {
   return options.find(option => normalize(option) === normalize(seller)) ?? seller;
 }
@@ -297,12 +309,14 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const [registeredVendors, setRegisteredVendors] = useState<DespachanteVendorOption[]>([]);
   const [entries, setEntries] = useState<DespachanteReceivingEntries>({});
   const [vendorSelections, setVendorSelections] = useState<DespachanteVendorSelections>({});
+  const [clientCodeSelections, setClientCodeSelections] = useState<DespachanteClientCodeSelections>({});
   const [salesRows, setSalesRows] = useState<VendasResultadoRow[]>([]);
   const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const vendorSaveQueue = useRef<Promise<void>>(Promise.resolve());
+  const clientCodeSaveQueue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let cancelled = false;
@@ -312,9 +326,11 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     setRegisteredVendors([]);
     setEntries({});
     setVendorSelections({});
+    setClientCodeSelections({});
     setSalesRows([]);
     setAmountDrafts({});
     const savedVendorSelections = getDespachanteVendorSelections(category, year, month, week, marca);
+    const savedClientCodeSelections = getDespachanteClientCodeSelections(category, year, month, week, marca);
     const salesRowsForCategory: Promise<VendasResultadoRow[]> = marca === 'vw'
       ? loadVendasResultadoRows(category, { throwOnError: true })
       : Promise.resolve([]);
@@ -324,15 +340,17 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       getDespachanteVendors(),
       getDespachanteReceivingEntries(category, year, month, week, marca),
       savedVendorSelections,
+      savedClientCodeSelections,
       salesRowsForCategory,
     ])
-      .then(([weekData, serviceOptions, registeredSellerOptions, savedEntries, savedVendors, centralSalesRows]) => {
+      .then(([weekData, serviceOptions, registeredSellerOptions, savedEntries, savedVendors, savedClientCodes, centralSalesRows]) => {
         if (!cancelled) {
           setData(weekData);
           setServices(serviceOptions);
           setRegisteredVendors(registeredSellerOptions);
           setEntries(savedEntries);
           setVendorSelections(savedVendors);
+          setClientCodeSelections(savedClientCodes);
           setSalesRows(centralSalesRows);
         }
       })
@@ -371,12 +389,30 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     });
   }
 
+  function persistClientCodeSelectionData(updated: DespachanteClientCodeSelections) {
+    const queuedSave = clientCodeSaveQueue.current.then(() =>
+      saveDespachanteClientCodeSelections(category, year, month, week, marca, updated),
+    );
+    clientCodeSaveQueue.current = queuedSave.catch(saveError => {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível salvar o código do cliente.');
+    });
+  }
+
+  function updateClientCodeSelection(rowKey: string, code?: string) {
+    const updated = { ...clientCodeSelections };
+    if (code) updated[rowKey] = code;
+    else delete updated[rowKey];
+    setClientCodeSelections(updated);
+    persistClientCodeSelectionData(updated);
+  }
+
   function updateVendorSelection(rowKey: string, seller: string) {
     const updated = { ...vendorSelections };
     if (seller) updated[rowKey] = seller;
     else delete updated[rowKey];
     setVendorSelections(updated);
     persistVendorSelectionData(updated);
+    if (marca === 'vw') updateClientCodeSelection(rowKey);
   }
 
   function clearAmountDraft(rowKey: string) {
@@ -505,6 +541,17 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               const selectedVendor = savedVendorOption
                 ?? (importedVendor ? resolveSellerName(vendorOptions, importedVendor) : uniqueVendor);
               const visibleVendorOptions = vendorOptions;
+              const clientCodeOptions = marca === 'vw' && selectedVendor
+                ? uniqueClientCodes(vendorMatches
+                    .filter(sale => normalize(sale.vendedor) === normalize(selectedVendor))
+                    .map(sale => sale.nomeCliente))
+                : [];
+              const savedClientCode = clientCodeSelections[rowKey] ?? '';
+              const selectedClientCode = clientCodeOptions.length === 1
+                ? clientCodeOptions[0]
+                : clientCodeOptions.includes(savedClientCode)
+                  ? savedClientCode
+                  : clientCodeOptions.length === 0 ? savedClientCode : '';
               const needsVendorSelection = marca === 'audi'
                 || vendorMatches.length !== 1
                 || Boolean(savedVendor);
@@ -561,6 +608,36 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                           }}
                           onAmountCommit={commitAmount}
                         />
+                      ) : column.key === 'codigoCliente' ? (
+                        marca !== 'vw' ? (
+                          <input
+                            aria-label={`Código Cliente de ${label}`}
+                            inputMode="numeric"
+                            value={savedClientCode}
+                            onChange={event => updateClientCodeSelection(rowKey, event.target.value)}
+                            className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                          />
+                        ) : clientCodeOptions.length > 1 ? (
+                          <select
+                            aria-label={`Código Cliente de ${label}`}
+                            value={selectedClientCode}
+                            onChange={event => updateClientCodeSelection(rowKey, event.target.value)}
+                            className="min-w-28 rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                          >
+                            <option value="">Selecionar código</option>
+                            {clientCodeOptions.map(code => <option key={code} value={code}>{code}</option>)}
+                          </select>
+                        ) : clientCodeOptions.length === 1 ? (
+                          <span>{clientCodeOptions[0]}</span>
+                        ) : (
+                          <input
+                            aria-label={`Código Cliente de ${label}`}
+                            inputMode="numeric"
+                            value={savedClientCode}
+                            onChange={event => updateClientCodeSelection(rowKey, event.target.value)}
+                            className="w-28 rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                          />
+                        )
                       ) : column.key === 'vendedor' && marca === 'vw' ? (
                         needsVendorSelection ? (
                           <select

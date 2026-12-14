@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { kvGet, kvSet } from '@/lib/kvClient';
 import {
+  getDespachanteClientCodeSelections,
   getDespachanteServices,
   getDespachanteVendors,
   getDespachanteVendorSelections,
   saveDespachanteVendors,
+  saveDespachanteClientCodeSelections,
   saveDespachanteVendorSelections,
   type DespachanteVendorOption,
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
@@ -56,6 +58,19 @@ describe('catálogo de serviços de despachante', () => {
     );
     vi.mocked(kvGet).mockResolvedValue(selections);
     await expect(getDespachanteVendorSelections('usados', 2026, 12, 2, 'vw'))
+      .resolves.toEqual(selections);
+  });
+
+  it('salva e carrega os códigos de cliente isolados por categoria, semana e marca', async () => {
+    const selections = { 'chassi:abc123': '00123' };
+    await saveDespachanteClientCodeSelections('novos', 2026, 12, 2, 'vw', selections);
+
+    expect(kvSet).toHaveBeenCalledWith(
+      'despachante:codigos-cliente:novos:2026:M12:S2:vw',
+      selections,
+    );
+    vi.mocked(kvGet).mockResolvedValue(selections);
+    await expect(getDespachanteClientCodeSelections('novos', 2026, 12, 2, 'vw'))
       .resolves.toEqual(selections);
   });
 });

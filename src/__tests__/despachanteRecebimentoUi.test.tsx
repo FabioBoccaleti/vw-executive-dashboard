@@ -4,12 +4,14 @@ import { RecebimentoTab } from '../components/VendasBonificacoesDashboard/Servic
 import { CadastroServicoDespachanteTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroServicoDespachanteTab';
 import { CadastroVendedorTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroVendedorTab';
 import {
+  getDespachanteClientCodeSelections,
   getDespachanteVendors,
   getDespachanteVendorSelections,
   getDespachanteReceivingEntries,
   getDespachanteServices,
   getDespachanteWeek,
   saveDespachanteVendorSelections,
+  saveDespachanteClientCodeSelections,
   saveDespachanteReceivingEntries,
   saveDespachanteServices,
   saveDespachanteVendors,
@@ -18,6 +20,7 @@ import {
 import { emptyVendasResultadoRow, loadVendasResultadoRows } from '../components/VendasBonificacoesDashboard/vendasResultadoStorage';
 
 vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage', () => ({
+  getDespachanteClientCodeSelections: vi.fn(),
   getDespachanteReceivingEntries: vi.fn(),
   getDespachanteServices: vi.fn(),
   getDespachanteWeek: vi.fn(),
@@ -25,6 +28,7 @@ vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage',
   getDespachanteVendorSelections: vi.fn(),
   saveDespachanteReceivingEntries: vi.fn(),
   saveDespachanteVendorSelections: vi.fn(),
+  saveDespachanteClientCodeSelections: vi.fn(),
   saveDespachanteServices: vi.fn(),
   saveDespachanteVendors: vi.fn(),
 }));
@@ -41,6 +45,8 @@ const getEntriesMock = vi.mocked(getDespachanteReceivingEntries);
 const saveEntriesMock = vi.mocked(saveDespachanteReceivingEntries);
 const getVendorSelectionsMock = vi.mocked(getDespachanteVendorSelections);
 const saveVendorSelectionsMock = vi.mocked(saveDespachanteVendorSelections);
+const getClientCodeSelectionsMock = vi.mocked(getDespachanteClientCodeSelections);
+const saveClientCodeSelectionsMock = vi.mocked(saveDespachanteClientCodeSelections);
 const saveServicesMock = vi.mocked(saveDespachanteServices);
 const saveVendorsMock = vi.mocked(saveDespachanteVendors);
 const loadVendasResultadoRowsMock = vi.mocked(loadVendasResultadoRows);
@@ -75,12 +81,13 @@ function makeWeekData(
   };
 }
 
-function makeVendasRow(chassi: string, vendedor: string) {
+function makeVendasRow(chassi: string, vendedor: string, nomeCliente = '') {
   return {
     ...emptyVendasResultadoRow(),
     id: `${chassi}-${vendedor}`,
     chassi,
     vendedor,
+    nomeCliente,
   };
 }
 
@@ -91,8 +98,10 @@ beforeEach(() => {
   getVendorsMock.mockResolvedValue([]);
   getEntriesMock.mockResolvedValue({});
   getVendorSelectionsMock.mockResolvedValue({});
+  getClientCodeSelectionsMock.mockResolvedValue({});
   saveEntriesMock.mockResolvedValue();
   saveVendorSelectionsMock.mockResolvedValue();
+  saveClientCodeSelectionsMock.mockResolvedValue();
   saveServicesMock.mockResolvedValue();
   saveVendorsMock.mockResolvedValue();
   loadVendasResultadoRowsMock.mockResolvedValue([]);
@@ -130,6 +139,79 @@ describe('tabela de controle de recebimento', () => {
     expect(cells[2]).toHaveTextContent('Vendedor Central');
     expect(within(cells[2]).queryByRole('combobox')).toBeNull();
     expect(loadVendasResultadoRowsMock).toHaveBeenCalledWith('novos', { throwOnError: true });
+  });
+
+  it.each(['novos', 'usados'] as const)(
+    'preenche o código do cliente pela venda VW correspondente em %s',
+    async category => {
+      getWeekMock.mockResolvedValue(makeWeekData(category));
+      loadVendasResultadoRowsMock.mockResolvedValue([
+        makeVendasRow('CHASSI123', 'Vendedor Central', '001234'),
+      ]);
+      render(<RecebimentoTab category={category} year={2026} month={12} week={2} marca="vw" />);
+
+      const row = (await screen.findByText('CLIENTE TESTE')).closest('tr');
+      expect(row).toBeTruthy();
+      const cells = within(row as HTMLElement).getAllByRole('cell');
+      expect(cells[0]).toHaveTextContent('001234');
+      expect(within(cells[0]).queryByRole('textbox')).toBeNull();
+    },
+  );
+
+  it('limita os códigos disponíveis ao chassi e vendedor selecionados', async () => {
+    loadVendasResultadoRowsMock.mockResolvedValue([
+      makeVendasRow('CHASSI123', 'Vendedor A', '111'),
+      makeVendasRow('CHASSI123', 'Vendedor A', '222'),
+      makeVendasRow('CHASSI123', 'Vendedor B', '999'),
+      makeVendasRow('OUTRO-CHASSI', 'Vendedor A', '333'),
+    ]);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    const row = (await screen.findByText('CLIENTE TESTE')).closest('tr') as HTMLElement;
+    fireEvent.change(within(row).getByRole('combobox', { name: 'Vendedor de CLIENTE TESTE' }), {
+      target: { value: 'Vendedor A' },
+    });
+
+    const codeSelect = await within(row).findByRole('combobox', { name: 'Código Cliente de CLIENTE TESTE' });
+    expect(within(codeSelect).getAllByRole('option').map(option => option.textContent))
+      .toEqual(['Selecionar código', '111', '222']);
+    fireEvent.change(codeSelect, { target: { value: '222' } });
+
+    await waitFor(() => expect(saveClientCodeSelectionsMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'vw',
+      expect.objectContaining({
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': '222',
+      }),
+    ));
+  });
+
+  it('permite digitar e salva o código quando não existe venda VW para o chassi', async () => {
+    loadVendasResultadoRowsMock.mockResolvedValue([
+      makeVendasRow('OUTRO-CHASSI', 'Vendedor Central', '444'),
+    ]);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    const row = (await screen.findByText('CLIENTE TESTE')).closest('tr') as HTMLElement;
+    const sellerSelect = within(row).getByRole('combobox', { name: 'Vendedor de CLIENTE TESTE' });
+    fireEvent.change(sellerSelect, { target: { value: 'Vendedor Central' } });
+
+    const codeInput = await within(row).findByRole('textbox', { name: 'Código Cliente de CLIENTE TESTE' });
+    fireEvent.change(codeInput, { target: { value: '76543' } });
+
+    await waitFor(() => expect(saveClientCodeSelectionsMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'vw',
+      expect.objectContaining({
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': '76543',
+      }),
+    ));
   });
 
   it('mantém o vendedor importado na Audi sem buscar dados da Central VW', async () => {
@@ -189,6 +271,26 @@ describe('tabela de controle de recebimento', () => {
       'audi',
       expect.objectContaining({
         'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': 'Vendedor Audi',
+      }),
+    ));
+  });
+
+  it('permite digitar e salva o código do cliente manualmente na Audi', async () => {
+    const weekData = makeWeekData('novos', 'audi');
+    getWeekMock.mockResolvedValue(weekData);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="audi" />);
+
+    const codeInput = await screen.findByRole('textbox', { name: 'Código Cliente de CLIENTE TESTE' });
+    fireEvent.change(codeInput, { target: { value: '009876' } });
+
+    await waitFor(() => expect(saveClientCodeSelectionsMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'audi',
+      expect.objectContaining({
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': '009876',
       }),
     ));
   });
