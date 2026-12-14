@@ -8,7 +8,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const token = extractToken(req.headers.authorization);
   const session = token ? await getSession(token) : null;
-  if (!session || (session.role !== 'admin' && !session.modules.includes('vendas_bonificacoes'))) {
+  const hasModuleAccess = session?.role === 'admin'
+    || (Array.isArray(session?.modules) && session.modules.includes('vendas_bonificacoes'));
+  if (!session || !hasModuleAccess) {
     return res.status(401).json({ error: 'Sessão inválida ou sem acesso ao módulo.' });
   }
 

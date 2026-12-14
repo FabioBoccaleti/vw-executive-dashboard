@@ -27,6 +27,19 @@ async function validate(password: string, authorization = 'Bearer token') {
 }
 
 describe('validação da senha do Controle de Recebimento', () => {
+  it('responde 401 para sessão antiga sem lista de módulos, sem gerar erro 500', async () => {
+    vi.mocked(getSession).mockResolvedValue({
+      userId: 'legacy',
+      username: 'gestor',
+      role: 'gestor',
+      modules: undefined,
+      brands: [],
+      expiresAt: Date.now() + 1000,
+    } as unknown as Awaited<ReturnType<typeof getSession>>);
+
+    expect(await validate('senha-segura')).toBe(401);
+  });
+
   it('exige sessão do módulo e senha configurada e correta', async () => {
     vi.stubEnv('DESPACHANTE_RECEBIMENTO_PASSWORD', 'senha-segura');
     expect(await validate('senha-segura')).toBe(401);
