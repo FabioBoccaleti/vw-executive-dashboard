@@ -37,6 +37,12 @@ export interface DespachanteServiceOption {
   category: DespachanteCategory;
 }
 
+export interface DespachanteVendorOption {
+  id: string;
+  name: string;
+  brands: DespachanteMarca[];
+}
+
 type StoredDespachanteServiceOption = Omit<DespachanteServiceOption, 'category'> & {
   category?: DespachanteCategory;
 };
@@ -54,6 +60,7 @@ const keyFor = (category: DespachanteCategory, year: number, month: number, week
   `despachante:${category}:${year}:M${mm(month)}:S${week}`;
 
 const DESPACHANTE_SERVICES_KEY = 'despachante:servicos';
+const DESPACHANTE_VENDORS_KEY = 'despachante:vendedores:cadastro';
 
 const receivingKeyFor = (
   category: DespachanteCategory,
@@ -82,6 +89,15 @@ export async function getDespachanteServices(): Promise<DespachanteServiceOption
 export async function saveDespachanteServices(services: DespachanteServiceOption[]): Promise<void> {
   const saved = await kvSet(DESPACHANTE_SERVICES_KEY, services);
   if (!saved) throw new Error('Não foi possível salvar o cadastro de serviços.');
+}
+
+export async function getDespachanteVendors(): Promise<DespachanteVendorOption[]> {
+  return (await kvGet<DespachanteVendorOption[]>(DESPACHANTE_VENDORS_KEY, { throwOnError: true })) ?? [];
+}
+
+export async function saveDespachanteVendors(vendors: DespachanteVendorOption[]): Promise<void> {
+  const saved = await kvSet(DESPACHANTE_VENDORS_KEY, vendors);
+  if (!saved) throw new Error('Não foi possível salvar o cadastro de vendedores.');
 }
 
 export async function getDespachanteReceivingEntries(

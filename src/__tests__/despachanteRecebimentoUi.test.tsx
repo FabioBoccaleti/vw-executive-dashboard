@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecebimentoTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/RecebimentoTab';
 import { CadastroServicoDespachanteTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroServicoDespachanteTab';
+import { CadastroVendedorTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroVendedorTab';
 import {
+  getDespachanteVendors,
   getDespachanteVendorSelections,
   getDespachanteReceivingEntries,
   getDespachanteServices,
@@ -10,6 +12,7 @@ import {
   saveDespachanteVendorSelections,
   saveDespachanteReceivingEntries,
   saveDespachanteServices,
+  saveDespachanteVendors,
   type DespachanteWeekData,
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
 import { emptyVendasResultadoRow, loadVendasResultadoRows } from '../components/VendasBonificacoesDashboard/vendasResultadoStorage';
@@ -18,10 +21,12 @@ vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage',
   getDespachanteReceivingEntries: vi.fn(),
   getDespachanteServices: vi.fn(),
   getDespachanteWeek: vi.fn(),
+  getDespachanteVendors: vi.fn(),
   getDespachanteVendorSelections: vi.fn(),
   saveDespachanteReceivingEntries: vi.fn(),
   saveDespachanteVendorSelections: vi.fn(),
   saveDespachanteServices: vi.fn(),
+  saveDespachanteVendors: vi.fn(),
 }));
 
 vi.mock('../components/VendasBonificacoesDashboard/vendasResultadoStorage', async importOriginal => {
@@ -31,11 +36,13 @@ vi.mock('../components/VendasBonificacoesDashboard/vendasResultadoStorage', asyn
 
 const getWeekMock = vi.mocked(getDespachanteWeek);
 const getServicesMock = vi.mocked(getDespachanteServices);
+const getVendorsMock = vi.mocked(getDespachanteVendors);
 const getEntriesMock = vi.mocked(getDespachanteReceivingEntries);
 const saveEntriesMock = vi.mocked(saveDespachanteReceivingEntries);
 const getVendorSelectionsMock = vi.mocked(getDespachanteVendorSelections);
 const saveVendorSelectionsMock = vi.mocked(saveDespachanteVendorSelections);
 const saveServicesMock = vi.mocked(saveDespachanteServices);
+const saveVendorsMock = vi.mocked(saveDespachanteVendors);
 const loadVendasResultadoRowsMock = vi.mocked(loadVendasResultadoRows);
 
 function makeWeekData(
@@ -81,11 +88,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   getWeekMock.mockResolvedValue(makeWeekData());
   getServicesMock.mockResolvedValue([{ id: 'taxa-extra', name: 'Taxa Extra', category: 'novos' }]);
+  getVendorsMock.mockResolvedValue([]);
   getEntriesMock.mockResolvedValue({});
   getVendorSelectionsMock.mockResolvedValue({});
   saveEntriesMock.mockResolvedValue();
   saveVendorSelectionsMock.mockResolvedValue();
   saveServicesMock.mockResolvedValue();
+  saveVendorsMock.mockResolvedValue();
   loadVendasResultadoRowsMock.mockResolvedValue([]);
 });
 
@@ -131,8 +140,57 @@ describe('tabela de controle de recebimento', () => {
 
     const row = (await screen.findByText('CLIENTE TESTE')).closest('tr');
     expect(row).toBeTruthy();
-    expect(within(row as HTMLElement).getAllByRole('cell')[2]).toHaveTextContent('Vendedor importado');
+    const sellerSelect = within(row as HTMLElement).getByRole('combobox', { name: 'Vendedor de CLIENTE TESTE' });
+    expect(sellerSelect).toHaveValue('Vendedor importado');
+    expect(within(sellerSelect).getByRole('option', { name: 'Vendedor importado' })).toBeTruthy();
     expect(loadVendasResultadoRowsMock).not.toHaveBeenCalled();
+  });
+
+  it('combina vendedores cadastrados e Central VW sem duplicar opções nem incluir vendedores de Audi', async () => {
+    getVendorsMock.mockResolvedValue([
+      { id: 'vw-duplicate', name: 'VENDEDOR CENTRAL', brands: ['vw'] },
+      { id: 'vw-only', name: 'Vendedor Manual VW', brands: ['vw'] },
+      { id: 'audi-only', name: 'Vendedor Audi', brands: ['audi'] },
+    ]);
+    loadVendasResultadoRowsMock.mockResolvedValue([
+      makeVendasRow('OUTRO-1', 'Vendedor Central'),
+      makeVendasRow('OUTRO-2', 'Vendedor Central'),
+    ]);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    const row = (await screen.findByText('CLIENTE TESTE')).closest('tr');
+    expect(row).toBeTruthy();
+    const sellerSelect = within(row as HTMLElement).getByRole('combobox', { name: 'Vendedor de CLIENTE TESTE' });
+    expect(within(sellerSelect).getAllByRole('option', { name: 'Vendedor Central' })).toHaveLength(1);
+    expect(within(sellerSelect).getByRole('option', { name: 'Vendedor Manual VW' })).toBeTruthy();
+    expect(within(sellerSelect).queryByRole('option', { name: 'Vendedor Audi' })).toBeNull();
+  });
+
+  it('filtra vendedores Audi e persiste uma escolha manual para Audi', async () => {
+    const weekData = makeWeekData('novos', 'audi');
+    weekData.marcas[0].rows[0].VENDEDOR = 'Vendedor importado';
+    getWeekMock.mockResolvedValue(weekData);
+    getVendorsMock.mockResolvedValue([
+      { id: 'audi-only', name: 'Vendedor Audi', brands: ['audi'] },
+      { id: 'vw-only', name: 'Vendedor VW', brands: ['vw'] },
+    ]);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="audi" />);
+
+    const sellerSelect = await screen.findByRole('combobox', { name: 'Vendedor de CLIENTE TESTE' });
+    expect(within(sellerSelect).getByRole('option', { name: 'Vendedor Audi' })).toBeTruthy();
+    expect(within(sellerSelect).queryByRole('option', { name: 'Vendedor VW' })).toBeNull();
+    fireEvent.change(sellerSelect, { target: { value: 'Vendedor Audi' } });
+
+    await waitFor(() => expect(saveVendorSelectionsMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'audi',
+      expect.objectContaining({
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': 'Vendedor Audi',
+      }),
+    ));
   });
 
   it('destaca chassis duplicados e salva o vendedor escolhido entre as vendas correspondentes', async () => {
@@ -417,6 +475,7 @@ describe('cadastro de serviços de despachante', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Categoria do serviço' }), {
       target: { value: 'usados' },
     });
+
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
 
     await waitFor(() => expect(saveServicesMock).toHaveBeenCalledWith([
@@ -434,5 +493,39 @@ describe('cadastro de serviços de despachante', () => {
     await waitFor(() => expect(saveServicesMock).toHaveBeenLastCalledWith([
       { id: 'taxa-extra', name: 'Taxa Extra', category: 'usados' },
     ]));
+  });
+});
+
+describe('cadastro de vendedores', () => {
+  it('cadastra um vendedor com as marcas selecionadas', async () => {
+    getVendorsMock.mockResolvedValue([]);
+    render(<CadastroVendedorTab />);
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Nome do vendedor' }), {
+      target: { value: 'Vendedor Novo' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Audi' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'VW' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
+
+    await waitFor(() => expect(saveVendorsMock).toHaveBeenCalledWith([
+      { id: expect.any(String), name: 'Vendedor Novo', brands: ['audi', 'vw'] },
+    ]));
+  });
+
+  it('impede cadastrar novamente um nome já existente, ignorando acentos e caixa', async () => {
+    getVendorsMock.mockResolvedValue([
+      { id: 'seller-1', name: 'José Silva', brands: ['audi'] },
+    ]);
+    render(<CadastroVendedorTab />);
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Nome do vendedor' }), {
+      target: { value: 'JOSE SILVA' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'VW' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
+
+    expect(saveVendorsMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Nome do vendedor' })).toHaveValue('JOSE SILVA');
   });
 });

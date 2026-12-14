@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { kvGet, kvSet } from '@/lib/kvClient';
 import {
   getDespachanteServices,
+  getDespachanteVendors,
   getDespachanteVendorSelections,
+  saveDespachanteVendors,
   saveDespachanteVendorSelections,
+  type DespachanteVendorOption,
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
 
 vi.mock('@/lib/kvClient', () => ({
@@ -30,6 +33,17 @@ describe('catálogo de serviços de despachante', () => {
       { id: 'legacy', name: 'Serviço existente', category: 'novos' },
       { id: 'used', name: 'Serviço de usados', category: 'usados' },
     ]);
+  });
+
+  it('persiste o catálogo de vendedores e suas marcas', async () => {
+    const vendors: DespachanteVendorOption[] = [
+      { id: 'seller-1', name: 'Vendedor Teste', brands: ['audi', 'vw'] },
+    ];
+    await saveDespachanteVendors(vendors);
+
+    expect(kvSet).toHaveBeenCalledWith('despachante:vendedores:cadastro', vendors);
+    vi.mocked(kvGet).mockResolvedValue(vendors);
+    await expect(getDespachanteVendors()).resolves.toEqual(vendors);
   });
 
   it('salva as escolhas de vendedor isoladas por categoria, semana e marca', async () => {
