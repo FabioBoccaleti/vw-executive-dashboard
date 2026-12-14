@@ -44,6 +44,15 @@ export interface DespachanteVendorOption {
   brands: DespachanteMarca[];
 }
 
+export interface DespachanteTaxRate {
+  id: string;
+  rate: number;
+  startMonth: number;
+  startYear: number;
+  endMonth: number;
+  endYear: number;
+}
+
 type StoredDespachanteServiceOption = Omit<DespachanteServiceOption, 'category'> & {
   category?: DespachanteCategory;
 };
@@ -73,6 +82,32 @@ const keyFor = (category: DespachanteCategory, year: number, month: number, week
 
 const DESPACHANTE_SERVICES_KEY = 'despachante:servicos';
 const DESPACHANTE_VENDORS_KEY = 'despachante:vendedores:cadastro';
+const DESPACHANTE_TAX_RATES_KEY = 'despachante:aliquotas-imposto';
+
+export function getDespachanteTaxRatePeriodIndex(year: number, month: number): number {
+  return year * 12 + month - 1;
+}
+
+export function findDespachanteTaxRate(
+  rates: DespachanteTaxRate[],
+  year: number,
+  month: number,
+): DespachanteTaxRate | undefined {
+  const period = getDespachanteTaxRatePeriodIndex(year, month);
+  return rates.find(rate =>
+    period >= getDespachanteTaxRatePeriodIndex(rate.startYear, rate.startMonth)
+    && period <= getDespachanteTaxRatePeriodIndex(rate.endYear, rate.endMonth),
+  );
+}
+
+export async function getDespachanteTaxRates(): Promise<DespachanteTaxRate[]> {
+  return (await kvGet<DespachanteTaxRate[]>(DESPACHANTE_TAX_RATES_KEY, { throwOnError: true })) ?? [];
+}
+
+export async function saveDespachanteTaxRates(rates: DespachanteTaxRate[]): Promise<void> {
+  const saved = await kvSet(DESPACHANTE_TAX_RATES_KEY, rates);
+  if (!saved) throw new Error('Não foi possível salvar as alíquotas de imposto.');
+}
 
 const receivingKeyFor = (
   category: DespachanteCategory,

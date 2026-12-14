@@ -4,13 +4,17 @@ import {
   getDespachanteClientCodeSelections,
   getDespachanteReceiptRowActions,
   getDespachanteServices,
+  findDespachanteTaxRate,
+  getDespachanteTaxRates,
   getDespachanteVendors,
   getDespachanteVendorSelections,
   saveDespachanteVendors,
+  saveDespachanteTaxRates,
   saveDespachanteClientCodeSelections,
   saveDespachanteReceiptRowActions,
   saveDespachanteVendorSelections,
   type DespachanteVendorOption,
+  type DespachanteTaxRate,
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
 
 vi.mock('@/lib/kvClient', () => ({
@@ -27,6 +31,25 @@ beforeEach(() => {
 });
 
 describe('catálogo de serviços de despachante', () => {
+  it('persiste alíquotas globais e encontra uma vigência inclusiva entre anos', async () => {
+    const rates: DespachanteTaxRate[] = [{
+      id: 'tax-1',
+      rate: 4.65,
+      startMonth: 10,
+      startYear: 2026,
+      endMonth: 1,
+      endYear: 2027,
+    }];
+    await saveDespachanteTaxRates(rates);
+
+    expect(kvSet).toHaveBeenCalledWith('despachante:aliquotas-imposto', rates);
+    vi.mocked(kvGet).mockResolvedValue(rates);
+    await expect(getDespachanteTaxRates()).resolves.toEqual(rates);
+    expect(findDespachanteTaxRate(rates, 2026, 10)).toEqual(rates[0]);
+    expect(findDespachanteTaxRate(rates, 2027, 1)).toEqual(rates[0]);
+    expect(findDespachanteTaxRate(rates, 2027, 2)).toBeUndefined();
+  });
+
   it('classifica serviços antigos sem categoria como Novos', async () => {
     vi.mocked(kvGet).mockResolvedValue([
       { id: 'legacy', name: 'Serviço existente' },

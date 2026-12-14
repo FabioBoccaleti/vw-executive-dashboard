@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecebimentoTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/RecebimentoTab';
 import { CadastroServicoDespachanteTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroServicoDespachanteTab';
+import { CadastroAliquotaImpostoTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroAliquotaImpostoTab';
 import { CadastroVendedorTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroVendedorTab';
 import {
   getDespachanteClientCodeSelections,
@@ -10,32 +11,40 @@ import {
   getDespachanteVendorSelections,
   getDespachanteReceivingEntries,
   getDespachanteServices,
+  getDespachanteTaxRates,
   getDespachanteWeek,
   saveDespachanteVendorSelections,
   saveDespachanteClientCodeSelections,
   saveDespachanteReceiptRowActions,
   saveDespachanteReceivingEntries,
   saveDespachanteServices,
+  saveDespachanteTaxRates,
   saveDespachanteVendors,
   type DespachanteWeekData,
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
 import { emptyVendasResultadoRow, loadVendasResultadoRows } from '../components/VendasBonificacoesDashboard/vendasResultadoStorage';
 
-vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage', () => ({
-  getDespachanteClientCodeSelections: vi.fn(),
-  getDespachanteReceiptRowActions: vi.fn(),
-  getDespachanteReceivingEntries: vi.fn(),
-  getDespachanteServices: vi.fn(),
-  getDespachanteWeek: vi.fn(),
-  getDespachanteVendors: vi.fn(),
-  getDespachanteVendorSelections: vi.fn(),
-  saveDespachanteReceivingEntries: vi.fn(),
-  saveDespachanteVendorSelections: vi.fn(),
-  saveDespachanteClientCodeSelections: vi.fn(),
-  saveDespachanteReceiptRowActions: vi.fn(),
-  saveDespachanteServices: vi.fn(),
-  saveDespachanteVendors: vi.fn(),
-}));
+vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage', async importOriginal => {
+  const actual = await importOriginal<typeof import('../components/VendasBonificacoesDashboard/ServicosDespachante/storage')>();
+  return {
+    ...actual,
+    getDespachanteClientCodeSelections: vi.fn(),
+    getDespachanteReceiptRowActions: vi.fn(),
+    getDespachanteReceivingEntries: vi.fn(),
+    getDespachanteServices: vi.fn(),
+    getDespachanteTaxRates: vi.fn(),
+    getDespachanteWeek: vi.fn(),
+    getDespachanteVendors: vi.fn(),
+    getDespachanteVendorSelections: vi.fn(),
+    saveDespachanteReceivingEntries: vi.fn(),
+    saveDespachanteVendorSelections: vi.fn(),
+    saveDespachanteClientCodeSelections: vi.fn(),
+    saveDespachanteReceiptRowActions: vi.fn(),
+    saveDespachanteServices: vi.fn(),
+    saveDespachanteTaxRates: vi.fn(),
+    saveDespachanteVendors: vi.fn(),
+  };
+});
 
 vi.mock('../components/VendasBonificacoesDashboard/vendasResultadoStorage', async importOriginal => {
   const actual = await importOriginal<typeof import('../components/VendasBonificacoesDashboard/vendasResultadoStorage')>();
@@ -44,6 +53,7 @@ vi.mock('../components/VendasBonificacoesDashboard/vendasResultadoStorage', asyn
 
 const getWeekMock = vi.mocked(getDespachanteWeek);
 const getServicesMock = vi.mocked(getDespachanteServices);
+const getTaxRatesMock = vi.mocked(getDespachanteTaxRates);
 const getVendorsMock = vi.mocked(getDespachanteVendors);
 const getEntriesMock = vi.mocked(getDespachanteReceivingEntries);
 const saveEntriesMock = vi.mocked(saveDespachanteReceivingEntries);
@@ -54,6 +64,7 @@ const saveClientCodeSelectionsMock = vi.mocked(saveDespachanteClientCodeSelectio
 const getRowActionsMock = vi.mocked(getDespachanteReceiptRowActions);
 const saveRowActionsMock = vi.mocked(saveDespachanteReceiptRowActions);
 const saveServicesMock = vi.mocked(saveDespachanteServices);
+const saveTaxRatesMock = vi.mocked(saveDespachanteTaxRates);
 const saveVendorsMock = vi.mocked(saveDespachanteVendors);
 const loadVendasResultadoRowsMock = vi.mocked(loadVendasResultadoRows);
 
@@ -101,6 +112,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getWeekMock.mockResolvedValue(makeWeekData());
   getServicesMock.mockResolvedValue([{ id: 'taxa-extra', name: 'Taxa Extra', category: 'novos' }]);
+  getTaxRatesMock.mockResolvedValue([]);
   getVendorsMock.mockResolvedValue([]);
   getEntriesMock.mockResolvedValue({});
   getVendorSelectionsMock.mockResolvedValue({});
@@ -111,6 +123,7 @@ beforeEach(() => {
   saveClientCodeSelectionsMock.mockResolvedValue();
   saveRowActionsMock.mockResolvedValue();
   saveServicesMock.mockResolvedValue();
+  saveTaxRatesMock.mockResolvedValue();
   saveVendorsMock.mockResolvedValue();
   loadVendasResultadoRowsMock.mockResolvedValue([]);
 });
@@ -759,6 +772,99 @@ describe('tabela de controle de recebimento', () => {
     expect(reportHtml).not.toContain('CLIENTE SEM NOTA');
     expect(reportHtml).not.toContain('00456');
   });
+
+  it('calcula o Resumo de Pagamento com a alíquota vigente da competência', async () => {
+    const weekData = makeWeekData();
+    const importedRow = weekData.marcas[0].rows[0];
+    weekData.marcas[0].rows = [
+      {
+        ...importedRow,
+        'PLACA ESPECIAL': 10,
+        IPVA: 20,
+        DPVAT: 30,
+        TAXAS: 40,
+        'HONORARIOS/E-CRV': 5,
+      },
+      {
+        ...importedRow,
+        PROCESSO: 'P2',
+        NOME: 'CLIENTE MANUAL',
+        PLACA: 'XYZ1234',
+        CHASSI: 'CHASSI222',
+        FICHA: 'F002',
+        'PLACA ESPECIAL': 20,
+        IPVA: 30,
+        DPVAT: 40,
+        TAXAS: 50,
+        'HONORARIOS/E-CRV': 10,
+      },
+    ];
+    getWeekMock.mockResolvedValue(weekData);
+    getEntriesMock.mockResolvedValue({
+      'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': {
+        type: 'service',
+        serviceId: 'taxa-extra',
+        serviceName: 'Taxa Extra',
+      },
+      'processo:p2|ficha:f002|chassi:chassi222|placa:xyz1234': {
+        type: 'amount',
+        amount: 100,
+      },
+    });
+    getTaxRatesMock.mockResolvedValue([{
+      id: 'tax-10',
+      rate: 10,
+      startMonth: 11,
+      startYear: 2026,
+      endMonth: 1,
+      endYear: 2027,
+    }]);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    const summary = await screen.findByRole('table', { name: 'Resumo de Pagamento' });
+    const headers = within(summary).getAllByRole('columnheader');
+    expect(headers.map(header => header.textContent)).toEqual([
+      'Valores em Caixa - Cliente',
+      'Despesas',
+      'Total da Operação',
+      'Vlr a Pagar Evora Liquido - Boleto Bancário',
+      'Receita Sorana',
+    ]);
+    const cells = within(summary).getAllByRole('cell');
+    expect(cells[0]).toHaveTextContent('190,00');
+    expect(cells[1]).toHaveTextContent('115,00');
+    expect(cells[2]).toHaveTextContent('305,00');
+    expect(cells[3]).toHaveTextContent('253,50');
+    expect(cells[3]).toHaveTextContent('Alíquota aplicada: 10%');
+    expect(cells[4]).toHaveTextContent('51,50');
+    expect(screen.getByRole('alert')).toHaveTextContent('difere do total das NFs de prestação de serviço');
+    expect(screen.getByRole('alert')).toHaveTextContent('1,50');
+  });
+
+  it('não calcula o valor líquido se a competência não tiver alíquota', async () => {
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    const summary = await screen.findByRole('table', { name: 'Resumo de Pagamento' });
+    expect(within(summary).getAllByText('Alíquota não cadastrada')).toHaveLength(2);
+    expect(within(summary).getByRole('columnheader', {
+      name: 'Vlr a Pagar Evora Liquido - Boleto Bancário',
+    })).toBeTruthy();
+  });
+
+  it('não avisa quando a Receita Sorana e o total das NFs coincidem', async () => {
+    getTaxRatesMock.mockResolvedValue([{
+      id: 'tax-10',
+      rate: 10,
+      startMonth: 12,
+      startYear: 2026,
+      endMonth: 12,
+      endYear: 2026,
+    }]);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    await screen.findByRole('table', { name: 'Resumo de Pagamento' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('cadastro de serviços de despachante', () => {
@@ -789,6 +895,44 @@ describe('cadastro de serviços de despachante', () => {
     await waitFor(() => expect(saveServicesMock).toHaveBeenLastCalledWith([
       { id: 'taxa-extra', name: 'Taxa Extra', category: 'usados' },
     ]));
+  });
+});
+
+describe('cadastro de alíquota de imposto', () => {
+  it('cadastra uma vigência inclusiva e rejeita períodos sobrepostos', async () => {
+    render(<CadastroAliquotaImpostoTab />);
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Alíquota (%)' }), {
+      target: { value: '4,65' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Mês inicial' }), { target: { value: '10' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Ano inicial' }), { target: { value: '2026' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Mês final' }), { target: { value: '12' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Ano final' }), { target: { value: '2026' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar vigência' }));
+
+    await waitFor(() => expect(saveTaxRatesMock).toHaveBeenLastCalledWith([
+      {
+        id: expect.any(String),
+        rate: 4.65,
+        startMonth: 10,
+        startYear: 2026,
+        endMonth: 12,
+        endYear: 2026,
+      },
+    ]));
+    expect(await screen.findByText(/Outubro 2026 — Dezembro 2026/)).toBeTruthy();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Alíquota (%)' }), {
+      target: { value: '5' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Mês inicial' }), { target: { value: '12' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Ano inicial' }), { target: { value: '2026' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Mês final' }), { target: { value: '1' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Ano final' }), { target: { value: '2027' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar vigência' }));
+
+    expect(saveTaxRatesMock).toHaveBeenCalledTimes(1);
   });
 });
 
