@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { kvGet, kvSet } from '@/lib/kvClient';
 import {
   getDespachanteClientCodeSelections,
+  getDespachanteReceiptRowActions,
   getDespachanteServices,
   getDespachanteVendors,
   getDespachanteVendorSelections,
   saveDespachanteVendors,
   saveDespachanteClientCodeSelections,
+  saveDespachanteReceiptRowActions,
   saveDespachanteVendorSelections,
   type DespachanteVendorOption,
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
@@ -72,5 +74,33 @@ describe('catálogo de serviços de despachante', () => {
     vi.mocked(kvGet).mockResolvedValue(selections);
     await expect(getDespachanteClientCodeSelections('novos', 2026, 12, 2, 'vw'))
       .resolves.toEqual(selections);
+  });
+
+  it('persiste edições e linhas ocultas no escopo da semana e marca', async () => {
+    const actions = {
+      hiddenRows: { 'chassi:abc123': true as const },
+      rowEdits: { 'chassi:def456': { cliente: 'Cliente editado' } },
+      addedRows: [{
+        id: 'nova-linha',
+        afterRowKey: 'chassi:abc123',
+        values: { cliente: 'Cliente novo' },
+      }],
+    };
+    await saveDespachanteReceiptRowActions('usados', 2026, 12, 2, 'vw', actions);
+
+    expect(kvSet).toHaveBeenCalledWith(
+      'despachante:acoes-linhas:usados:2026:M12:S2:vw',
+      actions,
+    );
+    vi.mocked(kvGet).mockResolvedValue(actions);
+    await expect(getDespachanteReceiptRowActions('usados', 2026, 12, 2, 'vw'))
+      .resolves.toEqual(actions);
+  });
+
+  it('retorna uma lista vazia quando o estado antigo não possui linhas adicionadas', async () => {
+    vi.mocked(kvGet).mockResolvedValue({ hiddenRows: {}, rowEdits: {} });
+
+    await expect(getDespachanteReceiptRowActions('novos', 2026, 12, 2, 'vw'))
+      .resolves.toEqual({ hiddenRows: {}, rowEdits: {}, addedRows: [] });
   });
 });

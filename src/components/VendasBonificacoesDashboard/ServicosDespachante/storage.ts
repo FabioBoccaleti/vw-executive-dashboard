@@ -1,4 +1,5 @@
 import { kvDelete, kvGet, kvKeys, kvSet } from '@/lib/kvClient';
+import type { ControleRecebimentoRow } from './recebimento';
 
 export type DespachanteCategory = 'novos' | 'usados';
 export type DespachanteMarca = 'vw' | 'audi';
@@ -54,6 +55,16 @@ export type DespachanteReceivingSelection =
 export type DespachanteReceivingEntries = Record<string, DespachanteReceivingSelection>;
 export type DespachanteVendorSelections = Record<string, string>;
 export type DespachanteClientCodeSelections = Record<string, string>;
+export interface DespachanteReceiptAddedRow {
+  id: string;
+  afterRowKey: string;
+  values: Partial<ControleRecebimentoRow>;
+}
+export interface DespachanteReceiptRowActions {
+  hiddenRows: Record<string, true>;
+  rowEdits: Record<string, Partial<ControleRecebimentoRow>>;
+  addedRows: DespachanteReceiptAddedRow[];
+}
 
 const mm = (month: number) => String(month).padStart(2, '0');
 
@@ -86,6 +97,14 @@ const clientCodeSelectionsKeyFor = (
   week: number,
   marca: DespachanteMarca,
 ) => `despachante:codigos-cliente:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
+
+const receiptRowActionsKeyFor = (
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+) => `despachante:acoes-linhas:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
 
 export async function getDespachanteServices(): Promise<DespachanteServiceOption[]> {
   const stored = await kvGet<StoredDespachanteServiceOption[]>(DESPACHANTE_SERVICES_KEY, { throwOnError: true });
@@ -182,6 +201,36 @@ export async function saveDespachanteClientCodeSelections(
 ): Promise<void> {
   const saved = await kvSet(clientCodeSelectionsKeyFor(category, year, month, week, marca), selections);
   if (!saved) throw new Error('Não foi possível salvar os códigos de cliente selecionados.');
+}
+
+export async function getDespachanteReceiptRowActions(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+): Promise<DespachanteReceiptRowActions> {
+  const saved = await kvGet<DespachanteReceiptRowActions>(
+    receiptRowActionsKeyFor(category, year, month, week, marca),
+    { throwOnError: true },
+  );
+  return {
+    hiddenRows: saved?.hiddenRows ?? {},
+    rowEdits: saved?.rowEdits ?? {},
+    addedRows: saved?.addedRows ?? [],
+  };
+}
+
+export async function saveDespachanteReceiptRowActions(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+  actions: DespachanteReceiptRowActions,
+): Promise<void> {
+  const saved = await kvSet(receiptRowActionsKeyFor(category, year, month, week, marca), actions);
+  if (!saved) throw new Error('Não foi possível salvar as alterações das linhas.');
 }
 
 export async function getDespachanteWeek(

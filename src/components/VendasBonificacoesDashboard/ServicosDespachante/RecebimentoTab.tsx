@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Check, Copy, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   getDespachanteClientCodeSelections,
+  getDespachanteReceiptRowActions,
   getDespachanteVendorSelections,
   getDespachanteVendors,
   getDespachanteReceivingEntries,
@@ -10,9 +11,12 @@ import {
   getDespachanteWeek,
   saveDespachanteReceivingEntries,
   saveDespachanteClientCodeSelections,
+  saveDespachanteReceiptRowActions,
   saveDespachanteVendorSelections,
   type DespachanteCategory,
   type DespachanteClientCodeSelections,
+  type DespachanteReceiptRowActions,
+  type DespachanteReceiptAddedRow,
   type DespachanteMarca,
   type DespachanteReceivingEntries,
   type DespachanteReceivingSelection,
@@ -23,6 +27,7 @@ import {
 } from './storage';
 import { formatBRL, MARCA_LABEL, normalize } from './shared';
 import { loadVendasResultadoRows, type VendasResultadoRow } from '../vendasResultadoStorage';
+import { getSessionToken } from '@/lib/authClient';
 import {
   applyDespachanteReceivingSelection,
   getDespachanteReceiptRowKeys,
@@ -38,8 +43,15 @@ interface Props {
   marca: DespachanteMarca;
 }
 
+interface RowActionRequest {
+  type: 'edit' | 'delete';
+  rowKey: string;
+  label: string;
+  row: ControleRecebimentoRow;
+}
+
 type Column = {
-  key: keyof ControleRecebimentoRow | 'spacer';
+  key: keyof ControleRecebimentoRow | 'spacer' | 'actions';
   label: string;
   currency?: boolean;
   highlighted?: boolean;
@@ -93,9 +105,19 @@ const COLUMN_GROUPS: Array<{ label: string; columns: Column[] }> = [
       { key: 'nfPrestacaoServico', label: 'NF Prestação de Serviço', currency: true, highlighted: true },
     ],
   },
+  {
+    label: 'Ações',
+    columns: [{ key: 'actions', label: 'Ações' }],
+  },
 ];
 
 const COLUMN_COUNT = COLUMN_GROUPS.reduce((total, group) => total + group.columns.length, 0);
+
+function isEditableColumn(column: Column): column is Column & { key: keyof ControleRecebimentoRow } {
+  return column.key !== 'spacer' && column.key !== 'actions' && column.key !== 'codigoClienteResumo';
+}
+
+const EDITABLE_COLUMNS = COLUMN_GROUPS.flatMap(group => group.columns).filter(isEditableColumn);
 
 function getColumnGroups(category: DespachanteCategory) {
   if (category !== 'usados') return COLUMN_GROUPS;
@@ -128,6 +150,7 @@ function isUsedPayableColumn(key: Column['key']): boolean {
 }
 
 function columnWidthClass(key: Column['key'], category: DespachanteCategory): string {
+  if (key === 'actions') return 'w-[150px] min-w-[150px]';
   if (category === 'usados' && isUsedPayableColumn(key)) {
     return 'w-[136px] min-w-[136px] max-w-[136px]';
   }
@@ -146,7 +169,7 @@ function columnWidthClass(key: Column['key'], category: DespachanteCategory): st
 }
 
 function cellValue(row: ControleRecebimentoRow, column: Column): string {
-  if (column.key === 'spacer') return '';
+  if (column.key === 'spacer' || column.key === 'actions') return '';
   const value = row[column.key];
   if (value === null || value === '') return '';
   if (column.currency && typeof value === 'number') return formatBRL(value);
@@ -154,7 +177,7 @@ function cellValue(row: ControleRecebimentoRow, column: Column): string {
 }
 
 function columnTotal(rows: ControleRecebimentoRow[], column: Column): number | null {
-  if (!column.currency || column.key === 'spacer') return null;
+  if (!column.currency || column.key === 'spacer' || column.key === 'actions') return null;
   return rows.reduce((total, row) => {
     const value = row[column.key];
     return total + (typeof value === 'number' && Number.isFinite(value) ? value : 0);
@@ -231,6 +254,47 @@ function parseAmountInput(input: string): number | null | undefined {
     : trimmed.replace(/\./g, '');
   const amount = Number(numeric);
   return Number.isFinite(amount) && amount >= 0 ? amount : undefined;
+}
+
+function parseEditedCurrency(input: string): number | null | undefined {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const normalized = trimmed.includes(',')
+    ? trimmed.replace(/\./g, '').replace(',', '.')
+    : trimmed;
+  const amount = Number(normalized.replace(/[^\d.-]/g, ''));
+  return Number.isFinite(amount) ? amount : undefined;
+}
+
+function emptyReceiptRow(): ControleRecebimentoRow {
+  return {
+    codigoCliente: '',
+    cliente: '',
+    vendedor: '',
+    placa: '',
+    chassi: '',
+    ficha: '',
+    municipioAtual: '',
+    placaEspecial: null,
+    ipvaPagar: null,
+    dpvat: null,
+    taxas: null,
+    honorarios: null,
+    totalPagar: null,
+    servicoDespachante: null,
+    ipvaRecebido: null,
+    outrosRecebidos: null,
+    totalRecebido: null,
+    valorCaixa: null,
+    valoresIpva: null,
+    valorEvoraDespachante: null,
+    codigoClienteResumo: '',
+    nfPrestacaoServico: null,
+  };
+}
+
+function addedRowKey(id: string): string {
+  return `added:${id}`;
 }
 
 interface ServiceValueCellProps {
@@ -310,13 +374,26 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const [entries, setEntries] = useState<DespachanteReceivingEntries>({});
   const [vendorSelections, setVendorSelections] = useState<DespachanteVendorSelections>({});
   const [clientCodeSelections, setClientCodeSelections] = useState<DespachanteClientCodeSelections>({});
+  const [rowActionData, setRowActionData] = useState<DespachanteReceiptRowActions>({
+    hiddenRows: {},
+    rowEdits: {},
+    addedRows: [],
+  });
   const [salesRows, setSalesRows] = useState<VendasResultadoRow[]>([]);
   const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
+  const [actionRequest, setActionRequest] = useState<RowActionRequest | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ rowKey: string; label: string } | null>(null);
+  const [editingRowKey, setEditingRowKey] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<Partial<Record<keyof ControleRecebimentoRow, string>>>({});
+  const [actionPassword, setActionPassword] = useState('');
+  const [actionPasswordError, setActionPasswordError] = useState<string | null>(null);
+  const [validatingAction, setValidatingAction] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const vendorSaveQueue = useRef<Promise<void>>(Promise.resolve());
   const clientCodeSaveQueue = useRef<Promise<void>>(Promise.resolve());
+  const rowActionSaveQueue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let cancelled = false;
@@ -327,6 +404,9 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     setEntries({});
     setVendorSelections({});
     setClientCodeSelections({});
+    setRowActionData({ hiddenRows: {}, rowEdits: {}, addedRows: [] });
+    setEditingRowKey(null);
+    setEditDraft({});
     setSalesRows([]);
     setAmountDrafts({});
     const savedVendorSelections = getDespachanteVendorSelections(category, year, month, week, marca);
@@ -341,9 +421,10 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       getDespachanteReceivingEntries(category, year, month, week, marca),
       savedVendorSelections,
       savedClientCodeSelections,
+      getDespachanteReceiptRowActions(category, year, month, week, marca),
       salesRowsForCategory,
     ])
-      .then(([weekData, serviceOptions, registeredSellerOptions, savedEntries, savedVendors, savedClientCodes, centralSalesRows]) => {
+      .then(([weekData, serviceOptions, registeredSellerOptions, savedEntries, savedVendors, savedClientCodes, savedRowActions, centralSalesRows]) => {
         if (!cancelled) {
           setData(weekData);
           setServices(serviceOptions);
@@ -351,6 +432,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           setEntries(savedEntries);
           setVendorSelections(savedVendors);
           setClientCodeSelections(savedClientCodes);
+          setRowActionData(savedRowActions);
           setSalesRows(centralSalesRows);
         }
       })
@@ -398,6 +480,14 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     });
   }
 
+  function persistRowActionData(updated: DespachanteReceiptRowActions): Promise<void> {
+    const queuedSave = rowActionSaveQueue.current.then(() =>
+      saveDespachanteReceiptRowActions(category, year, month, week, marca, updated),
+    );
+    rowActionSaveQueue.current = queuedSave.catch(() => undefined);
+    return queuedSave;
+  }
+
   function updateClientCodeSelection(rowKey: string, code?: string) {
     const updated = { ...clientCodeSelections };
     if (code) updated[rowKey] = code;
@@ -413,6 +503,20 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     setVendorSelections(updated);
     persistVendorSelectionData(updated);
     if (marca === 'vw') updateClientCodeSelection(rowKey);
+    const rowOverride = rowActionData.rowEdits[rowKey];
+    if (rowOverride && ('vendedor' in rowOverride || 'codigoCliente' in rowOverride)) {
+      const rowEdits = { ...rowActionData.rowEdits };
+      const nextOverride = { ...rowOverride };
+      delete nextOverride.vendedor;
+      delete nextOverride.codigoCliente;
+      if (Object.keys(nextOverride).length > 0) rowEdits[rowKey] = nextOverride;
+      else delete rowEdits[rowKey];
+      const updatedActions = { ...rowActionData, rowEdits };
+      setRowActionData(updatedActions);
+      persistRowActionData(updatedActions).catch(saveError => {
+        toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível salvar as alterações da linha.');
+      });
+    }
   }
 
   function clearAmountDraft(rowKey: string) {
@@ -421,6 +525,181 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       delete next[rowKey];
       return next;
     });
+  }
+
+  function requestRowAction(type: RowActionRequest['type'], rowKey: string, label: string, row: ControleRecebimentoRow) {
+    setActionRequest({ type, rowKey, label, row });
+    setActionPassword('');
+    setActionPasswordError(null);
+  }
+
+  async function submitRowActionPassword() {
+    if (!actionRequest || validatingAction) return;
+    setValidatingAction(true);
+    setActionPasswordError(null);
+    try {
+      const response = await fetch('/api/auth/despachante-receipt-check', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${getSessionToken() ?? ''}`,
+        },
+        body: JSON.stringify({ password: actionPassword }),
+      });
+      if (response.status === 401) throw new Error('Sessão inválida ou sem acesso ao módulo.');
+      if (response.status === 403) throw new Error('Senha incorreta.');
+      if (response.status === 503) throw new Error('Senha do Controle de Recebimento não configurada no servidor.');
+      if (!response.ok) throw new Error(`Não foi possível validar a senha (${response.status}).`);
+      const result: { ok?: boolean } = await response.json();
+      if (result.ok !== true) throw new Error('Resposta inválida ao validar a senha.');
+
+      if (actionRequest.type === 'edit') {
+        const draft: Partial<Record<keyof ControleRecebimentoRow, string>> = {};
+        EDITABLE_COLUMNS.forEach(column => {
+          draft[column.key] = String(actionRequest.row[column.key] ?? '');
+        });
+        setEditingRowKey(actionRequest.rowKey);
+        setEditDraft(draft);
+      } else {
+        setPendingDelete({ rowKey: actionRequest.rowKey, label: actionRequest.label });
+      }
+      setActionRequest(null);
+      setActionPassword('');
+    } catch (validationError) {
+      setActionPasswordError(validationError instanceof Error
+        ? validationError.message
+        : 'Não foi possível validar a senha.');
+    } finally {
+      setValidatingAction(false);
+    }
+  }
+
+  async function confirmHideRow() {
+    if (!pendingDelete) return;
+    const updatedActions: DespachanteReceiptRowActions = {
+      ...rowActionData,
+      hiddenRows: { ...rowActionData.hiddenRows, [pendingDelete.rowKey]: true },
+    };
+    try {
+      await persistRowActionData(updatedActions);
+      setRowActionData(updatedActions);
+      setPendingDelete(null);
+      toast.success('Linha ocultada do Controle de Recebimento.');
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível excluir a linha.');
+    }
+  }
+
+  function cancelRowEdit() {
+    setEditingRowKey(null);
+    setEditDraft({});
+  }
+
+  async function saveRowEdit(rowKey: string) {
+    const rowEdit: Partial<ControleRecebimentoRow> = {};
+    for (const column of EDITABLE_COLUMNS) {
+      const rawValue = editDraft[column.key] ?? '';
+      if (column.key === 'servicoDespachante') {
+        const amount = parseEditedCurrency(rawValue);
+        Object.assign(rowEdit, { servicoDespachante: amount === undefined ? rawValue : amount });
+      } else if (column.currency) {
+        const amount = parseEditedCurrency(rawValue);
+        if (amount === undefined) {
+          toast.error(`Informe um valor válido em "${column.label}".`);
+          return;
+        }
+        Object.assign(rowEdit, { [column.key]: amount });
+      } else {
+        Object.assign(rowEdit, { [column.key]: rawValue });
+      }
+    }
+
+    const updatedActions: DespachanteReceiptRowActions = {
+      ...rowActionData,
+      rowEdits: { ...rowActionData.rowEdits, [rowKey]: rowEdit },
+    };
+    try {
+      await persistRowActionData(updatedActions);
+      setRowActionData(updatedActions);
+      setEditingRowKey(null);
+      setEditDraft({});
+      toast.success('Linha salva.');
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível salvar a linha.');
+    }
+  }
+
+  async function addRowBelow(afterRowKey: string) {
+    const newRow: DespachanteReceiptAddedRow = {
+      id: crypto.randomUUID(),
+      afterRowKey,
+      values: {},
+    };
+    const updatedActions = {
+      ...rowActionData,
+      addedRows: [newRow, ...(rowActionData.addedRows ?? [])],
+    };
+    try {
+      await persistRowActionData(updatedActions);
+      setRowActionData(updatedActions);
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível adicionar a linha.');
+    }
+  }
+
+  async function copyRowAbove(
+    targetRowKey: string,
+    sourceRowKey: string,
+    sourceRow: ControleRecebimentoRow,
+  ) {
+    const targetId = targetRowKey.slice('added:'.length);
+    const hasSourceSelection = Object.prototype.hasOwnProperty.call(entries, sourceRowKey);
+    const rowEdits = { ...rowActionData.rowEdits };
+    const targetOverrides = { ...rowEdits[targetRowKey] };
+    delete targetOverrides.vendedor;
+    delete targetOverrides.codigoCliente;
+    if (hasSourceSelection) {
+      delete targetOverrides.servicoDespachante;
+    } else {
+      targetOverrides.servicoDespachante = sourceRow.servicoDespachante;
+    }
+    if (Object.keys(targetOverrides).length > 0) rowEdits[targetRowKey] = targetOverrides;
+    else delete rowEdits[targetRowKey];
+
+    const updatedActions: DespachanteReceiptRowActions = {
+      ...rowActionData,
+      rowEdits,
+      addedRows: (rowActionData.addedRows ?? []).map(addedRow =>
+        addedRow.id === targetId
+          ? { ...addedRow, values: { ...sourceRow } }
+          : addedRow,
+      ),
+    };
+    try {
+      await persistRowActionData(updatedActions);
+      setRowActionData(updatedActions);
+
+      const updatedEntries = { ...entries };
+      if (entries[sourceRowKey]) updatedEntries[targetRowKey] = entries[sourceRowKey];
+      else delete updatedEntries[targetRowKey];
+      setEntries(updatedEntries);
+      persistEntries(updatedEntries);
+
+      const updatedVendors = { ...vendorSelections };
+      if (sourceRow.vendedor) updatedVendors[targetRowKey] = sourceRow.vendedor;
+      else delete updatedVendors[targetRowKey];
+      setVendorSelections(updatedVendors);
+      persistVendorSelectionData(updatedVendors);
+
+      const updatedClientCodes = { ...clientCodeSelections };
+      if (sourceRow.codigoCliente) updatedClientCodes[targetRowKey] = sourceRow.codigoCliente;
+      else delete updatedClientCodes[targetRowKey];
+      setClientCodeSelections(updatedClientCodes);
+      persistClientCodeSelectionData(updatedClientCodes);
+      toast.success('Dados da linha superior copiados.');
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível copiar os dados da linha.');
+    }
   }
 
   const marcaData = data?.marcas.find(item => item.marca === marca);
@@ -445,13 +724,82 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const titleCategory = category === 'novos' ? 'Novos' : 'Usados';
   const columnGroups = getColumnGroups(category);
   const rowKeys = getDespachanteReceiptRowKeys(marcaData.rows);
-  const rows = marcaData.rows.map((sourceRow, index) =>
-    applyDespachanteReceivingSelection(
-      mapControleRecebimentoRow(sourceRow, category),
-      entries[rowKeys[index]],
-      category,
-    ),
-  );
+  const addedRows = rowActionData.addedRows ?? [];
+  const addedRowsByParent = new Map<string, DespachanteReceiptAddedRow[]>();
+  addedRows.forEach(addedRow => {
+    const siblings = addedRowsByParent.get(addedRow.afterRowKey) ?? [];
+    siblings.push(addedRow);
+    addedRowsByParent.set(addedRow.afterRowKey, siblings);
+  });
+  const allRowsWithKeys: Array<{ row: ControleRecebimentoRow; rowKey: string; isAdded: boolean }> = [];
+  const renderedAddedRows = new Set<string>();
+  const appendAddedRows = (parentKey: string) => {
+    (addedRowsByParent.get(parentKey) ?? []).forEach(addedRow => {
+      if (renderedAddedRows.has(addedRow.id)) return;
+      renderedAddedRows.add(addedRow.id);
+      const rowKey = addedRowKey(addedRow.id);
+      const baseRow = { ...emptyReceiptRow(), ...addedRow.values };
+      const rowEdit = rowActionData.rowEdits[rowKey];
+      const hasRowContent = Object.keys(addedRow.values).length > 0
+        || Object.keys(rowEdit ?? {}).length > 0
+        || entries[rowKey] !== undefined;
+      allRowsWithKeys.push({
+        row: {
+          ...(hasRowContent
+            ? applyDespachanteReceivingSelection(baseRow, entries[rowKey], category)
+            : baseRow),
+          ...addedRow.values,
+          ...rowEdit,
+        },
+        rowKey,
+        isAdded: true,
+      });
+      appendAddedRows(rowKey);
+    });
+  };
+  marcaData.rows.forEach((sourceRow, index) => {
+    const rowKey = rowKeys[index];
+    allRowsWithKeys.push({
+      row: {
+        ...applyDespachanteReceivingSelection(
+          mapControleRecebimentoRow(sourceRow, category),
+          entries[rowKey],
+          category,
+        ),
+        ...rowActionData.rowEdits[rowKey],
+      },
+      rowKey,
+      isAdded: false,
+    });
+    appendAddedRows(rowKey);
+  });
+  addedRows.forEach(addedRow => {
+    if (renderedAddedRows.has(addedRow.id)) return;
+    const rowKey = addedRowKey(addedRow.id);
+    appendAddedRows(addedRow.afterRowKey);
+    if (renderedAddedRows.has(addedRow.id)) return;
+    renderedAddedRows.add(addedRow.id);
+    const baseRow = { ...emptyReceiptRow(), ...addedRow.values };
+    const rowEdit = rowActionData.rowEdits[rowKey];
+    const hasRowContent = Object.keys(addedRow.values).length > 0
+      || Object.keys(rowEdit ?? {}).length > 0
+      || entries[rowKey] !== undefined;
+    allRowsWithKeys.push({
+      row: {
+        ...(hasRowContent
+          ? applyDespachanteReceivingSelection(baseRow, entries[rowKey], category)
+          : baseRow),
+        ...addedRow.values,
+        ...rowEdit,
+      },
+      rowKey,
+      isAdded: true,
+    });
+    appendAddedRows(rowKey);
+  });
+  const visibleRowsWithKeys = allRowsWithKeys.filter(item => !rowActionData.hiddenRows[item.rowKey]);
+  const visibleRows = visibleRowsWithKeys.map(item => item.row);
+  const visibleRowKeys = visibleRowsWithKeys.map(item => item.rowKey);
   const categoryServices = services.filter(service => service.category === category);
   const brandVendors = registeredVendors
     .filter(vendor => vendor.brands.includes(marca))
@@ -471,7 +819,54 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       vendorMatchesByChassis.set(chassis, matches);
     });
   }
-  const serviceSummaries = summarizeSelectedServices(rows, rowKeys, entries);
+  function getRowValuesForCopy(item: { row: ControleRecebimentoRow; rowKey: string }): ControleRecebimentoRow {
+    const rowOverride = rowActionData.rowEdits[item.rowKey];
+    const vendorMatches = marca === 'vw'
+      ? vendorMatchesByChassis.get(normalize(item.row.chassi)) ?? []
+      : [];
+    const matchedVendors = uniqueSellerNames(
+      vendorMatches.map(sale => typeof sale.vendedor === 'string' ? sale.vendedor : ''),
+    );
+    const savedVendor = vendorSelections[item.rowKey];
+    const editedVendor = typeof rowOverride?.vendedor === 'string' ? rowOverride.vendedor : undefined;
+    const importedVendor = marca === 'audi' ? item.row.vendedor.trim() : '';
+    const uniqueVendor = vendorMatches.length === 1 && typeof vendorMatches[0].vendedor === 'string'
+      ? vendorMatches[0].vendedor.trim()
+      : '';
+    const vendorOptions = marca === 'audi'
+      ? uniqueSellerNames([...allBrandVendors, importedVendor, savedVendor ?? '', editedVendor ?? ''])
+      : vendorMatches.length > 1
+        ? uniqueSellerNames([...matchedVendors, savedVendor ?? '', editedVendor ?? ''])
+        : uniqueSellerNames([...allBrandVendors, savedVendor ?? '', editedVendor ?? '']);
+    const savedVendorOption = savedVendor
+      ? vendorOptions.find(option => normalize(option) === normalize(savedVendor))
+      : undefined;
+    const selectedVendor = editedVendor !== undefined
+      ? editedVendor
+      : savedVendorOption ?? savedVendor
+        ?? (importedVendor ? resolveSellerName(vendorOptions, importedVendor) : uniqueVendor);
+    const clientCodeOptions = marca === 'vw' && selectedVendor
+      ? uniqueClientCodes(vendorMatches
+          .filter(sale => normalize(sale.vendedor) === normalize(selectedVendor))
+          .map(sale => sale.nomeCliente))
+      : [];
+    const savedClientCode = clientCodeSelections[item.rowKey] ?? '';
+    const editedClientCode = typeof rowOverride?.codigoCliente === 'string'
+      ? rowOverride.codigoCliente
+      : undefined;
+    const selectedClientCode = editedClientCode !== undefined
+      ? editedClientCode
+      : savedClientCode || (clientCodeOptions.length === 1
+        ? clientCodeOptions[0]
+        : clientCodeOptions.includes(savedClientCode) ? savedClientCode : '');
+    return {
+      ...item.row,
+      vendedor: selectedVendor,
+      codigoCliente: selectedClientCode,
+      codigoClienteResumo: selectedClientCode,
+    };
+  }
+  const serviceSummaries = summarizeSelectedServices(visibleRows, visibleRowKeys, entries);
   const serviceSummaryTotals = serviceSummaries.reduce(
     (totals, summary) => ({
       honorarios: totals.honorarios + summary.honorarios,
@@ -517,10 +912,17 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, rowIndex) => {
-              const rowKey = rowKeys[rowIndex];
+            {visibleRowsWithKeys.length === 0 && (
+              <tr>
+                <td colSpan={COLUMN_COUNT} className="px-4 py-8 text-center text-slate-400">
+                  Nenhum registro visível no Controle de Recebimento.
+                </td>
+              </tr>
+            )}
+            {visibleRowsWithKeys.map(({ row, rowKey, isAdded }, rowIndex) => {
               const selection = entries[rowKey];
               const label = row.cliente || row.placa || String(rowIndex + 1);
+              const rowOverride = rowActionData.rowEdits[rowKey];
               const vendorMatches = marca === 'vw'
                 ? vendorMatchesByChassis.get(normalize(row.chassi)) ?? []
                 : [];
@@ -528,18 +930,23 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                 vendorMatches.map(sale => typeof sale.vendedor === 'string' ? sale.vendedor : ''),
               );
               const savedVendor = vendorSelections[rowKey];
+              const editedVendor = typeof rowOverride?.vendedor === 'string' ? rowOverride.vendedor : undefined;
               const importedVendor = marca === 'audi' ? row.vendedor.trim() : '';
               const uniqueVendor = vendorMatches.length === 1 && typeof vendorMatches[0].vendedor === 'string'
                 ? vendorMatches[0].vendedor.trim()
                 : '';
               const vendorOptions = marca === 'audi'
-                ? uniqueSellerNames([...allBrandVendors, importedVendor])
-                : vendorMatches.length > 1 ? matchedVendors : allBrandVendors;
+                ? uniqueSellerNames([...allBrandVendors, importedVendor, savedVendor ?? '', editedVendor ?? ''])
+                : vendorMatches.length > 1
+                  ? uniqueSellerNames([...matchedVendors, savedVendor ?? '', editedVendor ?? ''])
+                  : uniqueSellerNames([...allBrandVendors, savedVendor ?? '', editedVendor ?? '']);
               const savedVendorOption = savedVendor
                 ? vendorOptions.find(option => normalize(option) === normalize(savedVendor))
                 : undefined;
-              const selectedVendor = savedVendorOption
-                ?? (importedVendor ? resolveSellerName(vendorOptions, importedVendor) : uniqueVendor);
+              const selectedVendor = editedVendor !== undefined
+                ? editedVendor
+                : savedVendorOption ?? savedVendor
+                  ?? (importedVendor ? resolveSellerName(vendorOptions, importedVendor) : uniqueVendor);
               const visibleVendorOptions = vendorOptions;
               const clientCodeOptions = marca === 'vw' && selectedVendor
                 ? uniqueClientCodes(vendorMatches
@@ -547,14 +954,18 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                     .map(sale => sale.nomeCliente))
                 : [];
               const savedClientCode = clientCodeSelections[rowKey] ?? '';
-              const selectedClientCode = clientCodeOptions.length === 1
-                ? clientCodeOptions[0]
-                : clientCodeOptions.includes(savedClientCode)
-                  ? savedClientCode
-                  : clientCodeOptions.length === 0 ? savedClientCode : '';
+              const editedClientCode = typeof rowOverride?.codigoCliente === 'string'
+                ? rowOverride.codigoCliente
+                : undefined;
+              const selectedClientCode = editedClientCode !== undefined
+                ? editedClientCode
+                : savedClientCode || (clientCodeOptions.length === 1
+                  ? clientCodeOptions[0]
+                  : clientCodeOptions.includes(savedClientCode) ? savedClientCode : '');
               const needsVendorSelection = marca === 'audi'
                 || vendorMatches.length !== 1
-                || Boolean(savedVendor);
+                || Boolean(savedVendor)
+                || editedVendor !== undefined;
               const isAmbiguousVendor = marca === 'vw' && vendorMatches.length > 1;
               const selectService = (value: string) => {
                 clearAmountDraft(rowKey);
@@ -596,7 +1007,89 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                         column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.highlighted ? 'bg-amber-50' : column.key === 'totalPagar' ? 'bg-violet-50 font-semibold text-violet-900' : 'bg-transparent'
                       } ${column.currency && column.key !== 'servicoDespachante' ? 'text-right tabular-nums' : 'text-left'}`}
                     >
-                      {column.key === 'servicoDespachante' ? (
+                      {editingRowKey === rowKey ? (
+                        column.key === 'spacer' ? null
+                        : column.key === 'actions' ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Salvar linha de ${label}`}
+                              onClick={() => saveRowEdit(rowKey)}
+                              className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-700"
+                            >
+                              <Check className="h-3 w-3" /> Salvar
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Cancelar edição de ${label}`}
+                              onClick={cancelRowEdit}
+                              className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100"
+                            >
+                              <X className="h-3 w-3" /> Cancelar
+                            </button>
+                          </div>
+                        )
+                        : column.key === 'codigoClienteResumo' ? selectedClientCode
+                        : (
+                          <input
+                            aria-label={`Editar ${column.label} para ${label}`}
+                            inputMode={column.currency ? 'decimal' : undefined}
+                            value={editDraft[column.key] ?? ''}
+                            onChange={event => setEditDraft(current => ({ ...current, [column.key]: event.target.value }))}
+                            className="min-w-20 rounded border border-violet-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                          />
+                        )
+                      ) : column.key === 'actions' ? (
+                        <div className="flex items-center gap-1">
+                          {isAdded && rowIndex > 0 && (
+                            <button
+                              type="button"
+                              aria-label={`Copiar dados da linha superior para ${label}`}
+                              onClick={() => {
+                                const source = visibleRowsWithKeys[rowIndex - 1];
+                                void copyRowAbove(rowKey, source.rowKey, getRowValuesForCopy(source));
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-violet-200 px-2 py-1 text-[11px] text-violet-700 hover:bg-violet-50"
+                            >
+                              <Copy className="h-3 w-3" /> Copiar acima
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Adicionar linha abaixo de ${label}`}
+                            onClick={() => void addRowBelow(rowKey)}
+                            className="inline-flex items-center gap-1 rounded border border-emerald-200 px-2 py-1 text-[11px] text-emerald-700 hover:bg-emerald-50"
+                          >
+                            <Plus className="h-3 w-3" /> Adicionar abaixo
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Editar linha de ${label}`}
+                            onClick={() => requestRowAction('edit', rowKey, label, {
+                              ...row,
+                              vendedor: selectedVendor,
+                              codigoCliente: selectedClientCode,
+                              codigoClienteResumo: selectedClientCode,
+                            })}
+                            className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-100"
+                          >
+                            <Pencil className="h-3 w-3" /> Editar
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Excluir linha de ${label}`}
+                            onClick={() => requestRowAction('delete', rowKey, label, row)}
+                            className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-[11px] text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3 w-3" /> Excluir
+                          </button>
+                        </div>
+                      ) : column.key === 'servicoDespachante'
+                        && Object.prototype.hasOwnProperty.call(rowOverride ?? {}, 'servicoDespachante') ? (
+                        cellValue(row, column)
+                      ) : column.key === 'codigoCliente' && editedClientCode !== undefined ? (
+                        selectedClientCode
+                      ) : column.key === 'servicoDespachante' ? (
                         <ServiceValueCell
                           label={label}
                           selection={selection}
@@ -657,7 +1150,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                               <option disabled>Nenhum vendedor disponível</option>
                             )}
                           </select>
-                        ) : savedVendor ?? uniqueVendor
+                        ) : selectedVendor
                       ) : column.key === 'vendedor' && marca === 'audi' ? (
                         <select
                           aria-label={`Vendedor de ${label}`}
@@ -682,7 +1175,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           <tfoot>
             <tr className="border-t-2 border-violet-300 bg-violet-50 font-bold text-violet-900">
               {columnGroups.flatMap(group => group.columns).map((column, index) => {
-                const total = columnTotal(rows, column);
+                const total = columnTotal(visibleRows, column);
                 const keepBlank = category === 'usados' && column.key === 'outrosRecebidos';
                 return (
                   <td
@@ -733,6 +1226,84 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               </tr>
             </tfoot>
           </table>
+        </div>
+      )}
+      {actionRequest && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="receipt-action-password-title"
+            onSubmit={event => {
+              event.preventDefault();
+              void submitRowActionPassword();
+            }}
+            className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl"
+          >
+            <h2 id="receipt-action-password-title" className="text-sm font-semibold text-slate-800">
+              Senha para {actionRequest.type === 'edit' ? 'editar' : 'excluir'} a linha
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">{actionRequest.label}</p>
+            <input
+              autoFocus
+              type="password"
+              aria-label="Senha"
+              value={actionPassword}
+              onChange={event => setActionPassword(event.target.value)}
+              className="mt-4 w-full rounded border border-slate-300 px-3 py-2 text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+              autoComplete="current-password"
+            />
+            {actionPasswordError && <p role="alert" className="mt-2 text-xs text-red-600">{actionPasswordError}</p>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setActionRequest(null)}
+                className="rounded border border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={validatingAction || !actionPassword}
+                className="rounded bg-violet-600 px-3 py-2 text-xs font-medium text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {validatingAction ? 'Validando...' : 'Continuar'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {pendingDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="receipt-delete-confirm-title"
+            className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl"
+          >
+            <h2 id="receipt-delete-confirm-title" className="text-sm font-semibold text-slate-800">
+              Ocultar esta linha do Controle de Recebimento?
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              {pendingDelete.label}. O arquivo semanal importado será preservado.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="rounded border border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmHideRow()}
+                className="rounded bg-red-600 px-3 py-2 text-xs font-medium text-white hover:bg-red-700"
+              >
+                Confirmar exclusão
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

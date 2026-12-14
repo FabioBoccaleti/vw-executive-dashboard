@@ -64,6 +64,15 @@ Para testar localmente, configure `CONSORCIO_ESTORNO_PASSWORD` em
 local só aceita conexões da própria máquina; os dados locais usam IndexedDB e
 não alteram os dados de produção. A autenticação local é simulada.
 
+## Ações do Controle de Recebimento
+
+Para habilitar **Editar** e **Excluir**, configure a variável de servidor
+`DESPACHANTE_RECEBIMENTO_PASSWORD` na Vercel e faça um novo deploy. Para testar
+localmente, configure-a em `.env.development.local` e reinicie o servidor.
+Não inclua arquivos `.env` nem a senha no código-fonte. As alterações da linha
+ficam salvas por categoria, semana e marca; **Excluir** apenas oculta a linha
+no Controle de Recebimento e preserva o arquivo semanal importado.
+
 ## Multas a Receber
 
 Em **Análise Financeira > Multas a Receber**, importe o TXT delimitado por `;`

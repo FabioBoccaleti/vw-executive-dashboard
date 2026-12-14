@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecebimentoTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/RecebimentoTab';
 import { CadastroServicoDespachanteTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroServicoDespachanteTab';
 import { CadastroVendedorTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroVendedorTab';
 import {
   getDespachanteClientCodeSelections,
+  getDespachanteReceiptRowActions,
   getDespachanteVendors,
   getDespachanteVendorSelections,
   getDespachanteReceivingEntries,
@@ -12,6 +13,7 @@ import {
   getDespachanteWeek,
   saveDespachanteVendorSelections,
   saveDespachanteClientCodeSelections,
+  saveDespachanteReceiptRowActions,
   saveDespachanteReceivingEntries,
   saveDespachanteServices,
   saveDespachanteVendors,
@@ -21,6 +23,7 @@ import { emptyVendasResultadoRow, loadVendasResultadoRows } from '../components/
 
 vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage', () => ({
   getDespachanteClientCodeSelections: vi.fn(),
+  getDespachanteReceiptRowActions: vi.fn(),
   getDespachanteReceivingEntries: vi.fn(),
   getDespachanteServices: vi.fn(),
   getDespachanteWeek: vi.fn(),
@@ -29,6 +32,7 @@ vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage',
   saveDespachanteReceivingEntries: vi.fn(),
   saveDespachanteVendorSelections: vi.fn(),
   saveDespachanteClientCodeSelections: vi.fn(),
+  saveDespachanteReceiptRowActions: vi.fn(),
   saveDespachanteServices: vi.fn(),
   saveDespachanteVendors: vi.fn(),
 }));
@@ -47,6 +51,8 @@ const getVendorSelectionsMock = vi.mocked(getDespachanteVendorSelections);
 const saveVendorSelectionsMock = vi.mocked(saveDespachanteVendorSelections);
 const getClientCodeSelectionsMock = vi.mocked(getDespachanteClientCodeSelections);
 const saveClientCodeSelectionsMock = vi.mocked(saveDespachanteClientCodeSelections);
+const getRowActionsMock = vi.mocked(getDespachanteReceiptRowActions);
+const saveRowActionsMock = vi.mocked(saveDespachanteReceiptRowActions);
 const saveServicesMock = vi.mocked(saveDespachanteServices);
 const saveVendorsMock = vi.mocked(saveDespachanteVendors);
 const loadVendasResultadoRowsMock = vi.mocked(loadVendasResultadoRows);
@@ -99,15 +105,140 @@ beforeEach(() => {
   getEntriesMock.mockResolvedValue({});
   getVendorSelectionsMock.mockResolvedValue({});
   getClientCodeSelectionsMock.mockResolvedValue({});
+  getRowActionsMock.mockResolvedValue({ hiddenRows: {}, rowEdits: {}, addedRows: [] });
   saveEntriesMock.mockResolvedValue();
   saveVendorSelectionsMock.mockResolvedValue();
   saveClientCodeSelectionsMock.mockResolvedValue();
+  saveRowActionsMock.mockResolvedValue();
   saveServicesMock.mockResolvedValue();
   saveVendorsMock.mockResolvedValue();
   loadVendasResultadoRowsMock.mockResolvedValue([]);
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('tabela de controle de recebimento', () => {
+  it('exige senha para editar e salva os campos da linha', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Senha incorreta.' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar linha de CLIENTE TESTE' }));
+    const passwordInput = await screen.findByLabelText('Senha');
+    fireEvent.change(passwordInput, { target: { value: 'senha-incorreta' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Senha incorreta.');
+    expect(screen.queryByRole('textbox', { name: 'Editar Cliente para CLIENTE TESTE' })).toBeNull();
+
+    fireEvent.change(passwordInput, { target: { value: 'senha-teste' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    const customerInput = await screen.findByRole('textbox', { name: 'Editar Cliente para CLIENTE TESTE' });
+    fireEvent.change(customerInput, { target: { value: 'CLIENTE ALTERADO' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar linha de CLIENTE TESTE' }));
+
+    await waitFor(() => expect(saveRowActionsMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'vw',
+      expect.objectContaining({
+        rowEdits: expect.objectContaining({
+          'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': expect.objectContaining({
+            cliente: 'CLIENTE ALTERADO',
+          }),
+        }),
+      }),
+    ));
+    expect(await screen.findByText('CLIENTE ALTERADO')).toBeTruthy();
+  });
+
+  it('exige senha, pede confirmação e apenas oculta a linha excluída', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    getWeekMock.mockResolvedValue(makeWeekData('usados', 'audi'));
+    render(<RecebimentoTab category="usados" year={2026} month={12} week={2} marca="audi" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Excluir linha de CLIENTE TESTE' }));
+    fireEvent.change(await screen.findByLabelText('Senha'), {
+      target: { value: 'senha-teste' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('O arquivo semanal importado será preservado.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
+    await waitFor(() => expect(saveRowActionsMock).toHaveBeenLastCalledWith(
+      'usados',
+      2026,
+      12,
+      2,
+      'audi',
+      expect.objectContaining({
+        hiddenRows: {
+          'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': true,
+        },
+      }),
+    ));
+    expect(await screen.findByText('Nenhum registro visível no Controle de Recebimento.')).toBeTruthy();
+    expect(screen.queryByText('CLIENTE TESTE')).toBeNull();
+  });
+
+  it('adiciona uma linha vazia e permite copiar os dados da linha superior', async () => {
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Adicionar linha abaixo de CLIENTE TESTE' }));
+    const copyButton = await screen.findByRole('button', { name: 'Copiar dados da linha superior para 2' });
+    const addedRow = copyButton.closest('tr');
+    expect(addedRow).toBeTruthy();
+    expect(within(addedRow as HTMLElement).queryByText('CLIENTE TESTE')).toBeNull();
+    expect(within(addedRow as HTMLElement).queryByText('ABC1234')).toBeNull();
+    expect(within(addedRow as HTMLElement).queryByText(/R\$\s?0,00/)).toBeNull();
+    await waitFor(() => expect(saveRowActionsMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'vw',
+      expect.objectContaining({
+        addedRows: expect.arrayContaining([
+          expect.objectContaining({
+            afterRowKey: 'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234',
+            values: {},
+          }),
+        ]),
+      }),
+    ));
+
+    fireEvent.click(copyButton);
+    await waitFor(() => expect(saveRowActionsMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'vw',
+      expect.objectContaining({
+        addedRows: expect.arrayContaining([
+          expect.objectContaining({
+            values: expect.objectContaining({
+              cliente: 'CLIENTE TESTE',
+              placa: 'ABC1234',
+            }),
+          }),
+        ]),
+      }),
+    ));
+    expect(await screen.findAllByText('CLIENTE TESTE')).toHaveLength(2);
+    expect(await screen.findAllByText('ABC1234')).toHaveLength(2);
+  });
+
   it('exibe o layout com dados da semana e título conforme categoria e marca', async () => {
     render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
 
