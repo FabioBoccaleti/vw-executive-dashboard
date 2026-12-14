@@ -3,10 +3,10 @@ import { AlertCircle, Check, Copy, Pencil, Plus, Printer, Trash2, X } from 'luci
 import { toast } from 'sonner';
 import {
   getDespachanteClientCodeSelections,
+  getDespachanteReceivingEntries,
   getDespachanteReceiptRowActions,
   getDespachanteVendorSelections,
   getDespachanteVendors,
-  getDespachanteReceivingEntries,
   getDespachanteServices,
   findDespachanteTaxRate,
   getDespachanteTaxRates,
@@ -29,6 +29,7 @@ import {
   type DespachanteWeekData,
 } from './storage';
 import { formatBRL, MARCA_LABEL, normalize } from './shared';
+import { MonthlyExpenseReportActions } from './MonthlyExpenseReportActions';
 import { loadVendasResultadoRows, type VendasResultadoRow } from '../vendasResultadoStorage';
 import { getSessionToken } from '@/lib/authClient';
 import {
@@ -177,6 +178,19 @@ function cellValue(row: ControleRecebimentoRow, column: Column): string {
   if (value === null || value === '') return '';
   if (column.currency && typeof value === 'number') return formatBRL(value);
   return String(value);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, character => {
+    const replacements: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    };
+    return replacements[character] ?? character;
+  });
 }
 
 function columnTotal(rows: ControleRecebimentoRow[], column: Column): number | null {
@@ -724,9 +738,22 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
 
   if (!marcaData) {
     return (
-      <div className="py-16 text-center text-slate-500">
-        <AlertCircle className="w-8 h-8 mx-auto mb-2 text-slate-400" />
-        Nenhum dado importado para a Semana {week} ({MARCA_LABEL[marca]}).
+      <div>
+        <div className="mb-2 flex flex-wrap justify-end gap-2">
+          <MonthlyExpenseReportActions
+            category={category}
+            year={year}
+            month={month}
+            week={week}
+            marca={marca}
+            currentEntries={entries}
+            currentRowActions={rowActionData}
+          />
+        </div>
+        <div className="py-16 text-center text-slate-500">
+          <AlertCircle className="w-8 h-8 mx-auto mb-2 text-slate-400" />
+          Nenhum dado importado para a Semana {week} ({MARCA_LABEL[marca]}).
+        </div>
       </div>
     );
   }
@@ -882,16 +909,6 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       .filter(row => typeof row.nfPrestacaoServico === 'number' && row.nfPrestacaoServico > 0);
     const totalNf = reportRows.reduce((total, row) => total + (row.nfPrestacaoServico ?? 0), 0);
     const reportTitle = `Notas a Emitir — ${MARCA_LABEL[marca]} — ${titleCategory} — Semana ${week}`;
-    const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => {
-      const replacements: Record<string, string> = {
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;',
-      };
-      return replacements[character] ?? character;
-    });
     const rowsHtml = reportRows.length > 0
       ? reportRows.map(row => `
           <tr>
@@ -945,6 +962,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       if (!reportWindow.closed) reportWindow.print();
     }, 350);
   }
+
   const serviceSummaries = summarizeSelectedServices(visibleRows, visibleRowKeys, entries);
   const serviceSummaryTotals = serviceSummaries.reduce(
     (totals, summary) => ({
@@ -971,7 +989,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
 
   return (
     <div>
-      <div className="mb-2 flex justify-end">
+      <div className="mb-2 flex flex-wrap justify-end gap-2">
         <button
           type="button"
           onClick={handlePrintNotesReport}
@@ -980,6 +998,15 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           <Printer className="h-4 w-4" />
           Relatório de Emissão de Notas
         </button>
+        <MonthlyExpenseReportActions
+          category={category}
+          year={year}
+          month={month}
+          week={week}
+          marca={marca}
+          currentEntries={entries}
+          currentRowActions={rowActionData}
+        />
       </div>
       <div className="overflow-auto max-h-[calc(100vh-360px)] rounded-lg border border-slate-200 bg-white shadow-sm">
         <table aria-label="Controle de recebimento" className="min-w-[2200px] w-full text-xs border-collapse">
