@@ -109,7 +109,19 @@ function getColumnGroups(category: DespachanteCategory) {
   }));
 }
 
-function columnWidthClass(key: Column['key']): string {
+function isUsedPayableColumn(key: Column['key']): boolean {
+  return key === 'placaEspecial'
+    || key === 'ipvaPagar'
+    || key === 'dpvat'
+    || key === 'taxas'
+    || key === 'honorarios'
+    || key === 'totalPagar';
+}
+
+function columnWidthClass(key: Column['key'], category: DespachanteCategory): string {
+  if (category === 'usados' && isUsedPayableColumn(key)) {
+    return 'w-[136px] min-w-[136px] max-w-[136px]';
+  }
   if (key === 'servicoDespachante') return 'w-[288px] min-w-[288px] max-w-[288px]';
   if (
     key === 'ipvaRecebido'
@@ -341,8 +353,8 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               {columnGroups.flatMap(group => group.columns).map((column, index) => (
                 <th
                   key={`${column.key}-${index}`}
-                  className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-2 text-center font-semibold ${
-                    column.key === 'valorEvoraDespachante' ? 'whitespace-normal' : 'whitespace-nowrap'
+                  className={`${columnWidthClass(column.key, category)} border border-slate-200 px-3 py-2 text-center font-semibold ${
+                    column.key === 'valorEvoraDespachante' || (category === 'usados' && isUsedPayableColumn(column.key)) ? 'whitespace-normal' : 'whitespace-nowrap'
                   } ${
                     column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.highlighted ? 'bg-amber-100 text-amber-950' : 'bg-slate-100 text-slate-700'
                   }`}
@@ -387,7 +399,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                   {columnGroups.flatMap(group => group.columns).map((column, columnIndex) => (
                     <td
                       key={`${column.key}-${columnIndex}`}
-                      className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-1.5 whitespace-nowrap ${
+                      className={`${columnWidthClass(column.key, category)} border border-slate-200 px-3 py-1.5 whitespace-nowrap ${
                         column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.highlighted ? 'bg-amber-50' : column.key === 'totalPagar' ? 'bg-violet-50 font-semibold text-violet-900' : 'bg-transparent'
                       } ${column.currency && column.key !== 'servicoDespachante' ? 'text-right tabular-nums' : 'text-left'}`}
                     >
@@ -418,7 +430,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                 return (
                   <td
                     key={`${column.key}-${index}`}
-                    className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-2 ${
+                    className={`${columnWidthClass(column.key, category)} border border-slate-200 px-3 py-2 ${
                       column.key === 'spacer' ? 'w-4 min-w-4 border-0 bg-white px-0' : column.currency ? 'text-right tabular-nums' : 'text-left'
                     }`}
                   >

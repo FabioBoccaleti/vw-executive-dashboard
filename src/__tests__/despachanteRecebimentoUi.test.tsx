@@ -84,16 +84,26 @@ describe('tabela de controle de recebimento', () => {
     getWeekMock.mockResolvedValue(makeWeekData('usados'));
     render(<RecebimentoTab category="usados" year={2026} month={12} week={2} marca="vw" />);
 
-    for (const header of [
+    const payableHeaders = [
       'Taxas R$',
       'Regulariz. Motor (REG.MOTOR) R$',
       'Lacração R$',
       'Multas (Dupla/ MULTAS) R$',
+      'Honorários R$',
+      'Total R$',
+    ];
+    for (const header of [
+      ...payableHeaders.slice(0, 4),
       'Multas',
       'Valores Multa',
     ]) {
       expect(await screen.findByRole('columnheader', { name: header })).toBeTruthy();
     }
+    for (const header of payableHeaders) {
+      expect(screen.getByRole('columnheader', { name: header }).className).toContain('w-[136px]');
+    }
+    expect(screen.getByRole('columnheader', { name: 'Regulariz. Motor (REG.MOTOR) R$' }).className)
+      .toContain('whitespace-normal');
   });
 
   it('mantém Outros vazio e não soma esse valor para veículos usados', async () => {
