@@ -69,6 +69,7 @@ describe('tabela de controle de recebimento', () => {
     expect(screen.getByRole('columnheader', { name: 'Valores a Pagar' })).toBeTruthy();
     expect(screen.getByText('CLIENTE TESTE')).toBeTruthy();
     expect(screen.getByText('Demonstrativo Despachante - Veículos Novos VW')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Resumo de serviços de despachante' })).toBeNull();
     expect(screen.getByRole('columnheader', { name: 'Serviço Despachante' }).className).toContain('w-[288px]');
     for (const header of ['IPVA', 'Outros', 'Total']) {
       expect(screen.getByRole('columnheader', { name: header }).className).toContain('w-[120px]');
@@ -240,6 +241,62 @@ describe('tabela de controle de recebimento', () => {
     });
     expect(within(serviceSelect).getByRole('option', { name: 'Serviço Usados' })).toBeTruthy();
     expect(within(serviceSelect).queryByRole('option', { name: 'Serviço Novos' })).toBeNull();
+  });
+
+  it('resume por serviço selecionado, calcula Honorários e Cortesia e deixa o Total Geral vazio', async () => {
+    const weekData = makeWeekData();
+    const row = weekData.marcas[0].rows[0];
+    weekData.marcas[0].rows = [
+      {
+        ...row,
+        'PLACA ESPECIAL': 10,
+        IPVA: 20,
+        DPVAT: 30,
+        TAXAS: 40,
+        'HONORARIOS/E-CRV': 5,
+      },
+      {
+        ...row,
+        PROCESSO: 'P2',
+        PLACA: 'XYZ1234',
+        CHASSI: 'CHASSI222',
+        FICHA: 'F002',
+        'PLACA ESPECIAL': 20,
+        IPVA: 30,
+        DPVAT: 40,
+        TAXAS: 50,
+        'HONORARIOS/E-CRV': 10,
+      },
+    ];
+    getWeekMock.mockResolvedValue(weekData);
+    getServicesMock.mockResolvedValue([{ id: 'service-1', name: 'Cortesia', category: 'novos' }]);
+    getEntriesMock.mockResolvedValue({
+      'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': {
+        type: 'service',
+        serviceId: 'service-1',
+        serviceName: 'Cortesia',
+      },
+      'processo:p2|ficha:f002|chassi:chassi222|placa:xyz1234': {
+        type: 'service',
+        serviceId: 'service-1',
+        serviceName: 'Cortesia',
+      },
+    });
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    const summary = await screen.findByRole('table', { name: 'Resumo de serviços de despachante' });
+    const summaryRows = within(summary).getAllByRole('row');
+    expect(summaryRows).toHaveLength(3);
+    const serviceCells = within(summaryRows[1]).getAllByRole('cell');
+    expect(serviceCells[0]).toHaveTextContent('Cortesia');
+    expect(serviceCells[1]).toHaveTextContent('15,00');
+    expect(serviceCells[2]).toHaveTextContent('240,00');
+    expect(serviceCells[3]).toHaveTextContent('255,00');
+    const totalCells = within(summaryRows[2]).getAllByRole('cell');
+    expect(totalCells[0]).toHaveTextContent('Total Geral');
+    expect(totalCells[1]).toHaveTextContent('15,00');
+    expect(totalCells[2]).toHaveTextContent('240,00');
+    expect(totalCells[3]).toBeEmptyDOMElement();
   });
 });
 

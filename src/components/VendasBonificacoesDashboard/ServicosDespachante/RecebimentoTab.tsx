@@ -152,6 +152,41 @@ function columnTotal(rows: ControleRecebimentoRow[], column: Column): number | n
   }, 0);
 }
 
+interface ServiceSummaryRow {
+  serviceId: string;
+  serviceName: string;
+  honorarios: number;
+  cortesia: number;
+  total: number;
+}
+
+function summarizeSelectedServices(
+  rows: ControleRecebimentoRow[],
+  rowKeys: string[],
+  entries: DespachanteReceivingEntries,
+): ServiceSummaryRow[] {
+  const summaries = new Map<string, ServiceSummaryRow>();
+  rows.forEach((row, index) => {
+    const selection = entries[rowKeys[index]];
+    if (selection?.type !== 'service') return;
+
+    const summary = summaries.get(selection.serviceId) ?? {
+      serviceId: selection.serviceId,
+      serviceName: selection.serviceName,
+      honorarios: 0,
+      cortesia: 0,
+      total: 0,
+    };
+    const honorarios = row.honorarios ?? 0;
+    const cortesia = (row.totalPagar ?? 0) - honorarios;
+    summary.honorarios += honorarios;
+    summary.cortesia += cortesia;
+    summary.total = summary.honorarios + summary.cortesia;
+    summaries.set(selection.serviceId, summary);
+  });
+  return [...summaries.values()];
+}
+
 function formatAmountInput(value: number): string {
   return new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 }
@@ -328,6 +363,14 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     ),
   );
   const categoryServices = services.filter(service => service.category === category);
+  const serviceSummaries = summarizeSelectedServices(rows, rowKeys, entries);
+  const serviceSummaryTotals = serviceSummaries.reduce(
+    (totals, summary) => ({
+      honorarios: totals.honorarios + summary.honorarios,
+      cortesia: totals.cortesia + summary.cortesia,
+    }),
+    { honorarios: 0, cortesia: 0 },
+  );
 
   return (
     <div>
@@ -447,6 +490,38 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           </tfoot>
         </table>
       </div>
+      {serviceSummaries.length > 0 && (
+        <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
+          <table aria-label="Resumo de serviços de despachante" className="w-full min-w-[560px] text-sm border-collapse">
+            <thead>
+              <tr className="bg-violet-50 text-violet-900">
+                <th className="border border-slate-200 px-4 py-2 text-left font-semibold">Serviço de Despachante</th>
+                <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Honorários</th>
+                <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Cortesia</th>
+                <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {serviceSummaries.map(summary => (
+                <tr key={summary.serviceId} className="text-slate-700">
+                  <td className="border border-slate-200 px-4 py-2">{summary.serviceName}</td>
+                  <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(summary.honorarios)}</td>
+                  <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(summary.cortesia)}</td>
+                  <td className="border border-slate-200 px-4 py-2 text-right font-semibold tabular-nums">{formatBRL(summary.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-violet-300 bg-violet-50 font-bold text-violet-900">
+                <td className="border border-slate-200 px-4 py-2">Total Geral</td>
+                <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(serviceSummaryTotals.honorarios)}</td>
+                <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(serviceSummaryTotals.cortesia)}</td>
+                <td className="border border-slate-200 px-4 py-2" />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
