@@ -59,6 +59,48 @@ describe('controle de recebimento do despachante', () => {
     });
   });
 
+  it('usa Taxas como Multas recebidas e no resumo para veículos usados', () => {
+    const row = mapControleRecebimentoRow({
+      'PLACA ESPECIAL': 10,
+      IPVA: 20,
+      DPVAT: 30,
+      TAXAS: 40,
+      'HONORARIOS/E-CRV': 5,
+    });
+
+    expect(applyDespachanteReceivingSelection(row, { type: 'amount', amount: 1700 }, 'usados'))
+      .toMatchObject({
+        ipvaRecebido: 40,
+        outrosRecebidos: 40,
+        totalRecebido: 1780,
+        valoresIpva: 40,
+      });
+  });
+
+  it('mapeia os cabeçalhos renomeados do Excel de usados para suas colunas', () => {
+    const row = mapControleRecebimentoRow({
+      'Taxas R$': 10,
+      'Regulariz. Motor (REG.MOTOR) R$': 20,
+      'Lacração R$': 30,
+      'Multas (Dupla/ MULTAS) R$': 40,
+      'HONORARIOS/E-CRV': 5,
+    }, 'usados');
+
+    expect(row).toMatchObject({
+      placaEspecial: 10,
+      ipvaPagar: 20,
+      dpvat: 30,
+      taxas: 40,
+      honorarios: 5,
+      totalPagar: 105,
+    });
+    expect(applyDespachanteReceivingSelection(row, { type: 'amount', amount: 1700 }, 'usados'))
+      .toMatchObject({
+        ipvaRecebido: 40,
+        valoresIpva: 40,
+      });
+  });
+
   it('mantém IPVA e Outros em zero para serviço selecionado e em branco sem seleção', () => {
     const row = mapControleRecebimentoRow({
       'PLACA ESPECIAL': 10,

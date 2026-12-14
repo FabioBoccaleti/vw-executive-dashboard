@@ -1,5 +1,5 @@
 import { normalize } from './shared';
-import type { DespachanteReceivingSelection } from './storage';
+import type { DespachanteCategory, DespachanteReceivingSelection } from './storage';
 
 export interface ControleRecebimentoRow {
   codigoCliente: string;
@@ -35,6 +35,11 @@ function findField(row: ImportedRow, aliases: string[]): string | number | undef
   return match?.[1];
 }
 
+function hasHeader(row: ImportedRow, aliases: string[]): boolean {
+  const normalizedAliases = new Set(aliases.map(normalize));
+  return Object.keys(row).some(header => normalizedAliases.has(normalize(header)));
+}
+
 function textField(row: ImportedRow, aliases: string[]): string {
   const value = findField(row, aliases);
   return value === undefined ? '' : String(value);
@@ -62,11 +67,27 @@ export function getDespachanteReceiptRowKeys(rows: ImportedRow[]): string[] {
   });
 }
 
-export function mapControleRecebimentoRow(row: ImportedRow): ControleRecebimentoRow {
-  const placaEspecial = numericField(row, ['placa especial', 'placa especial r$']);
-  const ipvaPagar = numericField(row, ['ipva', 'ipva r$']);
-  const dpvat = numericField(row, ['dpvat', 'dpvat r$']);
-  const taxas = numericField(row, ['taxas', 'taxas r$']);
+export function mapControleRecebimentoRow(
+  row: ImportedRow,
+  category: DespachanteCategory = 'novos',
+): ControleRecebimentoRow {
+  const hasRenamedUsedHeaders = category === 'usados' && [
+    ['regulariz motor reg motor', 'regulariz motor reg motor r$'],
+    ['lacracao', 'lacracao r$'],
+    ['multas dupla multas', 'multas dupla multas r$'],
+  ].some(aliases => hasHeader(row, aliases));
+  const placaEspecial = numericField(row, hasRenamedUsedHeaders
+    ? ['taxas', 'taxas r$']
+    : ['placa especial', 'placa especial r$']);
+  const ipvaPagar = numericField(row, hasRenamedUsedHeaders
+    ? ['regulariz motor reg motor r$', 'regulariz motor reg motor', 'regulariz motor']
+    : ['ipva', 'ipva r$']);
+  const dpvat = numericField(row, hasRenamedUsedHeaders
+    ? ['lacracao r$', 'lacracao']
+    : ['dpvat', 'dpvat r$']);
+  const taxas = numericField(row, hasRenamedUsedHeaders
+    ? ['multas dupla multas r$', 'multas dupla multas', 'multas']
+    : ['taxas', 'taxas r$']);
   const honorarios = numericField(row, ['honorarios/e-crv', 'honorarios', 'honorarios r$']);
   const payableValues = [placaEspecial, ipvaPagar, dpvat, taxas, honorarios];
 
@@ -101,11 +122,13 @@ export function mapControleRecebimentoRow(row: ImportedRow): ControleRecebimento
 export function applyDespachanteReceivingSelection(
   row: ControleRecebimentoRow,
   selection: DespachanteReceivingSelection | undefined,
+  category: DespachanteCategory = 'novos',
 ): ControleRecebimentoRow {
   const manualAmount = selection?.type === 'amount' ? selection.amount : null;
   const hasManualAmount = manualAmount !== null;
   const isServiceSelected = selection?.type === 'service';
-  const ipvaRecebido = isServiceSelected ? 0 : hasManualAmount ? row.ipvaPagar : null;
+  const receivedTaxValue = category === 'usados' ? row.taxas : row.ipvaPagar;
+  const ipvaRecebido = isServiceSelected ? 0 : hasManualAmount ? receivedTaxValue : null;
   const payableOtherValues = [row.placaEspecial, row.dpvat];
   const outrosRecebidos = isServiceSelected
     ? 0

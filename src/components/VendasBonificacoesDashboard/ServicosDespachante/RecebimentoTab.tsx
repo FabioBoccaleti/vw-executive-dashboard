@@ -88,6 +88,27 @@ const COLUMN_GROUPS: Array<{ label: string; columns: Column[] }> = [
 
 const COLUMN_COUNT = COLUMN_GROUPS.reduce((total, group) => total + group.columns.length, 0);
 
+function getColumnGroups(category: DespachanteCategory) {
+  if (category !== 'usados') return COLUMN_GROUPS;
+
+  const labels: Partial<Record<Column['key'], string>> = {
+    placaEspecial: 'Taxas R$',
+    ipvaPagar: 'Regulariz. Motor (REG.MOTOR) R$',
+    dpvat: 'Lacração R$',
+    taxas: 'Multas (Dupla/ MULTAS) R$',
+    ipvaRecebido: 'Multas',
+    valoresIpva: 'Valores Multa',
+  };
+
+  return COLUMN_GROUPS.map(group => ({
+    ...group,
+    columns: group.columns.map(column => ({
+      ...column,
+      label: labels[column.key] ?? column.label,
+    })),
+  }));
+}
+
 function columnWidthClass(key: Column['key']): string {
   if (key === 'servicoDespachante') return 'w-[288px] min-w-[288px] max-w-[288px]';
   if (
@@ -277,9 +298,14 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   }
 
   const titleCategory = category === 'novos' ? 'Novos' : 'Usados';
+  const columnGroups = getColumnGroups(category);
   const rowKeys = getDespachanteReceiptRowKeys(marcaData.rows);
   const rows = marcaData.rows.map((sourceRow, index) =>
-    applyDespachanteReceivingSelection(mapControleRecebimentoRow(sourceRow), entries[rowKeys[index]]),
+    applyDespachanteReceivingSelection(
+      mapControleRecebimentoRow(sourceRow, category),
+      entries[rowKeys[index]],
+      category,
+    ),
   );
 
   return (
@@ -293,7 +319,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               </th>
             </tr>
             <tr>
-              {COLUMN_GROUPS.map((group, index) => (
+              {columnGroups.map((group, index) => (
                 <th
                   key={`${group.label}-${index}`}
                   colSpan={group.columns.length}
@@ -304,7 +330,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               ))}
             </tr>
             <tr>
-              {COLUMN_GROUPS.flatMap(group => group.columns).map((column, index) => (
+              {columnGroups.flatMap(group => group.columns).map((column, index) => (
                 <th
                   key={`${column.key}-${index}`}
                   className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-2 text-center font-semibold ${
@@ -350,7 +376,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
 
               return (
                 <tr key={rowKey} className={rowIndex % 2 === 0 ? 'bg-white hover:bg-violet-50/50' : 'bg-slate-50 hover:bg-violet-50/50'}>
-                  {COLUMN_GROUPS.flatMap(group => group.columns).map((column, columnIndex) => (
+                  {columnGroups.flatMap(group => group.columns).map((column, columnIndex) => (
                     <td
                       key={`${column.key}-${columnIndex}`}
                       className={`${columnWidthClass(column.key)} border border-slate-200 px-3 py-1.5 whitespace-nowrap ${

@@ -25,9 +25,9 @@ const getEntriesMock = vi.mocked(getDespachanteReceivingEntries);
 const saveEntriesMock = vi.mocked(saveDespachanteReceivingEntries);
 const saveServicesMock = vi.mocked(saveDespachanteServices);
 
-function makeWeekData(): DespachanteWeekData {
+function makeWeekData(category: DespachanteWeekData['category'] = 'novos'): DespachanteWeekData {
   return {
-    category: 'novos',
+    category,
     year: 2026,
     month: 12,
     week: 2,
@@ -78,6 +78,22 @@ describe('tabela de controle de recebimento', () => {
     }
     expect(screen.getByRole('columnheader', { name: 'Valores Evora Despachante' }).className)
       .toContain('whitespace-normal');
+  });
+
+  it('exibe os títulos remapeados somente no controle de recebimento de usados', async () => {
+    getWeekMock.mockResolvedValue(makeWeekData('usados'));
+    render(<RecebimentoTab category="usados" year={2026} month={12} week={2} marca="vw" />);
+
+    for (const header of [
+      'Taxas R$',
+      'Regulariz. Motor (REG.MOTOR) R$',
+      'Lacração R$',
+      'Multas (Dupla/ MULTAS) R$',
+      'Multas',
+      'Valores Multa',
+    ]) {
+      expect(await screen.findByRole('columnheader', { name: header })).toBeTruthy();
+    }
   });
 
   it('mantém o campo de valor sempre disponível e alterna para serviço cadastrado', async () => {
