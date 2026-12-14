@@ -65,12 +65,18 @@ export interface VendasResultadoRow {
   manualEntry?:         boolean; // linha incluída manualmente pelo usuário
 }
 
-export async function loadVendasResultadoRows(tab: VendasResultadoSubTab): Promise<VendasResultadoRow[]> {
+export async function loadVendasResultadoRows(
+  tab: VendasResultadoSubTab,
+  options: { throwOnError?: boolean } = {},
+): Promise<VendasResultadoRow[]> {
   try {
-    const data = await kvGet(KEY[tab]);
+    const data = await kvGet(KEY[tab], { throwOnError: options.throwOnError });
     if (Array.isArray(data)) return data as VendasResultadoRow[];
     return [];
-  } catch { return []; }
+  } catch (error) {
+    if (options.throwOnError) throw error;
+    return [];
+  }
 }
 
 export async function saveVendasResultadoRows(tab: VendasResultadoSubTab, rows: VendasResultadoRow[]): Promise<void> {

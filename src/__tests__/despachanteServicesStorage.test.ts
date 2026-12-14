@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { kvGet } from '@/lib/kvClient';
-import { getDespachanteServices } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
+import { kvGet, kvSet } from '@/lib/kvClient';
+import {
+  getDespachanteServices,
+  getDespachanteVendorSelections,
+  saveDespachanteVendorSelections,
+} from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
 
 vi.mock('@/lib/kvClient', () => ({
   kvDelete: vi.fn(),
@@ -12,6 +16,7 @@ vi.mock('@/lib/kvClient', () => ({
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(kvGet).mockResolvedValue(null);
+  vi.mocked(kvSet).mockResolvedValue(true);
 });
 
 describe('catálogo de serviços de despachante', () => {
@@ -25,5 +30,18 @@ describe('catálogo de serviços de despachante', () => {
       { id: 'legacy', name: 'Serviço existente', category: 'novos' },
       { id: 'used', name: 'Serviço de usados', category: 'usados' },
     ]);
+  });
+
+  it('salva as escolhas de vendedor isoladas por categoria, semana e marca', async () => {
+    const selections = { 'chassi:abc123': 'Vendedor Teste' };
+    await saveDespachanteVendorSelections('usados', 2026, 12, 2, 'vw', selections);
+
+    expect(kvSet).toHaveBeenCalledWith(
+      'despachante:vendedores:usados:2026:M12:S2:vw',
+      selections,
+    );
+    vi.mocked(kvGet).mockResolvedValue(selections);
+    await expect(getDespachanteVendorSelections('usados', 2026, 12, 2, 'vw'))
+      .resolves.toEqual(selections);
   });
 });

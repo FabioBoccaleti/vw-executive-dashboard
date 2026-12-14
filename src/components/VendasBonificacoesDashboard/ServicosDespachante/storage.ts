@@ -46,6 +46,7 @@ export type DespachanteReceivingSelection =
   | { type: 'service'; serviceId: string; serviceName: string };
 
 export type DespachanteReceivingEntries = Record<string, DespachanteReceivingSelection>;
+export type DespachanteVendorSelections = Record<string, string>;
 
 const mm = (month: number) => String(month).padStart(2, '0');
 
@@ -61,6 +62,14 @@ const receivingKeyFor = (
   week: number,
   marca: DespachanteMarca,
 ) => `despachante:recebimento:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
+
+const vendorSelectionsKeyFor = (
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+) => `despachante:vendedores:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
 
 export async function getDespachanteServices(): Promise<DespachanteServiceOption[]> {
   const stored = await kvGet<StoredDespachanteServiceOption[]>(DESPACHANTE_SERVICES_KEY, { throwOnError: true });
@@ -98,6 +107,31 @@ export async function saveDespachanteReceivingEntries(
 ): Promise<void> {
   const saved = await kvSet(receivingKeyFor(category, year, month, week, marca), entries);
   if (!saved) throw new Error('Não foi possível salvar os valores de recebimento.');
+}
+
+export async function getDespachanteVendorSelections(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+): Promise<DespachanteVendorSelections> {
+  return (await kvGet<DespachanteVendorSelections>(
+    vendorSelectionsKeyFor(category, year, month, week, marca),
+    { throwOnError: true },
+  )) ?? {};
+}
+
+export async function saveDespachanteVendorSelections(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+  selections: DespachanteVendorSelections,
+): Promise<void> {
+  const saved = await kvSet(vendorSelectionsKeyFor(category, year, month, week, marca), selections);
+  if (!saved) throw new Error('Não foi possível salvar os vendedores selecionados.');
 }
 
 export async function getDespachanteWeek(

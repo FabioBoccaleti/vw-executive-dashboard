@@ -2,18 +2,22 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  getDespachanteVendorSelections,
   getDespachanteReceivingEntries,
   getDespachanteServices,
   getDespachanteWeek,
   saveDespachanteReceivingEntries,
+  saveDespachanteVendorSelections,
   type DespachanteCategory,
   type DespachanteMarca,
   type DespachanteReceivingEntries,
   type DespachanteReceivingSelection,
   type DespachanteServiceOption,
+  type DespachanteVendorSelections,
   type DespachanteWeekData,
 } from './storage';
-import { formatBRL, MARCA_LABEL } from './shared';
+import { formatBRL, MARCA_LABEL, normalize } from './shared';
+import { loadVendasResultadoRows, type VendasResultadoRow } from '../vendasResultadoStorage';
 import {
   applyDespachanteReceivingSelection,
   getDespachanteReceiptRowKeys,
@@ -275,10 +279,13 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const [data, setData] = useState<DespachanteWeekData | null>(null);
   const [services, setServices] = useState<DespachanteServiceOption[]>([]);
   const [entries, setEntries] = useState<DespachanteReceivingEntries>({});
+  const [vendorSelections, setVendorSelections] = useState<DespachanteVendorSelections>({});
+  const [salesRows, setSalesRows] = useState<VendasResultadoRow[]>([]);
   const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
+  const vendorSaveQueue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let cancelled = false;
@@ -286,17 +293,29 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     setError(null);
     setData(null);
     setEntries({});
+    setVendorSelections({});
+    setSalesRows([]);
     setAmountDrafts({});
+    const savedVendorSelections = marca === 'vw'
+      ? getDespachanteVendorSelections(category, year, month, week, marca)
+      : Promise.resolve({});
+    const salesRowsForCategory: Promise<VendasResultadoRow[]> = marca === 'vw'
+      ? loadVendasResultadoRows(category, { throwOnError: true })
+      : Promise.resolve([]);
     Promise.all([
       getDespachanteWeek(category, year, month, week),
       getDespachanteServices(),
       getDespachanteReceivingEntries(category, year, month, week, marca),
+      savedVendorSelections,
+      salesRowsForCategory,
     ])
-      .then(([weekData, serviceOptions, savedEntries]) => {
+      .then(([weekData, serviceOptions, savedEntries, savedVendors, centralSalesRows]) => {
         if (!cancelled) {
           setData(weekData);
           setServices(serviceOptions);
           setEntries(savedEntries);
+          setVendorSelections(savedVendors);
+          setSalesRows(centralSalesRows);
         }
       })
       .catch(loadError => {
@@ -323,6 +342,23 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     else delete updated[rowKey];
     setEntries(updated);
     persistEntries(updated);
+  }
+
+  function persistVendorSelectionData(updated: DespachanteVendorSelections) {
+    const queuedSave = vendorSaveQueue.current.then(() =>
+      saveDespachanteVendorSelections(category, year, month, week, marca, updated),
+    );
+    vendorSaveQueue.current = queuedSave.catch(saveError => {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível salvar o vendedor selecionado.');
+    });
+  }
+
+  function updateVendorSelection(rowKey: string, seller: string) {
+    const updated = { ...vendorSelections };
+    if (seller) updated[rowKey] = seller;
+    else delete updated[rowKey];
+    setVendorSelections(updated);
+    persistVendorSelectionData(updated);
   }
 
   function clearAmountDraft(rowKey: string) {
@@ -363,6 +399,20 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     ),
   );
   const categoryServices = services.filter(service => service.category === category);
+  const vendorMatchesByChassis = new Map<string, VendasResultadoRow[]>();
+  const allVwVendors = [...new Set(
+    salesRows.map(sale => typeof sale.vendedor === 'string' ? sale.vendedor.trim() : '').filter(Boolean),
+  )].sort((left, right) => left.localeCompare(right, 'pt-BR'));
+  if (marca === 'vw') {
+    salesRows.forEach(sale => {
+      const chassis = normalize(sale.chassi);
+      const seller = typeof sale.vendedor === 'string' ? sale.vendedor.trim() : '';
+      if (!chassis || !seller) return;
+      const matches = vendorMatchesByChassis.get(chassis) ?? [];
+      matches.push(sale);
+      vendorMatchesByChassis.set(chassis, matches);
+    });
+  }
   const serviceSummaries = summarizeSelectedServices(rows, rowKeys, entries);
   const serviceSummaryTotals = serviceSummaries.reduce(
     (totals, summary) => ({
@@ -413,6 +463,22 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               const rowKey = rowKeys[rowIndex];
               const selection = entries[rowKey];
               const label = row.cliente || row.placa || String(rowIndex + 1);
+              const vendorMatches = marca === 'vw'
+                ? vendorMatchesByChassis.get(normalize(row.chassi)) ?? []
+                : [];
+              const matchedVendors = [...new Set(
+                vendorMatches.map(sale => typeof sale.vendedor === 'string' ? sale.vendedor.trim() : '').filter(Boolean),
+              )];
+              const savedVendor = vendorSelections[rowKey];
+              const uniqueVendor = vendorMatches.length === 1 && typeof vendorMatches[0].vendedor === 'string'
+                ? vendorMatches[0].vendedor.trim()
+                : '';
+              const vendorOptions = vendorMatches.length > 1 ? matchedVendors : allVwVendors;
+              const visibleVendorOptions = savedVendor && !vendorOptions.includes(savedVendor)
+                ? [...vendorOptions, savedVendor]
+                : vendorOptions;
+              const needsVendorSelection = marca === 'vw' && (vendorMatches.length !== 1 || Boolean(savedVendor));
+              const isAmbiguousVendor = marca === 'vw' && vendorMatches.length > 1;
               const selectService = (value: string) => {
                 clearAmountDraft(rowKey);
                 if (!value) {
@@ -439,7 +505,13 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               };
 
               return (
-                <tr key={rowKey} className={rowIndex % 2 === 0 ? 'bg-white hover:bg-violet-50/50' : 'bg-slate-50 hover:bg-violet-50/50'}>
+                <tr
+                  key={rowKey}
+                  title={isAmbiguousVendor ? 'Chassi encontrado em mais de uma venda. Confirme o vendedor.' : undefined}
+                  className={isAmbiguousVendor
+                    ? 'bg-amber-100 hover:bg-amber-200'
+                    : rowIndex % 2 === 0 ? 'bg-white hover:bg-violet-50/50' : 'bg-slate-50 hover:bg-violet-50/50'}
+                >
                   {columnGroups.flatMap(group => group.columns).map((column, columnIndex) => (
                     <td
                       key={`${column.key}-${columnIndex}`}
@@ -459,6 +531,24 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                           }}
                           onAmountCommit={commitAmount}
                         />
+                      ) : column.key === 'vendedor' && marca === 'vw' ? (
+                        needsVendorSelection ? (
+                          <select
+                            aria-label={`Vendedor de ${label}`}
+                            value={savedVendor ?? uniqueVendor}
+                            onChange={event => updateVendorSelection(rowKey, event.target.value)}
+                            className={`min-w-36 rounded border bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500 ${
+                              isAmbiguousVendor ? 'border-amber-500' : 'border-slate-300'
+                            }`}
+                          >
+                            <option value="">Selecionar vendedor</option>
+                            {visibleVendorOptions.length > 0 ? (
+                              visibleVendorOptions.map(seller => <option key={seller} value={seller}>{seller}</option>)
+                            ) : (
+                              <option disabled>Nenhum vendedor disponível</option>
+                            )}
+                          </select>
+                        ) : savedVendor ?? uniqueVendor
                       ) : cellValue(row, column)}
                     </td>
                   ))}
