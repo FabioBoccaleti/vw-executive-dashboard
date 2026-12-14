@@ -55,7 +55,7 @@ function makeWeekData(category: DespachanteWeekData['category'] = 'novos'): Desp
 beforeEach(() => {
   vi.clearAllMocks();
   getWeekMock.mockResolvedValue(makeWeekData());
-  getServicesMock.mockResolvedValue([{ id: 'taxa-extra', name: 'Taxa Extra' }]);
+  getServicesMock.mockResolvedValue([{ id: 'taxa-extra', name: 'Taxa Extra', category: 'novos' }]);
   getEntriesMock.mockResolvedValue({});
   saveEntriesMock.mockResolvedValue();
   saveServicesMock.mockResolvedValue();
@@ -226,20 +226,49 @@ describe('tabela de controle de recebimento', () => {
     expect((amountInput as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByRole('textbox', { name: 'Valor do Serviço Despachante para CLIENTE TESTE' })).toHaveValue('');
   });
+
+  it('oferece somente serviços classificados para a categoria selecionada', async () => {
+    getWeekMock.mockResolvedValue(makeWeekData('usados'));
+    getServicesMock.mockResolvedValue([
+      { id: 'service-new', name: 'Serviço Novos', category: 'novos' },
+      { id: 'service-used', name: 'Serviço Usados', category: 'usados' },
+    ]);
+    render(<RecebimentoTab category="usados" year={2026} month={12} week={2} marca="vw" />);
+
+    const serviceSelect = await screen.findByRole('combobox', {
+      name: 'Tipo de Serviço Despachante para CLIENTE TESTE',
+    });
+    expect(within(serviceSelect).getByRole('option', { name: 'Serviço Usados' })).toBeTruthy();
+    expect(within(serviceSelect).queryByRole('option', { name: 'Serviço Novos' })).toBeNull();
+  });
 });
 
 describe('cadastro de serviços de despachante', () => {
-  it('salva o nome cadastrado para disponibilizá-lo na tabela', async () => {
+  it('salva o nome e a categoria selecionada para disponibilizá-lo na tabela', async () => {
     getServicesMock.mockResolvedValue([]);
     render(<CadastroServicoDespachanteTab />);
 
     const nameInput = await screen.findByRole('textbox', { name: 'Nome do serviço' });
     fireEvent.change(nameInput, { target: { value: 'Serviço de teste' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Categoria do serviço' }), {
+      target: { value: 'usados' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
 
     await waitFor(() => expect(saveServicesMock).toHaveBeenCalledWith([
-      expect.objectContaining({ name: 'Serviço de teste' }),
+      expect.objectContaining({ name: 'Serviço de teste', category: 'usados' }),
     ]));
     expect(await screen.findByText('Serviço de teste')).toBeTruthy();
+  });
+
+  it('permite alterar a categoria de um serviço já cadastrado', async () => {
+    render(<CadastroServicoDespachanteTab />);
+
+    const categorySelect = await screen.findByRole('combobox', { name: 'Categoria de Taxa Extra' });
+    fireEvent.change(categorySelect, { target: { value: 'usados' } });
+
+    await waitFor(() => expect(saveServicesMock).toHaveBeenLastCalledWith([
+      { id: 'taxa-extra', name: 'Taxa Extra', category: 'usados' },
+    ]));
   });
 });

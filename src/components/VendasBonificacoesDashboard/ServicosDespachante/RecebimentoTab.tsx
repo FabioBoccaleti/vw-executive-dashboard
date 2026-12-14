@@ -327,6 +327,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       category,
     ),
   );
+  const categoryServices = services.filter(service => service.category === category);
 
   return (
     <div>
@@ -407,7 +408,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                         <ServiceValueCell
                           label={label}
                           selection={selection}
-                          services={services}
+                          services={categoryServices}
                           amountDraft={amountDrafts[rowKey]}
                           onSelectionChange={selectService}
                           onAmountDraftChange={value => {

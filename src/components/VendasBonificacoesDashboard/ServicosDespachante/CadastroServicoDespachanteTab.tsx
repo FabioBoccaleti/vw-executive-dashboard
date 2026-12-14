@@ -1,12 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { getDespachanteServices, saveDespachanteServices, type DespachanteServiceOption } from './storage';
+import {
+  getDespachanteServices,
+  saveDespachanteServices,
+  type DespachanteCategory,
+  type DespachanteServiceOption,
+} from './storage';
 import { normalize } from './shared';
+
+function parseCategory(value: string): DespachanteCategory {
+  return value === 'usados' ? 'usados' : 'novos';
+}
 
 export function CadastroServicoDespachanteTab() {
   const [services, setServices] = useState<DespachanteServiceOption[]>([]);
   const [name, setName] = useState('');
+  const [category, setCategory] = useState<DespachanteCategory>('novos');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +40,7 @@ export function CadastroServicoDespachanteTab() {
       return;
     }
 
-    const updated = [...services, { id: crypto.randomUUID(), name: trimmedName }];
+    const updated = [...services, { id: crypto.randomUUID(), name: trimmedName, category }];
     setSaving(true);
     try {
       await saveDespachanteServices(updated);
@@ -59,6 +69,25 @@ export function CadastroServicoDespachanteTab() {
     }
   }
 
+  async function updateServiceCategory(id: string, nextCategory: DespachanteCategory) {
+    if (saving) return;
+    const serviceToUpdate = services.find(service => service.id === id);
+    if (!serviceToUpdate || serviceToUpdate.category === nextCategory) return;
+    const updated = services.map(service => service.id === id
+      ? { ...service, category: nextCategory }
+      : service);
+    setSaving(true);
+    try {
+      await saveDespachanteServices(updated);
+      setServices(updated);
+      toast.success('Categoria do serviço atualizada.');
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível atualizar a categoria do serviço.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (loading) {
     return <div className="py-12 text-center text-slate-500">Carregando serviços cadastrados...</div>;
   }
@@ -72,7 +101,7 @@ export function CadastroServicoDespachanteTab() {
       <div>
         <h2 className="text-base font-bold text-slate-800">Cadastro Serviço Despachante</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Cadastre os nomes disponíveis na coluna Serviço Despachante. O catálogo é compartilhado entre Novos/Usados e VW/Audi.
+          Defina se cada serviço aparecerá no controle de recebimento de Novos ou Usados. A classificação vale para VW e Audi.
         </p>
       </div>
 
@@ -87,6 +116,15 @@ export function CadastroServicoDespachanteTab() {
           placeholder="Nome do serviço..."
           className="min-w-64 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
         />
+        <select
+          aria-label="Categoria do serviço"
+          value={category}
+          onChange={event => setCategory(parseCategory(event.target.value))}
+          className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+        >
+          <option value="novos">Novos</option>
+          <option value="usados">Usados</option>
+        </select>
         <button
           type="submit"
           disabled={saving || !name.trim()}
@@ -108,16 +146,28 @@ export function CadastroServicoDespachanteTab() {
             {services.map(service => (
               <li key={service.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm text-slate-700">
                 <span>{service.name}</span>
-                <button
-                  type="button"
-                  aria-label={`Remover ${service.name}`}
-                  title={`Remover ${service.name}`}
-                  disabled={saving}
-                  onClick={() => void removeService(service.id)}
-                  className="rounded p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label={`Categoria de ${service.name}`}
+                    value={service.category}
+                    disabled={saving}
+                    onChange={event => void updateServiceCategory(service.id, parseCategory(event.target.value))}
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-50"
+                  >
+                    <option value="novos">Novos</option>
+                    <option value="usados">Usados</option>
+                  </select>
+                  <button
+                    type="button"
+                    aria-label={`Remover ${service.name}`}
+                    title={`Remover ${service.name}`}
+                    disabled={saving}
+                    onClick={() => void removeService(service.id)}
+                    className="rounded p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

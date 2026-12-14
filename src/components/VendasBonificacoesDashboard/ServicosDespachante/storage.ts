@@ -34,7 +34,12 @@ export interface DespachanteWeekData {
 export interface DespachanteServiceOption {
   id: string;
   name: string;
+  category: DespachanteCategory;
 }
+
+type StoredDespachanteServiceOption = Omit<DespachanteServiceOption, 'category'> & {
+  category?: DespachanteCategory;
+};
 
 export type DespachanteReceivingSelection =
   | { type: 'amount'; amount: number | null }
@@ -58,7 +63,11 @@ const receivingKeyFor = (
 ) => `despachante:recebimento:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
 
 export async function getDespachanteServices(): Promise<DespachanteServiceOption[]> {
-  return (await kvGet<DespachanteServiceOption[]>(DESPACHANTE_SERVICES_KEY, { throwOnError: true })) ?? [];
+  const stored = await kvGet<StoredDespachanteServiceOption[]>(DESPACHANTE_SERVICES_KEY, { throwOnError: true });
+  return (stored ?? []).map(service => ({
+    ...service,
+    category: service.category === 'usados' ? 'usados' : 'novos',
+  }));
 }
 
 export async function saveDespachanteServices(services: DespachanteServiceOption[]): Promise<void> {
