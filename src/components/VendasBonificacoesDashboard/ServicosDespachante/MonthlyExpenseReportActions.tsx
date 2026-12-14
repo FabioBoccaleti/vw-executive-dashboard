@@ -6,6 +6,7 @@ import {
   getDespachanteMonth,
   getDespachanteReceiptRowActions,
   getDespachanteReceivingEntries,
+  getDespachanteWeek,
   type DespachanteCategory,
   type DespachanteMarca,
   type DespachanteReceiptRowActions,
@@ -71,6 +72,106 @@ export function MonthlyExpenseReportActions({
     return groupDespachanteServiceExpenseRows(
       collectDespachanteServiceExpenseRows(reportWeeks, category, marca),
     );
+  }
+
+  async function handlePrintAccountingReport() {
+    const reportWindow = window.open('', '_blank');
+    if (!reportWindow) {
+      toast.error('O navegador bloqueou o relatório. Permita pop-ups e tente novamente.');
+      return;
+    }
+
+    reportWindow.document.write('<p style="font-family:Arial,sans-serif">Preparando relatório da Contabilidade...</p>');
+    setGenerating(true);
+    try {
+      const weekData = await getDespachanteWeek(category, year, month, week);
+      const groups = weekData?.marcas.some(item => item.marca === marca)
+        ? groupDespachanteServiceExpenseRows(
+          collectDespachanteServiceExpenseRows([{
+            data: weekData,
+            entries: currentEntries,
+            rowActions: currentRowActions,
+          }], category, marca),
+        )
+        : [];
+      if (groups.length === 0) {
+        reportWindow.close();
+        toast.error('Não há serviços de despachante selecionados nesta semana.');
+        return;
+      }
+
+      const totalCourtesy = groups.reduce((total, group) => total + group.cortesia, 0);
+      const totalQuantity = groups.reduce((total, group) => total + group.quantity, 0);
+      const detailRows = groups.map(group => `
+        ${group.rows.map(row => `
+          <tr>
+            <td>${escapeHtml(row.serviceName)}</td>
+            <td>Semana ${row.week}</td>
+            <td>${escapeHtml(row.chassi)}</td>
+            <td>${escapeHtml(row.cliente)}</td>
+            <td class="amount">1</td>
+            <td class="amount">${escapeHtml(formatBRL(row.cortesia))}</td>
+          </tr>
+        `).join('')}
+        <tr class="subtotal">
+          <td colspan="4">Subtotal — ${escapeHtml(group.serviceName)}</td>
+          <td class="amount">${group.quantity}</td>
+          <td class="amount">${escapeHtml(formatBRL(group.cortesia))}</td>
+        </tr>
+      `).join('');
+      const accountingTitle = `Relatório da Contabilidade — ${MARCA_LABEL[marca]} — ${categoryLabel}`;
+
+      reportWindow.document.open();
+      reportWindow.document.write(`<!doctype html>
+        <html lang="pt-BR">
+          <head>
+            <meta charset="UTF-8" />
+            <title>${escapeHtml(accountingTitle)}</title>
+            <style>
+              @page { size: A4 landscape; margin: 14mm; }
+              body { color: #172033; font-family: Arial, sans-serif; margin: 0; }
+              h1 { font-size: 20px; margin: 0 0 6px; }
+              p { color: #475569; font-size: 12px; margin: 0 0 16px; }
+              table { border-collapse: collapse; width: 100%; }
+              th, td { border: 1px solid #cbd5e1; font-size: 10px; padding: 6px 7px; }
+              th { background: #f1f5f9; text-align: left; }
+              .amount { text-align: right; white-space: nowrap; }
+              .subtotal td { background: #f5f3ff; font-weight: 700; }
+              tfoot td { background: #ede9fe; font-weight: 700; }
+              @media print { * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+            </style>
+          </head>
+          <body>
+            <h1>${escapeHtml(accountingTitle)}</h1>
+            <p>Competência: ${escapeHtml(competence)} · Semana ${week} · Departamento: ${escapeHtml(categoryLabel)}</p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Serviço de Despachante</th><th>Semana</th><th>Chassi</th><th>Nome do Cliente</th>
+                  <th class="amount">Quantidade</th><th class="amount">Cortesia</th>
+                </tr>
+              </thead>
+              <tbody>${detailRows}</tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="4">Total Geral de Cortesia</td>
+                  <td class="amount">${totalQuantity}</td>
+                  <td class="amount">${escapeHtml(formatBRL(totalCourtesy))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </body>
+        </html>`);
+      reportWindow.document.close();
+      window.setTimeout(() => {
+        if (!reportWindow.closed) reportWindow.print();
+      }, 350);
+    } catch (reportError) {
+      reportWindow.close();
+      toast.error(reportError instanceof Error ? reportError.message : 'Não foi possível gerar o relatório da Contabilidade.');
+    } finally {
+      setGenerating(false);
+    }
   }
 
   async function handlePrintReport() {
@@ -229,6 +330,15 @@ export function MonthlyExpenseReportActions({
 
   return (
     <>
+      <button
+        type="button"
+        onClick={() => void handlePrintAccountingReport()}
+        disabled={generating}
+        className="inline-flex items-center gap-2 rounded-md border border-violet-300 bg-white px-3 py-2 text-xs font-semibold text-violet-800 hover:bg-violet-50 disabled:opacity-50"
+      >
+        <Printer className="h-4 w-4" />
+        {generating ? 'Gerando relatório...' : 'Relatório da Contabilidade (PDF)'}
+      </button>
       <button
         type="button"
         onClick={() => void handlePrintReport()}
