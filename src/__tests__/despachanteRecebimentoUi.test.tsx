@@ -199,6 +199,16 @@ describe('tabela de controle de recebimento', () => {
   });
 
   it('adiciona uma linha vazia e permite copiar os dados da linha superior', async () => {
+    const weekData = makeWeekData();
+    weekData.marcas[0].rows[0] = {
+      ...weekData.marcas[0].rows[0],
+      'PLACA ESPECIAL': 10,
+      IPVA: 20,
+      DPVAT: 30,
+      TAXAS: 40,
+      'HONORARIOS/E-CRV': 5,
+    };
+    getWeekMock.mockResolvedValue(weekData);
     render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Adicionar linha abaixo de CLIENTE TESTE' }));
@@ -259,6 +269,16 @@ describe('tabela de controle de recebimento', () => {
     expect(within(addedRow as HTMLElement).getByRole('combobox', {
       name: 'Tipo de Serviço Despachante para CLIENTE TESTE',
     })).toHaveValue('');
+    await waitFor(() => {
+      const cells = within(addedRow as HTMLElement).getAllByRole('cell');
+      expect(cells[14]).toHaveTextContent('R$ 20,00');
+      expect(cells[15]).toHaveTextContent('R$ 40,00');
+      expect(cells[16]).toHaveTextContent('R$ 1.760,00');
+      expect(cells[18]).toHaveTextContent('R$ 1.760,00');
+      expect(cells[19]).toHaveTextContent('R$ 20,00');
+      expect(cells[20]).toHaveTextContent('R$ 80,00');
+      expect(cells[23]).toHaveTextContent('R$ 1.660,00');
+    });
   });
 
   it('mantém os campos de serviço editáveis ao copiar uma linha sem serviço selecionado', async () => {

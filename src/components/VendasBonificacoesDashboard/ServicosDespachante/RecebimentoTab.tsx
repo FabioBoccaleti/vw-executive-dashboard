@@ -888,7 +888,6 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
         ...(hasRowContent
           ? applyDespachanteReceivingSelection(baseRow, entries[rowKey], category)
           : baseRow),
-        ...addedRow.values,
         ...rowEdit,
       };
       allRowsWithKeys.push({
@@ -930,7 +929,6 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       ...(hasRowContent
         ? applyDespachanteReceivingSelection(baseRow, entries[rowKey], category)
         : baseRow),
-      ...addedRow.values,
       ...rowEdit,
     };
     allRowsWithKeys.push({
