@@ -85,7 +85,7 @@ function status(item: CompraVendaResult['itens'][number]): string {
   if (item.quantidadeDivergente < 0 || item.valorDivergente < 0) return 'Verificar diferença';
   if (item.quantidadeVendida > 0) return 'Teve saída líquida';
   if (item.quantidadeComprada > 0) return 'Comprado no período';
-  return 'Sem venda líquida';
+  return 'Sem saída estimada';
 }
 
 function setFilterAndFreeze(ws: ExcelJS.Worksheet, lastRow: number, lastColumn: number) {
@@ -143,7 +143,7 @@ function buildBoughtVsStockSheet(
     'Comprado (qtde)', 'Custo da compra',
     'Transferido (qtde)', 'Custo transferências',
     'Estoque atual (qtde)', 'Valor em estoque',
-    'Vendido líquido (qtde)', 'Custo venda líquida',
+    'Saídas estimadas (qtde)', 'Custo das saídas',
     'Divergência (qtde)', 'Divergência (valor)', 'Situação',
   ]);
   styleHeader(header);
@@ -198,7 +198,7 @@ function buildCurrentStockSheet(
     'Comprado (qtde)', 'Custo das compras',
     'Transferido (qtde)', 'Custo transferências',
     'Estoque atual (qtde)', 'Valor em estoque',
-    'Vendido líquido (qtde)', 'Custo venda líquida',
+    'Saídas estimadas (qtde)', 'Custo das saídas',
     'Divergência (qtde)', 'Divergência (valor)',
     'Linhas NF', 'Última entrada',
   ]);

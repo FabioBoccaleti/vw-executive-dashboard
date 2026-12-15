@@ -285,7 +285,7 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
       </div>
 
       <p className="text-xs text-slate-500">
-        Período: {formatDate(periodStart)} a {formatDate(periodEnd)}. Vendas líquidas estimadas = estoque anterior + compras + transferências líquidas − estoque atual.
+        Período: {formatDate(periodStart)} a {formatDate(periodEnd)}. Saídas estimadas = estoque anterior + compras + transferências líquidas − estoque atual.
         Valores usam o custo total por linha (`CUSTO_MEDIO`) do relatório e não representam faturamento.
       </p>
 
@@ -395,7 +395,7 @@ function CompraVendaConteudo({
         />
         <SummaryCard
           icon={<Boxes className="w-5 h-5" />}
-          label="Vendas estimadas"
+          label="Saídas estimadas"
           quantity={result.quantidadeVendida}
           value={result.valorVendido}
           color="#0f766e"
@@ -437,7 +437,7 @@ function CompraVendaConteudo({
           >
             <option value="todos">Todos os itens</option>
             <option value="comprados">Com compras no período</option>
-            <option value="vendidos">Com venda líquida</option>
+            <option value="vendidos">Com saídas estimadas</option>
             <option value="divergencias">Com divergência</option>
           </select>
         </div>
@@ -454,7 +454,7 @@ function CompraVendaConteudo({
                   <th colSpan={4} className="text-center px-3 py-2 whitespace-nowrap">Compras</th>
                   <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Transferências</th>
                   <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Estoque atual</th>
-                  <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Venda líquida</th>
+                  <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Saídas</th>
                   <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Divergência</th>
                   <th rowSpan={2} className="text-left px-3 py-2 whitespace-nowrap">Situação</th>
                 </tr>
@@ -515,10 +515,10 @@ function CompraVendaConteudo({
                       <TextCell value={item.quantidadeDivergente < 0 || item.valorDivergente < 0
                         ? 'Verificar diferença'
                         : item.quantidadeVendida > 0
-                          ? 'Teve saída líquida'
+                          ? 'Teve saída estimada'
                           : item.quantidadeComprada > 0
                             ? 'Comprado no período'
-                            : 'Sem venda líquida'} />
+                            : 'Sem saída estimada'} />
                     </tr>
                     {expandedCode === item.codigo && detailsAvailable && (
                       <tr className="bg-slate-100">
