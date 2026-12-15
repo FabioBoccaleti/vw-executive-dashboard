@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   collectDespachanteServiceExpenseRows,
   groupDespachanteServiceExpenseRows,
+  subtotalDespachanteServiceExpenseGroups,
   type DespachanteServiceExpenseWeek,
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/despachanteExpenseReport';
+import type { DespachanteDepartmentOption } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
 
 function createWeek(
   week: number,
   rows: Array<Record<string, string | number>>,
   entries: DespachanteServiceExpenseWeek['entries'],
   rowActions: DespachanteServiceExpenseWeek['rowActions'],
+  departmentSelections: DespachanteServiceExpenseWeek['departmentSelections'] = {},
 ): DespachanteServiceExpenseWeek {
   return {
     data: {
@@ -30,6 +33,7 @@ function createWeek(
       }],
     },
     entries,
+    departmentSelections,
     rowActions,
   };
 }
@@ -58,6 +62,10 @@ describe('relatório mensal de despesas do despachante', () => {
           values: { chassi: 'CH-N', cliente: 'Cliente novo', honorarios: 10, totalPagar: 60 },
         }],
       },
+      {
+        'processo:1|chassi:ch1': 'department-finance',
+        'added:nova': 'department-operations',
+      },
     );
     const weekTwo = createWeek(
       2,
@@ -65,16 +73,27 @@ describe('relatório mensal de despesas do despachante', () => {
       { 'processo:4|chassi:ch4': { type: 'service', serviceId: 'estoque', serviceName: 'Estoque' } },
       { hiddenRows: {}, rowEdits: {}, addedRows: [] },
     );
+    const departments: DespachanteDepartmentOption[] = [
+      { id: 'department-finance', name: 'Financeiro', brands: ['vw'] },
+      { id: 'department-operations', name: 'Operações', brands: ['vw'] },
+    ];
 
-    const rows = collectDespachanteServiceExpenseRows([weekOne, weekTwo], 'usados', 'vw');
+    const rows = collectDespachanteServiceExpenseRows([weekOne, weekTwo], 'usados', 'vw', departments);
     const groups = groupDespachanteServiceExpenseRows(rows);
+    const serviceSubtotals = subtotalDespachanteServiceExpenseGroups(groups);
 
-    expect(rows.map(row => [row.week, row.chassi, row.cliente])).toEqual([
-      [1, 'CH-1', 'Cliente corrigido'],
-      [1, 'CH-N', 'Cliente novo'],
-      [2, 'CH-4', 'Cliente semana 2'],
+    expect(rows.map(row => [row.week, row.chassi, row.cliente, row.departmentName])).toEqual([
+      [1, 'CH-1', 'Cliente corrigido', 'Financeiro'],
+      [1, 'CH-N', 'Cliente novo', 'Operações'],
+      [2, 'CH-4', 'Cliente semana 2', 'Sem departamento'],
     ]);
-    expect(groups).toMatchObject([{
+    expect(groups).toHaveLength(3);
+    expect(groups.map(group => group.departmentName)).toEqual([
+      'Financeiro',
+      'Operações',
+      'Sem departamento',
+    ]);
+    expect(serviceSubtotals).toMatchObject([{
       serviceName: 'Estoque',
       quantity: 3,
       honorarios: 40,

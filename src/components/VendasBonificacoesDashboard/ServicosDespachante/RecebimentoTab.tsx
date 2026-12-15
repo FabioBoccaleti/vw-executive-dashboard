@@ -174,7 +174,7 @@ function isUsedPayableColumn(key: Column['key']): boolean {
 
 function columnWidthClass(key: Column['key'], category: DespachanteCategory): string {
   if (key === 'actions') return 'w-[150px] min-w-[150px]';
-  if (key === 'departamento') return 'w-[180px] min-w-[180px]';
+  if (key === 'departamento') return 'w-[160px] min-w-[160px]';
   if (category === 'usados' && isUsedPayableColumn(key)) {
     return 'w-[136px] min-w-[136px] max-w-[136px]';
   }
@@ -248,9 +248,19 @@ function isSoranaClient(client: string): boolean {
   return normalize(client).includes('sorana');
 }
 
+interface ServiceSummaryDepartmentRow {
+  departmentId: string | null;
+  departmentName: string;
+  quantity: number;
+  honorarios: number;
+  cortesia: number;
+  total: number;
+}
+
 interface ServiceSummaryRow {
   serviceId: string;
   serviceName: string;
+  departments: ServiceSummaryDepartmentRow[];
   quantity: number;
   honorarios: number;
   cortesia: number;
@@ -261,22 +271,47 @@ function summarizeSelectedServices(
   rows: ControleRecebimentoRow[],
   rowKeys: string[],
   entries: DespachanteReceivingEntries,
+  departmentSelections: DespachanteDepartmentSelections,
+  departments: DespachanteDepartmentOption[],
+  marca: DespachanteMarca,
 ): ServiceSummaryRow[] {
   const summaries = new Map<string, ServiceSummaryRow>();
   rows.forEach((row, index) => {
-    const selection = entries[rowKeys[index]];
+    const rowKey = rowKeys[index];
+    const selection = entries[rowKey];
     if (selection?.type !== 'service') return;
 
     const summary = summaries.get(selection.serviceId) ?? {
       serviceId: selection.serviceId,
       serviceName: selection.serviceName,
+      departments: [],
       quantity: 0,
       honorarios: 0,
       cortesia: 0,
       total: 0,
     };
+    const department = departments.find(option =>
+      option.id === departmentSelections[rowKey] && option.brands.includes(marca),
+    );
+    const departmentId = department?.id ?? null;
+    let departmentSummary = summary.departments.find(option => option.departmentId === departmentId);
+    if (!departmentSummary) {
+      departmentSummary = {
+        departmentId,
+        departmentName: department?.name ?? 'Sem departamento',
+        quantity: 0,
+        honorarios: 0,
+        cortesia: 0,
+        total: 0,
+      };
+      summary.departments.push(departmentSummary);
+    }
     const honorarios = row.honorarios ?? 0;
     const cortesia = (row.totalPagar ?? 0) - honorarios;
+    departmentSummary.quantity += 1;
+    departmentSummary.honorarios += honorarios;
+    departmentSummary.cortesia += cortesia;
+    departmentSummary.total = departmentSummary.honorarios + departmentSummary.cortesia;
     summary.quantity += 1;
     summary.honorarios += honorarios;
     summary.cortesia += cortesia;
@@ -915,6 +950,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
             week={week}
             marca={marca}
             currentEntries={entries}
+            currentDepartmentSelections={departmentSelections}
             currentRowActions={rowActionData}
           />
         </div>
@@ -1154,14 +1190,22 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     }, 350);
   }
 
-  const serviceSummaries = summarizeSelectedServices(visibleRows, visibleRowKeys, entries);
+  const serviceSummaries = summarizeSelectedServices(
+    visibleRows,
+    visibleRowKeys,
+    entries,
+    departmentSelections,
+    departments,
+    marca,
+  );
   const serviceSummaryTotals = serviceSummaries.reduce(
     (totals, summary) => ({
       quantity: totals.quantity + summary.quantity,
       honorarios: totals.honorarios + summary.honorarios,
       cortesia: totals.cortesia + summary.cortesia,
+      total: totals.total + summary.total,
     }),
-    { quantity: 0, honorarios: 0, cortesia: 0 },
+    { quantity: 0, honorarios: 0, cortesia: 0, total: 0 },
   );
   const applicableTaxRate = findDespachanteTaxRate(taxRates, year, month);
   const cashTotal = visibleRows.reduce((total, row) => total + (row.valorCaixa ?? 0), 0);
@@ -1196,6 +1240,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           week={week}
           marca={marca}
           currentEntries={entries}
+          currentDepartmentSelections={departmentSelections}
           currentRowActions={rowActionData}
         />
       </div>
@@ -1390,7 +1435,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                             aria-label={`Departamento de ${label}`}
                             value={departmentSelections[rowKey] ?? ''}
                             onChange={event => updateDepartmentSelection(rowKey, event.target.value)}
-                            className="min-w-36 rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                            className="w-full min-w-0 max-w-[136px] rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
                           >
                             <option value="">Selecionar departamento</option>
                             {brandDepartments.map(department => (
@@ -1512,10 +1557,11 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       </div>
       {serviceSummaries.length > 0 && (
         <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
-          <table aria-label="Resumo de serviços de despachante" className="w-full min-w-[640px] text-sm border-collapse">
+          <table aria-label="Resumo de serviços de despachante" className="w-full min-w-[760px] text-sm border-collapse">
             <thead>
               <tr className="bg-violet-50 text-violet-900">
                 <th className="border border-slate-200 px-4 py-2 text-left font-semibold">Serviço de Despachante</th>
+                <th className="border border-slate-200 px-4 py-2 text-left font-semibold">Departamento</th>
                 <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Quantidade</th>
                 <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Honorários</th>
                 <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Cortesia</th>
@@ -1523,23 +1569,33 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               </tr>
             </thead>
             <tbody>
-              {serviceSummaries.map(summary => (
-                <tr key={summary.serviceId} className="text-slate-700">
-                  <td className="border border-slate-200 px-4 py-2">{summary.serviceName}</td>
+              {serviceSummaries.flatMap(summary => [
+                ...summary.departments.map(department => (
+                  <tr key={`${summary.serviceId}:${department.departmentId ?? 'unassigned'}`} className="text-slate-700">
+                    <td className="border border-slate-200 px-4 py-2">{summary.serviceName}</td>
+                    <td className="border border-slate-200 px-4 py-2">{department.departmentName}</td>
+                    <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{department.quantity}</td>
+                    <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(department.honorarios)}</td>
+                    <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(department.cortesia)}</td>
+                    <td className="border border-slate-200 px-4 py-2 text-right font-semibold tabular-nums">{formatBRL(department.total)}</td>
+                  </tr>
+                )),
+                <tr key={`${summary.serviceId}:subtotal`} className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-700">
+                  <td colSpan={2} className="border border-slate-200 px-4 py-2">Subtotal — {summary.serviceName}</td>
                   <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{summary.quantity}</td>
                   <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(summary.honorarios)}</td>
                   <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(summary.cortesia)}</td>
-                  <td className="border border-slate-200 px-4 py-2 text-right font-semibold tabular-nums">{formatBRL(summary.total)}</td>
-                </tr>
-              ))}
+                  <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(summary.total)}</td>
+                </tr>,
+              ])}
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-violet-300 bg-violet-50 font-bold text-violet-900">
-                <td className="border border-slate-200 px-4 py-2">Total Geral</td>
+                <td colSpan={2} className="border border-slate-200 px-4 py-2">Total Geral</td>
                 <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{serviceSummaryTotals.quantity}</td>
                 <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(serviceSummaryTotals.honorarios)}</td>
                 <td className="border border-slate-200 px-4 py-2 text-right tabular-nums">{formatBRL(serviceSummaryTotals.cortesia)}</td>
-                <td className="border border-slate-200 px-4 py-2 text-right" />
+                <td className="border border-slate-200 px-4 py-2 text-right">{formatBRL(serviceSummaryTotals.total)}</td>
               </tr>
             </tfoot>
           </table>

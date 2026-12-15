@@ -395,7 +395,9 @@ describe('tabela de controle de recebimento', () => {
     const departmentSelect = await screen.findByRole('combobox', {
       name: 'Departamento de CLIENTE TESTE',
     });
-    expect(screen.getByRole('columnheader', { name: 'Departamento' })).toBeTruthy();
+    expect(screen.getAllByRole('columnheader', { name: 'Departamento' })).toHaveLength(2);
+    expect(screen.getAllByRole('columnheader', { name: 'Departamento' })[0].className)
+      .toContain('w-[160px]');
     expect(within(departmentSelect).getByRole('option', { name: 'Vendas VW' })).toBeTruthy();
     expect(within(departmentSelect).queryByRole('option', { name: 'Vendas Audi' })).toBeNull();
     fireEvent.change(departmentSelect, { target: { value: 'department-vw' } });
@@ -936,7 +938,7 @@ describe('tabela de controle de recebimento', () => {
     expect(saveEntriesMock).not.toHaveBeenCalled();
   });
 
-  it('resume por serviço selecionado, calcula Honorários e Cortesia e deixa o Total Geral vazio', async () => {
+  it('resume serviço por departamento e exibe subtotais e total geral', async () => {
     const weekData = makeWeekData();
     const row = weekData.marcas[0].rows[0];
     weekData.marcas[0].rows = [
@@ -963,6 +965,10 @@ describe('tabela de controle de recebimento', () => {
     ];
     getWeekMock.mockResolvedValue(weekData);
     getServicesMock.mockResolvedValue([{ id: 'service-1', name: 'Cortesia', category: 'novos' }]);
+    getDepartmentsMock.mockResolvedValue([
+      { id: 'department-one', name: 'Departamento Um', brands: ['vw'] },
+      { id: 'department-two', name: 'Departamento Dois', brands: ['vw'] },
+    ]);
     getEntriesMock.mockResolvedValue({
       'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': {
         type: 'service',
@@ -975,24 +981,30 @@ describe('tabela de controle de recebimento', () => {
         serviceName: 'Cortesia',
       },
     });
+    getDepartmentSelectionsMock.mockResolvedValue({
+      'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': 'department-one',
+      'processo:p2|ficha:f002|chassi:chassi222|placa:xyz1234': 'department-two',
+    });
     render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
 
     const summary = await screen.findByRole('table', { name: 'Resumo de serviços de despachante' });
     const summaryRows = within(summary).getAllByRole('row');
-    expect(summaryRows).toHaveLength(3);
+    expect(summaryRows).toHaveLength(5);
     expect(within(summary).getByRole('columnheader', { name: 'Quantidade' })).toBeTruthy();
-    const serviceCells = within(summaryRows[1]).getAllByRole('cell');
-    expect(serviceCells[0]).toHaveTextContent('Cortesia');
+    expect(within(summaryRows[1]).getAllByRole('cell')[1]).toHaveTextContent('Departamento Um');
+    expect(within(summaryRows[2]).getAllByRole('cell')[1]).toHaveTextContent('Departamento Dois');
+    const serviceCells = within(summaryRows[3]).getAllByRole('cell');
+    expect(serviceCells[0]).toHaveTextContent('Subtotal — Cortesia');
     expect(serviceCells[1]).toHaveTextContent('2');
     expect(serviceCells[2]).toHaveTextContent('15,00');
     expect(serviceCells[3]).toHaveTextContent('240,00');
     expect(serviceCells[4]).toHaveTextContent('255,00');
-    const totalCells = within(summaryRows[2]).getAllByRole('cell');
+    const totalCells = within(summaryRows[4]).getAllByRole('cell');
     expect(totalCells[0]).toHaveTextContent('Total Geral');
     expect(totalCells[1]).toHaveTextContent('2');
     expect(totalCells[2]).toHaveTextContent('15,00');
     expect(totalCells[3]).toHaveTextContent('240,00');
-    expect(totalCells[4]).toBeEmptyDOMElement();
+    expect(totalCells[4]).toHaveTextContent('255,00');
   });
 
   it('imprime apenas notas com valor positivo e identifica a marca e a semana', async () => {
