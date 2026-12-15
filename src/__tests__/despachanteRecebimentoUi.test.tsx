@@ -173,6 +173,18 @@ describe('tabela de controle de recebimento', () => {
     expect(within(row as HTMLElement).getAllByRole('cell')[12]).toHaveTextContent('15,00');
   });
 
+  it('mantém Outros em zero e somente leitura na edição de Novos', async () => {
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar linha de CLIENTE TESTE' }));
+
+    const otherField = await screen.findByRole('textbox', {
+      name: 'Total calculado Outros para CLIENTE TESTE',
+    });
+    expect((otherField as HTMLInputElement).value.replace('\u00a0', ' ')).toBe('R$ 0,00');
+    expect(otherField).toHaveAttribute('readonly');
+  });
+
   it('exclui sem senha, pede confirmação e apenas oculta a linha', async () => {
     getWeekMock.mockResolvedValue(makeWeekData('usados', 'audi'));
     render(<RecebimentoTab category="usados" year={2026} month={12} week={2} marca="audi" />);
@@ -217,7 +229,7 @@ describe('tabela de controle de recebimento', () => {
     expect(addedRow).toBeTruthy();
     expect(within(addedRow as HTMLElement).queryByText('CLIENTE TESTE')).toBeNull();
     expect(within(addedRow as HTMLElement).queryByText('ABC1234')).toBeNull();
-    expect(within(addedRow as HTMLElement).queryByText(/R\$\s?0,00/)).toBeNull();
+    expect(within(addedRow as HTMLElement).getAllByRole('cell')[15]).toHaveTextContent('R$ 0,00');
     await waitFor(() => expect(saveRowActionsMock).toHaveBeenLastCalledWith(
       'novos',
       2026,
@@ -272,12 +284,12 @@ describe('tabela de controle de recebimento', () => {
     await waitFor(() => {
       const cells = within(addedRow as HTMLElement).getAllByRole('cell');
       expect(cells[14]).toHaveTextContent('R$ 20,00');
-      expect(cells[15]).toHaveTextContent('R$ 40,00');
-      expect(cells[16]).toHaveTextContent('R$ 1.760,00');
-      expect(cells[18]).toHaveTextContent('R$ 1.760,00');
+      expect(cells[15]).toHaveTextContent('R$ 0,00');
+      expect(cells[16]).toHaveTextContent('R$ 1.720,00');
+      expect(cells[18]).toHaveTextContent('R$ 1.720,00');
       expect(cells[19]).toHaveTextContent('R$ 20,00');
       expect(cells[20]).toHaveTextContent('R$ 80,00');
-      expect(cells[23]).toHaveTextContent('R$ 1.660,00');
+      expect(cells[23]).toHaveTextContent('R$ 1.620,00');
     });
   });
 
@@ -657,8 +669,8 @@ describe('tabela de controle de recebimento', () => {
     expect(totalCells[7]).toHaveTextContent('10,00');
     expect(totalCells[12]).toHaveTextContent('105,00');
     expect(totalCells[14]).toHaveTextContent('20,00');
-    expect(totalCells[15]).toHaveTextContent('40,00');
-    expect(totalCells[16]).toHaveTextContent('1.760,00');
+    expect(totalCells[15]).toHaveTextContent('0,00');
+    expect(totalCells[16]).toHaveTextContent('1.720,00');
   });
 
   it('mantém o campo de valor sempre disponível e alterna para serviço cadastrado', async () => {
@@ -952,7 +964,7 @@ describe('tabela de controle de recebimento', () => {
     expect(reportHtml).toContain('Notas a Emitir — Audi — Novos — Semana 2');
     expect(reportHtml).toContain('CLIENTE TESTE');
     expect(reportHtml).toContain('00123');
-    expect(reportHtml).toContain('60,00');
+    expect(reportHtml).toContain('20,00');
     expect(reportHtml).toContain('Total NF Prestação de Serviço');
     expect(reportHtml).not.toContain('CLIENTE SEM NOTA');
     expect(reportHtml).not.toContain('00456');
@@ -1016,12 +1028,12 @@ describe('tabela de controle de recebimento', () => {
       'Receita Sorana',
     ]);
     const cells = within(summary).getAllByRole('cell');
-    expect(cells[0]).toHaveTextContent('190,00');
+    expect(cells[0]).toHaveTextContent('130,00');
     expect(cells[1]).toHaveTextContent('115,00');
-    expect(cells[2]).toHaveTextContent('305,00');
+    expect(cells[2]).toHaveTextContent('245,00');
     expect(cells[3]).toHaveTextContent('253,50');
     expect(cells[3]).toHaveTextContent('Alíquota aplicada: 10%');
-    expect(cells[4]).toHaveTextContent('51,50');
+    expect(cells[4]).toHaveTextContent('-R$ 8,50');
     expect(screen.getByRole('alert')).toHaveTextContent('difere do total das NFs de prestação de serviço');
     expect(screen.getByRole('alert')).toHaveTextContent('1,50');
   });

@@ -129,14 +129,9 @@ export function applyDespachanteReceivingSelection(
   const isServiceSelected = selection?.type === 'service';
   const receivedTaxValue = category === 'usados' ? row.taxas : row.ipvaPagar;
   const ipvaRecebido = isServiceSelected ? 0 : hasManualAmount ? receivedTaxValue : null;
-  const payableOtherValues = [row.placaEspecial, row.dpvat];
   const outrosRecebidos = category === 'usados'
     ? null
-    : isServiceSelected
-      ? 0
-      : hasManualAmount && payableOtherValues.some(value => value !== null)
-        ? payableOtherValues.reduce<number>((total, value) => total + (value ?? 0), 0)
-        : null;
+    : 0;
   return recalculateControleRecebimentoRow({
     ...row,
     servicoDespachante: isServiceSelected ? selection.serviceName : manualAmount,

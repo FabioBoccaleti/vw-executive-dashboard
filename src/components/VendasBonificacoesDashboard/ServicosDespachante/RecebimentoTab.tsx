@@ -306,9 +306,11 @@ function parseEditedCurrency(input: string): number | null | undefined {
 function getEditedRowPreview(
   row: ControleRecebimentoRow,
   draft: Partial<Record<keyof ControleRecebimentoRow, string>>,
+  category: DespachanteCategory,
 ): ControleRecebimentoRow | null {
   const updated = { ...row };
   for (const column of EDITABLE_COLUMNS) {
+    if (category === 'novos' && column.key === 'outrosRecebidos') continue;
     const rawValue = draft[column.key] ?? '';
     if (column.currency) {
       const amount = parseEditedCurrency(rawValue);
@@ -320,10 +322,11 @@ function getEditedRowPreview(
       Object.assign(updated, { [column.key]: rawValue });
     }
   }
+  if (category === 'novos') updated.outrosRecebidos = 0;
   return recalculateControleRecebimentoRow(updated);
 }
 
-function emptyReceiptRow(): ControleRecebimentoRow {
+function emptyReceiptRow(category: DespachanteCategory): ControleRecebimentoRow {
   return {
     codigoCliente: '',
     cliente: '',
@@ -340,7 +343,7 @@ function emptyReceiptRow(): ControleRecebimentoRow {
     totalPagar: null,
     servicoDespachante: null,
     ipvaRecebido: null,
-    outrosRecebidos: null,
+    outrosRecebidos: category === 'novos' ? 0 : null,
     totalRecebido: null,
     valorCaixa: null,
     valoresIpva: null,
@@ -648,7 +651,10 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   async function saveRowEdit(rowKey: string) {
     const rowEdit: Partial<ControleRecebimentoRow> = {};
     for (const column of EDITABLE_COLUMNS) {
-      if (column.key === 'servicoDespachante') continue;
+      if (
+        column.key === 'servicoDespachante'
+        || (category === 'novos' && column.key === 'outrosRecebidos')
+      ) continue;
       const rawValue = editDraft[column.key] ?? '';
       if (column.currency) {
         const amount = parseEditedCurrency(rawValue);
@@ -879,7 +885,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       if (renderedAddedRows.has(addedRow.id)) return;
       renderedAddedRows.add(addedRow.id);
       const rowKey = addedRowKey(addedRow.id);
-      const baseRow = { ...emptyReceiptRow(), ...addedRow.values };
+      const baseRow = { ...emptyReceiptRow(category), ...addedRow.values };
       const rowEdit = rowActionData.rowEdits[rowKey];
       const hasRowContent = Object.keys(addedRow.values).length > 0
         || Object.keys(rowEdit ?? {}).length > 0
@@ -889,6 +895,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           ? applyDespachanteReceivingSelection(baseRow, entries[rowKey], category)
           : baseRow),
         ...rowEdit,
+        ...(category === 'novos' ? { outrosRecebidos: 0 } : {}),
       };
       allRowsWithKeys.push({
         row: hasRowContent ? recalculateControleRecebimentoRow(composedRow) : composedRow,
@@ -908,6 +915,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           category,
         ),
         ...rowActionData.rowEdits[rowKey],
+        ...(category === 'novos' ? { outrosRecebidos: 0 } : {}),
       }),
       rowKey,
       isAdded: false,
@@ -920,7 +928,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     appendAddedRows(addedRow.afterRowKey);
     if (renderedAddedRows.has(addedRow.id)) return;
     renderedAddedRows.add(addedRow.id);
-    const baseRow = { ...emptyReceiptRow(), ...addedRow.values };
+    const baseRow = { ...emptyReceiptRow(category), ...addedRow.values };
     const rowEdit = rowActionData.rowEdits[rowKey];
     const hasRowContent = Object.keys(addedRow.values).length > 0
       || Object.keys(rowEdit ?? {}).length > 0
@@ -930,6 +938,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
         ? applyDespachanteReceivingSelection(baseRow, entries[rowKey], category)
         : baseRow),
       ...rowEdit,
+      ...(category === 'novos' ? { outrosRecebidos: 0 } : {}),
     };
     allRowsWithKeys.push({
       row: hasRowContent ? recalculateControleRecebimentoRow(composedRow) : composedRow,
@@ -945,7 +954,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const editingItem = editingRowKey === null
     ? undefined
     : visibleRowsWithKeys.find(item => item.rowKey === editingRowKey);
-  const editPreview = editingItem ? getEditedRowPreview(editingItem.row, editDraft) : null;
+  const editPreview = editingItem ? getEditedRowPreview(editingItem.row, editDraft, category) : null;
   const editingLabel = editDraft.cliente?.trim()
     || editingItem?.row.cliente
     || editingItem?.row.placa
@@ -1521,7 +1530,8 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                     {group.label && <h3 className="border-b border-slate-200 pb-1 text-sm font-semibold text-slate-700">{group.label}</h3>}
                     <div className="grid gap-3 sm:grid-cols-2">
                       {fields.map(column => {
-                        const editable = !CALCULATED_COLUMN_KEYS.has(column.key);
+                        const editable = !CALCULATED_COLUMN_KEYS.has(column.key)
+                          && !(category === 'novos' && column.key === 'outrosRecebidos');
                         const previewValue = editPreview ? editPreview[column.key] : null;
                         const fieldValue = editDraft[column.key] ?? '';
 

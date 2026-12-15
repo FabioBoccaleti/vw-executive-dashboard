@@ -80,12 +80,12 @@ describe('controle de recebimento do despachante', () => {
     expect(applyDespachanteReceivingSelection(row, { type: 'amount', amount: 1700 })).toMatchObject({
       servicoDespachante: 1700,
       ipvaRecebido: 20,
-      outrosRecebidos: 40,
-      totalRecebido: 1760,
-      valorCaixa: 1760,
+      outrosRecebidos: 0,
+      totalRecebido: 1720,
+      valorCaixa: 1720,
       valoresIpva: 20,
       valorEvoraDespachante: 80,
-      nfPrestacaoServico: 1660,
+      nfPrestacaoServico: 1620,
     });
   });
 
@@ -107,11 +107,11 @@ describe('controle de recebimento do despachante', () => {
       taxas: 80,
     })).toMatchObject({
       totalPagar: 185,
-      totalRecebido: 160,
-      valorCaixa: 160,
+      totalRecebido: 120,
+      valorCaixa: 120,
       valoresIpva: 20,
       valorEvoraDespachante: 160,
-      nfPrestacaoServico: -20,
+      nfPrestacaoServico: -60,
     });
   });
 
@@ -157,7 +157,7 @@ describe('controle de recebimento do despachante', () => {
       });
   });
 
-  it('mantém IPVA e Outros em zero para serviço selecionado e em branco sem seleção', () => {
+  it('mantém Outros em zero para veículos novos mesmo sem serviço selecionado', () => {
     const row = mapControleRecebimentoRow({
       'PLACA ESPECIAL': 10,
       IPVA: 20,
@@ -181,8 +181,9 @@ describe('controle de recebimento do despachante', () => {
     });
     expect(applyDespachanteReceivingSelection(row, undefined)).toMatchObject({
       ipvaRecebido: null,
-      outrosRecebidos: null,
-      totalRecebido: null,
+      outrosRecebidos: 0,
+      totalRecebido: 0,
+      valorCaixa: 0,
       nfPrestacaoServico: 0,
     });
   });
