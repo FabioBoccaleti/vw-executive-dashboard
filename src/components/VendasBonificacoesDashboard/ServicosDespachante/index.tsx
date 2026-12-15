@@ -22,7 +22,8 @@ interface Props {
   onBack: () => void;
 }
 
-type View = 'cadastroServico' | 'aliquotaImposto' | 'cadastroVendedor' | 'importacao' | 'semana' | 'consolidado' | 'recebimento';
+type View = 'cadastro' | 'importacao' | 'semana' | 'consolidado' | 'recebimento';
+type CadastroView = 'cadastroServico' | 'aliquotaImposto' | 'cadastroVendedor';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: 8 }, (_, index) => CURRENT_YEAR - 3 + index);
@@ -38,6 +39,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [category, setCategory] = useState<DespachanteCategory>('novos');
   const [view, setView] = useState<View>('importacao');
+  const [cadastroView, setCadastroView] = useState<CadastroView>('cadastroServico');
   const [year, setYear] = useState(CURRENT_YEAR);
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [week, setWeek] = useState(1);
@@ -92,6 +94,8 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
     }
   }
 
+  const isCadastro = view === 'cadastro';
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col">
       <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between shadow-sm">
@@ -109,7 +113,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
 
       <main className="flex-1 p-4 md:p-6">
         {/* Abas Novos / Usados */}
-        {view !== 'cadastroServico' && view !== 'aliquotaImposto' && view !== 'cadastroVendedor' && (
+        {!isCadastro && (
           <div className="flex border-b border-slate-200 bg-white rounded-t-lg">
             {(['novos', 'usados'] as DespachanteCategory[]).map(item => (
               <button
@@ -125,10 +129,10 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
           </div>
         )}
 
-        <section className={`bg-white shadow-sm p-4 md:p-6 space-y-5 ${view === 'cadastroServico' || view === 'aliquotaImposto' || view === 'cadastroVendedor' ? 'rounded-lg' : 'rounded-b-lg'}`}>
+        <section className={`bg-white shadow-sm p-4 md:p-6 space-y-5 ${isCadastro ? 'rounded-lg' : 'rounded-b-lg'}`}>
           {/* Período + visão */}
           <div className="flex flex-wrap items-end gap-3">
-            {view !== 'cadastroServico' && view !== 'aliquotaImposto' && view !== 'cadastroVendedor' && (
+            {!isCadastro && (
               <>
                 <label className="text-xs font-semibold text-slate-600">
                   Ano
@@ -154,9 +158,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
             )}
             <div className="ml-auto flex flex-wrap justify-end gap-2">
               {([
-                ['cadastroServico', 'Cadastro Serviço Despachante'],
-                ['aliquotaImposto', 'Alíquota de imposto'],
-                ['cadastroVendedor', 'Cadastro Vendedor'],
+                ['cadastro', 'Cadastro'],
                 ['importacao', 'Importação'],
                 ['semana', 'Dados da Semana'],
                 ['consolidado', 'Consolidado do Mês'],
@@ -175,8 +177,35 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
             </div>
           </div>
 
+          {isCadastro && (
+            <div role="tablist" aria-label="Cadastros de Serviços de Despachante" className="flex flex-wrap gap-2 border-b border-slate-100">
+              {([
+                ['cadastroServico', 'Cadastro Serviço Despachante'],
+                ['aliquotaImposto', 'Alíquota de imposto'],
+                ['cadastroVendedor', 'Cadastro Vendedor'],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  id={`despachante-cadastro-tab-${value}`}
+                  aria-selected={cadastroView === value}
+                  aria-controls="despachante-cadastro-panel"
+                  onClick={() => setCadastroView(value)}
+                  className={`px-4 py-2 text-sm font-semibold border-b-2 transition-colors ${
+                    cadastroView === value
+                      ? 'border-violet-600 text-violet-700'
+                      : 'border-transparent text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Seletor de semana (importação e dados da semana) */}
-          {view !== 'consolidado' && view !== 'cadastroServico' && view !== 'aliquotaImposto' && view !== 'cadastroVendedor' && (
+          {view !== 'consolidado' && !isCadastro && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-slate-600">Semana:</span>
               {DESPACHANTE_WEEKS.map(value => {
@@ -202,7 +231,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
           )}
 
           {/* Marca (dados da semana e consolidado) */}
-          {view !== 'importacao' && view !== 'cadastroServico' && view !== 'aliquotaImposto' && view !== 'cadastroVendedor' && (
+          {view !== 'importacao' && !isCadastro && (
             <div className="flex gap-1 border-b border-slate-100">
               {allowedMarcas.map(item => (
                 <button
@@ -219,12 +248,20 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
           )}
 
           {/* Conteúdo */}
-          {view === 'cadastroServico' ? (
-            <CadastroServicoDespachanteTab />
-          ) : view === 'aliquotaImposto' ? (
-            <CadastroAliquotaImpostoTab />
-          ) : view === 'cadastroVendedor' ? (
-            <CadastroVendedorTab />
+          {isCadastro ? (
+            <div
+              role="tabpanel"
+              id="despachante-cadastro-panel"
+              aria-labelledby={`despachante-cadastro-tab-${cadastroView}`}
+            >
+              {cadastroView === 'cadastroServico' ? (
+                <CadastroServicoDespachanteTab />
+              ) : cadastroView === 'aliquotaImposto' ? (
+                <CadastroAliquotaImpostoTab />
+              ) : (
+                <CadastroVendedorTab />
+              )}
+            </div>
           ) : view === 'importacao' ? (
             <>
               <div className="border border-dashed border-violet-300 bg-violet-50 rounded-lg p-8 text-center">
