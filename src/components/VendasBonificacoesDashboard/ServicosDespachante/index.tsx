@@ -15,6 +15,7 @@ import { ConsolidadoTab } from './ConsolidadoTab';
 import { RecebimentoTab } from './RecebimentoTab';
 import { CadastroServicoDespachanteTab } from './CadastroServicoDespachanteTab';
 import { CadastroAliquotaImpostoTab } from './CadastroAliquotaImpostoTab';
+import { CadastroDepartamentoTab } from './CadastroDepartamentoTab';
 import { CadastroVendedorTab } from './CadastroVendedorTab';
 import { useAuth } from '@/contexts/useAuth';
 
@@ -23,7 +24,7 @@ interface Props {
 }
 
 type View = 'cadastro' | 'importacao' | 'semana' | 'consolidado' | 'recebimento' | 'resultadoVendas';
-type CadastroView = 'cadastroServico' | 'aliquotaImposto' | 'cadastroVendedor';
+type CadastroView = 'cadastroServico' | 'aliquotaImposto' | 'cadastroVendedor' | 'cadastroDepartamento';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: 8 }, (_, index) => CURRENT_YEAR - 3 + index);
@@ -184,6 +185,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
                 ['cadastroServico', 'Cadastro Serviço Despachante'],
                 ['aliquotaImposto', 'Alíquota de imposto'],
                 ['cadastroVendedor', 'Cadastro Vendedor'],
+                ['cadastroDepartamento', 'Cadastro Departamento'],
               ] as const).map(([value, label]) => (
                 <button
                   key={value}
@@ -259,8 +261,10 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
                 <CadastroServicoDespachanteTab />
               ) : cadastroView === 'aliquotaImposto' ? (
                 <CadastroAliquotaImpostoTab />
-              ) : (
+              ) : cadastroView === 'cadastroVendedor' ? (
                 <CadastroVendedorTab />
+              ) : (
+                <CadastroDepartamentoTab />
               )}
             </div>
           ) : view === 'importacao' ? (

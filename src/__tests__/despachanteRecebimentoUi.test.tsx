@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecebimentoTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/RecebimentoTab';
 import { CadastroServicoDespachanteTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroServicoDespachanteTab';
 import { CadastroAliquotaImpostoTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroAliquotaImpostoTab';
+import { CadastroDepartamentoTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroDepartamentoTab';
 import { CadastroVendedorTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroVendedorTab';
 import {
   getDespachanteClientCodeSelections,
+  getDespachanteDepartments,
   getDespachanteReceiptRowActions,
   getDespachanteVendors,
   getDespachanteVendorSelections,
@@ -15,6 +17,7 @@ import {
   getDespachanteWeek,
   saveDespachanteVendorSelections,
   saveDespachanteClientCodeSelections,
+  saveDespachanteDepartments,
   saveDespachanteReceiptRowActions,
   saveDespachanteReceivingEntries,
   saveDespachanteServices,
@@ -29,6 +32,7 @@ vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage',
   return {
     ...actual,
     getDespachanteClientCodeSelections: vi.fn(),
+    getDespachanteDepartments: vi.fn(),
     getDespachanteReceiptRowActions: vi.fn(),
     getDespachanteReceivingEntries: vi.fn(),
     getDespachanteServices: vi.fn(),
@@ -39,6 +43,7 @@ vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage',
     saveDespachanteReceivingEntries: vi.fn(),
     saveDespachanteVendorSelections: vi.fn(),
     saveDespachanteClientCodeSelections: vi.fn(),
+    saveDespachanteDepartments: vi.fn(),
     saveDespachanteReceiptRowActions: vi.fn(),
     saveDespachanteServices: vi.fn(),
     saveDespachanteTaxRates: vi.fn(),
@@ -66,6 +71,8 @@ const saveRowActionsMock = vi.mocked(saveDespachanteReceiptRowActions);
 const saveServicesMock = vi.mocked(saveDespachanteServices);
 const saveTaxRatesMock = vi.mocked(saveDespachanteTaxRates);
 const saveVendorsMock = vi.mocked(saveDespachanteVendors);
+const getDepartmentsMock = vi.mocked(getDespachanteDepartments);
+const saveDepartmentsMock = vi.mocked(saveDespachanteDepartments);
 const loadVendasResultadoRowsMock = vi.mocked(loadVendasResultadoRows);
 
 function makeWeekData(
@@ -114,6 +121,7 @@ beforeEach(() => {
   getServicesMock.mockResolvedValue([{ id: 'taxa-extra', name: 'Taxa Extra', category: 'novos' }]);
   getTaxRatesMock.mockResolvedValue([]);
   getVendorsMock.mockResolvedValue([]);
+  getDepartmentsMock.mockResolvedValue([]);
   getEntriesMock.mockResolvedValue({});
   getVendorSelectionsMock.mockResolvedValue({});
   getClientCodeSelectionsMock.mockResolvedValue({});
@@ -125,6 +133,7 @@ beforeEach(() => {
   saveServicesMock.mockResolvedValue();
   saveTaxRatesMock.mockResolvedValue();
   saveVendorsMock.mockResolvedValue();
+  saveDepartmentsMock.mockResolvedValue();
   loadVendasResultadoRowsMock.mockResolvedValue([]);
 });
 
@@ -1142,6 +1151,7 @@ describe('cadastro de vendedores', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: 'Nome do vendedor' }), {
       target: { value: 'Vendedor Novo' },
     });
+
     fireEvent.click(screen.getByRole('checkbox', { name: 'Audi' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'VW' }));
     fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
@@ -1165,5 +1175,22 @@ describe('cadastro de vendedores', () => {
 
     expect(saveVendorsMock).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: 'Nome do vendedor' })).toHaveValue('JOSE SILVA');
+  });
+});
+
+describe('cadastro de departamentos', () => {
+  it('cadastra departamento com as marcas selecionadas', async () => {
+    render(<CadastroDepartamentoTab />);
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Nome do departamento' }), {
+      target: { value: 'Departamento Novo' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Audi' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'VW' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
+
+    await waitFor(() => expect(saveDepartmentsMock).toHaveBeenCalledWith([
+      { id: expect.any(String), name: 'Departamento Novo', brands: ['audi', 'vw'] },
+    ]));
   });
 });

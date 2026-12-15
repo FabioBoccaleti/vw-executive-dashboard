@@ -44,6 +44,12 @@ export interface DespachanteVendorOption {
   brands: DespachanteMarca[];
 }
 
+export interface DespachanteDepartmentOption {
+  id: string;
+  name: string;
+  brands: DespachanteMarca[];
+}
+
 export interface DespachanteTaxRate {
   id: string;
   rate: number;
@@ -83,6 +89,7 @@ const keyFor = (category: DespachanteCategory, year: number, month: number, week
 
 const DESPACHANTE_SERVICES_KEY = 'despachante:servicos';
 const DESPACHANTE_VENDORS_KEY = 'despachante:vendedores:cadastro';
+const DESPACHANTE_DEPARTMENTS_KEY = 'despachante:departamentos:cadastro';
 const DESPACHANTE_TAX_RATES_KEY = 'despachante:aliquotas-imposto';
 
 export function getDespachanteTaxRatePeriodIndex(year: number, month: number): number {
@@ -181,6 +188,15 @@ export async function getDespachanteVendors(): Promise<DespachanteVendorOption[]
 export async function saveDespachanteVendors(vendors: DespachanteVendorOption[]): Promise<void> {
   const saved = await kvSet(DESPACHANTE_VENDORS_KEY, vendors);
   if (!saved) throw new Error('Não foi possível salvar o cadastro de vendedores.');
+}
+
+export async function getDespachanteDepartments(): Promise<DespachanteDepartmentOption[]> {
+  return (await kvGet<DespachanteDepartmentOption[]>(DESPACHANTE_DEPARTMENTS_KEY, { throwOnError: true })) ?? [];
+}
+
+export async function saveDespachanteDepartments(departments: DespachanteDepartmentOption[]): Promise<void> {
+  const saved = await kvSet(DESPACHANTE_DEPARTMENTS_KEY, departments);
+  if (!saved) throw new Error('Não foi possível salvar o cadastro de departamentos.');
 }
 
 export async function getDespachanteReceivingEntries(
