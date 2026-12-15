@@ -59,7 +59,8 @@ type StoredDespachanteServiceOption = Omit<DespachanteServiceOption, 'category'>
 
 export type DespachanteReceivingSelection =
   | { type: 'amount'; amount: number | null }
-  | { type: 'service'; serviceId: string; serviceName: string };
+  | { type: 'service'; serviceId: string; serviceName: string }
+  | { type: 'none' };
 
 export type DespachanteReceivingEntries = Record<string, DespachanteReceivingSelection>;
 export type DespachanteVendorSelections = Record<string, string>;

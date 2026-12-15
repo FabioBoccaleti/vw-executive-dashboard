@@ -216,6 +216,10 @@ function resolveSellerName(options: string[], seller: string): string {
   return options.find(option => normalize(option) === normalize(seller)) ?? seller;
 }
 
+function isSoranaClient(client: string): boolean {
+  return normalize(client).includes('sorana');
+}
+
 interface ServiceSummaryRow {
   serviceId: string;
   serviceName: string;
@@ -437,11 +441,33 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     ])
       .then(([weekData, serviceOptions, savedTaxRates, registeredSellerOptions, savedEntries, savedVendors, savedClientCodes, savedRowActions, centralSalesRows]) => {
         if (!cancelled) {
+        let updatedEntries = savedEntries;
+        const stockService = category === 'usados'
+          ? serviceOptions.find(service => service.category === category && normalize(service.name) === 'estoque')
+          : undefined;
+        const brandData = weekData?.marcas.find(item => item.marca === marca);
+        if (stockService && brandData) {
+          getDespachanteReceiptRowKeys(brandData.rows).forEach((rowKey, index) => {
+            const rowEdit = savedRowActions.rowEdits[rowKey];
+            const importedClient = mapControleRecebimentoRow(brandData.rows[index], category).cliente;
+            const client = typeof rowEdit?.cliente === 'string' ? rowEdit.cliente : importedClient;
+            if (!isSoranaClient(client)
+              || updatedEntries[rowKey] !== undefined
+              || (rowEdit && 'servicoDespachante' in rowEdit)) return;
+            if (updatedEntries === savedEntries) updatedEntries = { ...savedEntries };
+            updatedEntries[rowKey] = {
+              type: 'service',
+              serviceId: stockService.id,
+              serviceName: stockService.name,
+            };
+          });
+        }
           setData(weekData);
           setServices(serviceOptions);
           setTaxRates(savedTaxRates);
           setRegisteredVendors(registeredSellerOptions);
-          setEntries(savedEntries);
+        setEntries(updatedEntries);
+        if (updatedEntries !== savedEntries) persistEntries(updatedEntries);
           setVendorSelections(savedVendors);
           setClientCodeSelections(savedClientCodes);
           setRowActionData(savedRowActions);
@@ -808,6 +834,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   }
   function getRowValuesForCopy(item: { row: ControleRecebimentoRow; rowKey: string }): ControleRecebimentoRow {
     const rowOverride = rowActionData.rowEdits[item.rowKey];
+    const isSorana = category === 'usados' && isSoranaClient(item.row.cliente);
     const vendorMatches = marca === 'vw'
       ? vendorMatchesByChassis.get(normalize(item.row.chassi)) ?? []
       : [];
@@ -831,7 +858,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     const selectedVendor = editedVendor !== undefined
       ? editedVendor
       : savedVendorOption ?? savedVendor
-        ?? (importedVendor ? resolveSellerName(vendorOptions, importedVendor) : uniqueVendor);
+        ?? (isSorana ? '' : importedVendor ? resolveSellerName(vendorOptions, importedVendor) : uniqueVendor);
     const clientCodeOptions = marca === 'vw' && selectedVendor
       ? uniqueClientCodes(vendorMatches
           .filter(sale => normalize(sale.vendedor) === normalize(selectedVendor))
@@ -1004,6 +1031,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               const selection = entries[rowKey];
               const label = row.cliente || row.placa || String(rowIndex + 1);
               const rowOverride = rowActionData.rowEdits[rowKey];
+              const isSorana = category === 'usados' && isSoranaClient(row.cliente);
               const vendorMatches = marca === 'vw'
                 ? vendorMatchesByChassis.get(normalize(row.chassi)) ?? []
                 : [];
@@ -1027,7 +1055,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               const selectedVendor = editedVendor !== undefined
                 ? editedVendor
                 : savedVendorOption ?? savedVendor
-                  ?? (importedVendor ? resolveSellerName(vendorOptions, importedVendor) : uniqueVendor);
+                  ?? (isSorana ? '' : importedVendor ? resolveSellerName(vendorOptions, importedVendor) : uniqueVendor);
               const visibleVendorOptions = vendorOptions;
               const clientCodeOptions = marca === 'vw' && selectedVendor
                 ? uniqueClientCodes(vendorMatches
@@ -1043,7 +1071,8 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                 : savedClientCode || (clientCodeOptions.length === 1
                   ? clientCodeOptions[0]
                   : clientCodeOptions.includes(savedClientCode) ? savedClientCode : '');
-              const needsVendorSelection = marca === 'audi'
+              const needsVendorSelection = isSorana
+                || marca === 'audi'
                 || vendorMatches.length !== 1
                 || Boolean(savedVendor)
                 || editedVendor !== undefined;
@@ -1051,7 +1080,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               const selectService = (value: string) => {
                 clearAmountDraft(rowKey);
                 if (!value) {
-                  updateSelection(rowKey);
+                  updateSelection(rowKey, isSorana ? { type: 'none' } : undefined);
                 } else {
                   const service = services.find(item => `service:${item.id}` === value);
                   if (service) {

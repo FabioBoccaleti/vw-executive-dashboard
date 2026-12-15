@@ -22,7 +22,7 @@ interface Props {
   onBack: () => void;
 }
 
-type View = 'cadastro' | 'importacao' | 'semana' | 'consolidado' | 'recebimento';
+type View = 'cadastro' | 'importacao' | 'semana' | 'consolidado' | 'recebimento' | 'resultadoVendas';
 type CadastroView = 'cadastroServico' | 'aliquotaImposto' | 'cadastroVendedor';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -132,7 +132,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
         <section className={`bg-white shadow-sm p-4 md:p-6 space-y-5 ${isCadastro ? 'rounded-lg' : 'rounded-b-lg'}`}>
           {/* Período + visão */}
           <div className="flex flex-wrap items-end gap-3">
-            {!isCadastro && (
+            {!isCadastro && view !== 'resultadoVendas' && (
               <>
                 <label className="text-xs font-semibold text-slate-600">
                   Ano
@@ -163,6 +163,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
                 ['semana', 'Dados da Semana'],
                 ['consolidado', 'Consolidado do Mês'],
                 ['recebimento', 'Controle de Recebimento'],
+                ['resultadoVendas', 'Resultado das Vendas'],
               ] as const).map(([value, label]) => (
                 <button
                   key={value}
@@ -205,7 +206,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
           )}
 
           {/* Seletor de semana (importação e dados da semana) */}
-          {view !== 'consolidado' && !isCadastro && (
+          {view !== 'consolidado' && view !== 'resultadoVendas' && !isCadastro && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-slate-600">Semana:</span>
               {DESPACHANTE_WEEKS.map(value => {
@@ -231,7 +232,7 @@ export function ServicosDespachanteDashboard({ onBack }: Props) {
           )}
 
           {/* Marca (dados da semana e consolidado) */}
-          {view !== 'importacao' && !isCadastro && (
+          {view !== 'importacao' && view !== 'resultadoVendas' && !isCadastro && (
             <div className="flex gap-1 border-b border-slate-100">
               {allowedMarcas.map(item => (
                 <button

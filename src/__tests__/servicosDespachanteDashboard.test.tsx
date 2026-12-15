@@ -41,6 +41,17 @@ vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroV
 }));
 
 describe('abas do painel de serviços de despachante', () => {
+  it('mostra e seleciona a aba Resultado das Vendas sem conteúdo operacional', () => {
+    render(<ServicosDespachanteDashboard onBack={vi.fn()} />);
+
+    const resultadoVendas = screen.getByRole('button', { name: 'Resultado das Vendas' });
+    fireEvent.click(resultadoVendas);
+
+    expect(resultadoVendas.className).toContain('bg-violet-600');
+    expect(screen.queryByText('Semana:')).toBeNull();
+    expect(screen.queryByText('Ano')).toBeNull();
+  });
+
   it('agrupa os três cadastros na aba Cadastro e preserva as abas de operação', () => {
     render(<ServicosDespachanteDashboard onBack={vi.fn()} />);
 
