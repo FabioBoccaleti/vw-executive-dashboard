@@ -3,6 +3,7 @@ import { kvDelete, kvGet, kvSet } from '@/lib/kvClient';
 import {
   deleteDespachanteWeek,
   getDespachanteClientCodeSelections,
+  getDespachanteDepartmentSelections,
   getDespachanteReceiptRowActions,
   getDespachanteServices,
   findDespachanteTaxRate,
@@ -13,6 +14,7 @@ import {
   saveDespachanteTaxRates,
   setDespachanteWeek,
   saveDespachanteClientCodeSelections,
+  saveDespachanteDepartmentSelections,
   saveDespachanteReceiptRowActions,
   saveDespachanteVendorSelections,
   type DespachanteVendorOption,
@@ -40,12 +42,14 @@ describe('catálogo de serviços de despachante', () => {
     expect(kvDelete).toHaveBeenNthCalledWith(1, 'despachante:recebimento:novos:2026:M12:S3:vw');
     expect(kvDelete).toHaveBeenNthCalledWith(2, 'despachante:vendedores:novos:2026:M12:S3:vw');
     expect(kvDelete).toHaveBeenNthCalledWith(3, 'despachante:codigos-cliente:novos:2026:M12:S3:vw');
-    expect(kvDelete).toHaveBeenNthCalledWith(4, 'despachante:acoes-linhas:novos:2026:M12:S3:vw');
-    expect(kvDelete).toHaveBeenNthCalledWith(5, 'despachante:recebimento:novos:2026:M12:S3:audi');
-    expect(kvDelete).toHaveBeenNthCalledWith(6, 'despachante:vendedores:novos:2026:M12:S3:audi');
-    expect(kvDelete).toHaveBeenNthCalledWith(7, 'despachante:codigos-cliente:novos:2026:M12:S3:audi');
-    expect(kvDelete).toHaveBeenNthCalledWith(8, 'despachante:acoes-linhas:novos:2026:M12:S3:audi');
-    expect(kvDelete).toHaveBeenNthCalledWith(9, 'despachante:novos:2026:M12:S3');
+    expect(kvDelete).toHaveBeenNthCalledWith(4, 'despachante:departamentos-selecionados:novos:2026:M12:S3:vw');
+    expect(kvDelete).toHaveBeenNthCalledWith(5, 'despachante:acoes-linhas:novos:2026:M12:S3:vw');
+    expect(kvDelete).toHaveBeenNthCalledWith(6, 'despachante:recebimento:novos:2026:M12:S3:audi');
+    expect(kvDelete).toHaveBeenNthCalledWith(7, 'despachante:vendedores:novos:2026:M12:S3:audi');
+    expect(kvDelete).toHaveBeenNthCalledWith(8, 'despachante:codigos-cliente:novos:2026:M12:S3:audi');
+    expect(kvDelete).toHaveBeenNthCalledWith(9, 'despachante:departamentos-selecionados:novos:2026:M12:S3:audi');
+    expect(kvDelete).toHaveBeenNthCalledWith(10, 'despachante:acoes-linhas:novos:2026:M12:S3:audi');
+    expect(kvDelete).toHaveBeenNthCalledWith(11, 'despachante:novos:2026:M12:S3');
   });
 
   it('preserva a semana importada se alguma personalização não puder ser removida', async () => {
@@ -54,7 +58,7 @@ describe('catálogo de serviços de despachante', () => {
     await expect(deleteDespachanteWeek('usados', 2026, 12, 2))
       .rejects.toThrow('Não foi possível remover as personalizações da Semana 2.');
 
-    expect(kvDelete).toHaveBeenCalledTimes(8);
+    expect(kvDelete).toHaveBeenCalledTimes(10);
   });
 
   it('não sobrescreve uma semana que já possui dados importados', async () => {
@@ -89,7 +93,7 @@ describe('catálogo de serviços de despachante', () => {
 
     await setDespachanteWeek(week);
 
-    expect(kvDelete).toHaveBeenCalledTimes(8);
+    expect(kvDelete).toHaveBeenCalledTimes(10);
     expect(kvSet).toHaveBeenCalledWith('despachante:novos:2026:M12:S3', week);
     expect(Math.max(...vi.mocked(kvDelete).mock.invocationCallOrder))
       .toBeLessThan(vi.mocked(kvSet).mock.invocationCallOrder[0]);
@@ -160,6 +164,19 @@ describe('catálogo de serviços de despachante', () => {
     );
     vi.mocked(kvGet).mockResolvedValue(selections);
     await expect(getDespachanteClientCodeSelections('novos', 2026, 12, 2, 'vw'))
+      .resolves.toEqual(selections);
+  });
+
+  it('salva e carrega os departamentos isolados por categoria, semana e marca', async () => {
+    const selections = { 'chassi:abc123': 'department-1' };
+    await saveDespachanteDepartmentSelections('usados', 2026, 12, 2, 'vw', selections);
+
+    expect(kvSet).toHaveBeenCalledWith(
+      'despachante:departamentos-selecionados:usados:2026:M12:S2:vw',
+      selections,
+    );
+    vi.mocked(kvGet).mockResolvedValue(selections);
+    await expect(getDespachanteDepartmentSelections('usados', 2026, 12, 2, 'vw'))
       .resolves.toEqual(selections);
   });
 

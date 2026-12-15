@@ -11,6 +11,8 @@ import {
 } from '@/components/ui/dialog';
 import {
   getDespachanteClientCodeSelections,
+  getDespachanteDepartmentSelections,
+  getDespachanteDepartments,
   getDespachanteReceivingEntries,
   getDespachanteReceiptRowActions,
   getDespachanteVendorSelections,
@@ -21,10 +23,13 @@ import {
   getDespachanteWeek,
   saveDespachanteReceivingEntries,
   saveDespachanteClientCodeSelections,
+  saveDespachanteDepartmentSelections,
   saveDespachanteReceiptRowActions,
   saveDespachanteVendorSelections,
   type DespachanteCategory,
   type DespachanteClientCodeSelections,
+  type DespachanteDepartmentOption,
+  type DespachanteDepartmentSelections,
   type DespachanteReceiptRowActions,
   type DespachanteReceiptAddedRow,
   type DespachanteMarca,
@@ -56,7 +61,7 @@ interface Props {
 }
 
 type Column = {
-  key: keyof ControleRecebimentoRow | 'spacer' | 'actions';
+  key: keyof ControleRecebimentoRow | 'spacer' | 'actions' | 'departamento';
   label: string;
   currency?: boolean;
   highlighted?: boolean;
@@ -116,7 +121,7 @@ const COLUMN_GROUPS: Array<{ label: string; columns: Column[] }> = [
   },
 ];
 
-const COLUMN_COUNT = COLUMN_GROUPS.reduce((total, group) => total + group.columns.length, 0);
+const DEPARTMENT_COLUMN: Column = { key: 'departamento', label: 'Departamento' };
 
 const CALCULATED_COLUMN_KEYS = new Set<keyof ControleRecebimentoRow>([
   'codigoClienteResumo',
@@ -131,6 +136,7 @@ const CALCULATED_COLUMN_KEYS = new Set<keyof ControleRecebimentoRow>([
 function isEditableColumn(column: Column): column is Column & { key: keyof ControleRecebimentoRow } {
   return column.key !== 'spacer'
     && column.key !== 'actions'
+    && column.key !== 'departamento'
     && !CALCULATED_COLUMN_KEYS.has(column.key);
 }
 
@@ -168,6 +174,7 @@ function isUsedPayableColumn(key: Column['key']): boolean {
 
 function columnWidthClass(key: Column['key'], category: DespachanteCategory): string {
   if (key === 'actions') return 'w-[150px] min-w-[150px]';
+  if (key === 'departamento') return 'w-[180px] min-w-[180px]';
   if (category === 'usados' && isUsedPayableColumn(key)) {
     return 'w-[136px] min-w-[136px] max-w-[136px]';
   }
@@ -186,7 +193,7 @@ function columnWidthClass(key: Column['key'], category: DespachanteCategory): st
 }
 
 function cellValue(row: ControleRecebimentoRow, column: Column): string {
-  if (column.key === 'spacer' || column.key === 'actions') return '';
+  if (column.key === 'spacer' || column.key === 'actions' || column.key === 'departamento') return '';
   const value = row[column.key];
   if (value === null || value === '') return '';
   if (column.currency && typeof value === 'number') return formatBRL(value);
@@ -207,7 +214,7 @@ function escapeHtml(value: string): string {
 }
 
 function columnTotal(rows: ControleRecebimentoRow[], column: Column): number | null {
-  if (!column.currency || column.key === 'spacer' || column.key === 'actions') return null;
+  if (!column.currency || column.key === 'spacer' || column.key === 'actions' || column.key === 'departamento') return null;
   return rows.reduce((total, row) => {
     const value = row[column.key];
     return total + (typeof value === 'number' && Number.isFinite(value) ? value : 0);
@@ -430,6 +437,8 @@ function ServiceValueCell({
 export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const [data, setData] = useState<DespachanteWeekData | null>(null);
   const [services, setServices] = useState<DespachanteServiceOption[]>([]);
+  const [departments, setDepartments] = useState<DespachanteDepartmentOption[]>([]);
+  const [departmentSelections, setDepartmentSelections] = useState<DespachanteDepartmentSelections>({});
   const [registeredVendors, setRegisteredVendors] = useState<DespachanteVendorOption[]>([]);
   const [taxRates, setTaxRates] = useState<DespachanteTaxRate[]>([]);
   const [entries, setEntries] = useState<DespachanteReceivingEntries>({});
@@ -451,6 +460,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const vendorSaveQueue = useRef<Promise<void>>(Promise.resolve());
   const clientCodeSaveQueue = useRef<Promise<void>>(Promise.resolve());
+  const departmentSelectionSaveQueue = useRef<Promise<void>>(Promise.resolve());
   const rowActionSaveQueue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
@@ -458,6 +468,8 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     setLoading(true);
     setError(null);
     setData(null);
+    setDepartments([]);
+    setDepartmentSelections({});
     setRegisteredVendors([]);
     setTaxRates([]);
     setEntries({});
@@ -470,21 +482,24 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     setAmountDrafts({});
     const savedVendorSelections = getDespachanteVendorSelections(category, year, month, week, marca);
     const savedClientCodeSelections = getDespachanteClientCodeSelections(category, year, month, week, marca);
+    const savedDepartmentSelections = getDespachanteDepartmentSelections(category, year, month, week, marca);
     const salesRowsForCategory: Promise<VendasResultadoRow[]> = marca === 'vw'
       ? loadVendasResultadoRows(category, { throwOnError: true })
       : Promise.resolve([]);
     Promise.all([
       getDespachanteWeek(category, year, month, week),
       getDespachanteServices(),
+      getDespachanteDepartments(),
       getDespachanteTaxRates(),
       getDespachanteVendors(),
       getDespachanteReceivingEntries(category, year, month, week, marca),
       savedVendorSelections,
       savedClientCodeSelections,
+      savedDepartmentSelections,
       getDespachanteReceiptRowActions(category, year, month, week, marca),
       salesRowsForCategory,
     ])
-      .then(([weekData, serviceOptions, savedTaxRates, registeredSellerOptions, savedEntries, savedVendors, savedClientCodes, savedRowActions, centralSalesRows]) => {
+      .then(([weekData, serviceOptions, registeredDepartments, savedTaxRates, registeredSellerOptions, savedEntries, savedVendors, savedClientCodes, savedDepartments, savedRowActions, centralSalesRows]) => {
         if (!cancelled) {
         let updatedEntries = savedEntries;
         const stockService = category === 'usados'
@@ -509,12 +524,14 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
         }
           setData(weekData);
           setServices(serviceOptions);
+          setDepartments(registeredDepartments);
           setTaxRates(savedTaxRates);
           setRegisteredVendors(registeredSellerOptions);
-        setEntries(updatedEntries);
-        if (updatedEntries !== savedEntries) persistEntries(updatedEntries);
+          setEntries(updatedEntries);
+          if (updatedEntries !== savedEntries) persistEntries(updatedEntries);
           setVendorSelections(savedVendors);
           setClientCodeSelections(savedClientCodes);
+          setDepartmentSelections(savedDepartments);
           setRowActionData(savedRowActions);
           setSalesRows(centralSalesRows);
         }
@@ -568,6 +585,15 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     });
   }
 
+  function persistDepartmentSelectionData(updated: DespachanteDepartmentSelections) {
+    const queuedSave = departmentSelectionSaveQueue.current.then(() =>
+      saveDespachanteDepartmentSelections(category, year, month, week, marca, updated),
+    );
+    departmentSelectionSaveQueue.current = queuedSave.catch(saveError => {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível salvar o departamento selecionado.');
+    });
+  }
+
   function persistRowActionData(updated: DespachanteReceiptRowActions): Promise<void> {
     const queuedSave = rowActionSaveQueue.current.then(() =>
       saveDespachanteReceiptRowActions(category, year, month, week, marca, updated),
@@ -582,6 +608,14 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     else delete updated[rowKey];
     setClientCodeSelections(updated);
     persistClientCodeSelectionData(updated);
+  }
+
+  function updateDepartmentSelection(rowKey: string, departmentId?: string) {
+    const updated = { ...departmentSelections };
+    if (departmentId) updated[rowKey] = departmentId;
+    else delete updated[rowKey];
+    setDepartmentSelections(updated);
+    persistDepartmentSelectionData(updated);
   }
 
   function updateVendorSelection(rowKey: string, seller: string) {
@@ -702,6 +736,14 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     const updatedEntries = { ...entries };
     if (updatedServiceSelection) updatedEntries[rowKey] = updatedServiceSelection;
     else delete updatedEntries[rowKey];
+    const updatedDepartmentSelections = { ...departmentSelections };
+    if (
+      updatedServiceSelection?.type !== 'service'
+      || existingSelection?.type !== 'service'
+      || updatedServiceSelection.serviceId !== existingSelection.serviceId
+    ) {
+      delete updatedDepartmentSelections[rowKey];
+    }
 
     const updatedActions: DespachanteReceiptRowActions = {
       ...rowActionData,
@@ -715,6 +757,8 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       ]);
       setRowActionData(updatedActions);
       setEntries(updatedEntries);
+      setDepartmentSelections(updatedDepartmentSelections);
+      persistDepartmentSelectionData(updatedDepartmentSelections);
       setEditingRowKey(null);
       setEditDraft({});
       toast.success('Linha salva.');
@@ -830,6 +874,20 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       else delete updatedClientCodes[targetRowKey];
       setClientCodeSelections(updatedClientCodes);
       persistClientCodeSelectionData(updatedClientCodes);
+
+      const updatedDepartmentSelections = { ...departmentSelections };
+      const sourceDepartmentId = departmentSelections[sourceRowKey];
+      const sourceDepartment = departments.find(department =>
+        department.id === sourceDepartmentId && department.brands.includes(marca),
+      );
+      if (sourceSelection?.type === 'service' && sourceDepartment) {
+        updatedDepartmentSelections[targetRowKey] = sourceDepartment.id;
+      } else {
+        delete updatedDepartmentSelections[targetRowKey];
+      }
+      setDepartmentSelections(updatedDepartmentSelections);
+      persistDepartmentSelectionData(updatedDepartmentSelections);
+
       toast.success('Dados da linha superior copiados.');
     } catch (saveError) {
       toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível copiar os dados da linha.');
@@ -950,6 +1008,17 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const visibleRowsWithKeys = allRowsWithKeys.filter(item => !rowActionData.hiddenRows[item.rowKey]);
   const visibleRows = visibleRowsWithKeys.map(item => item.row);
   const visibleRowKeys = visibleRowsWithKeys.map(item => item.rowKey);
+  const hasVisibleService = visibleRowsWithKeys.some(({ rowKey }) => entries[rowKey]?.type === 'service');
+  const tableColumnGroups = hasVisibleService
+    ? columnGroups.map(group => ({
+      ...group,
+      columns: group.columns.flatMap(column =>
+        column.key === 'servicoDespachante' ? [column, DEPARTMENT_COLUMN] : [column],
+      ),
+    }))
+    : columnGroups;
+  const tableColumnCount = tableColumnGroups.reduce((total, group) => total + group.columns.length, 0);
+  const brandDepartments = departments.filter(department => department.brands.includes(marca));
   const categoryServices = services.filter(service => service.category === category);
   const editingItem = editingRowKey === null
     ? undefined
@@ -1134,12 +1203,12 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
         <table aria-label="Controle de recebimento" className="min-w-[2200px] w-full text-xs border-collapse">
           <thead className="sticky top-0 z-10">
             <tr>
-              <th colSpan={COLUMN_COUNT} className="border-b border-violet-800 bg-violet-700 px-3 py-2 text-center text-sm font-bold text-white">
+              <th colSpan={tableColumnCount} className="border-b border-violet-800 bg-violet-700 px-3 py-2 text-center text-sm font-bold text-white">
                 Demonstrativo Despachante - Veículos {titleCategory} {MARCA_LABEL[marca]}
               </th>
             </tr>
             <tr>
-              {columnGroups.map((group, index) => (
+              {tableColumnGroups.map((group, index) => (
                 <th
                   key={`${group.label}-${index}`}
                   colSpan={group.columns.length}
@@ -1150,7 +1219,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               ))}
             </tr>
             <tr>
-              {columnGroups.flatMap(group => group.columns).map((column, index) => (
+              {tableColumnGroups.flatMap(group => group.columns).map((column, index) => (
                 <th
                   key={`${column.key}-${index}`}
                   className={`${columnWidthClass(column.key, category)} border border-slate-200 px-3 py-2 text-center font-semibold ${
@@ -1167,7 +1236,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           <tbody>
             {visibleRowsWithKeys.length === 0 && (
               <tr>
-                <td colSpan={COLUMN_COUNT} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={tableColumnCount} className="px-4 py-8 text-center text-slate-400">
                   Nenhum registro visível no Controle de Recebimento.
                 </td>
               </tr>
@@ -1226,6 +1295,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                 clearAmountDraft(rowKey);
                 if (!value) {
                   updateSelection(rowKey, isSorana ? { type: 'none' } : undefined);
+                  updateDepartmentSelection(rowKey);
                 } else {
                   const service = services.find(item => `service:${item.id}` === value);
                   if (service) {
@@ -1234,6 +1304,9 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                       serviceId: service.id,
                       serviceName: service.name,
                     });
+                    if (selection?.type !== 'service' || selection.serviceId !== service.id) {
+                      updateDepartmentSelection(rowKey);
+                    }
                   }
                 }
               };
@@ -1245,6 +1318,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                 }
                 clearAmountDraft(rowKey);
                 updateSelection(rowKey, { type: 'amount', amount });
+                updateDepartmentSelection(rowKey);
               };
 
               return (
@@ -1257,7 +1331,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                       ? 'bg-white hover:bg-violet-200 focus-within:bg-violet-200 transition-colors'
                       : 'bg-slate-50 hover:bg-violet-200 focus-within:bg-violet-200 transition-colors'}
                 >
-                  {columnGroups.flatMap(group => group.columns).map((column, columnIndex) => (
+                  {tableColumnGroups.flatMap(group => group.columns).map((column, columnIndex) => (
                     <td
                       key={`${column.key}-${columnIndex}`}
                       className={`${columnWidthClass(column.key, category)} border border-slate-200 px-3 py-1.5 whitespace-nowrap ${
@@ -1310,6 +1384,20 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                             <Trash2 className="h-3 w-3" /> Excluir
                           </button>
                         </div>
+                      ) : column.key === 'departamento' ? (
+                        selection?.type === 'service' ? (
+                          <select
+                            aria-label={`Departamento de ${label}`}
+                            value={departmentSelections[rowKey] ?? ''}
+                            onChange={event => updateDepartmentSelection(rowKey, event.target.value)}
+                            className="min-w-36 rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                          >
+                            <option value="">Selecionar departamento</option>
+                            {brandDepartments.map(department => (
+                              <option key={department.id} value={department.id}>{department.name}</option>
+                            ))}
+                          </select>
+                        ) : null
                       ) : column.key === 'servicoDespachante'
                         && Object.prototype.hasOwnProperty.call(rowOverride ?? {}, 'servicoDespachante') ? (
                         cellValue(row, column)
@@ -1400,7 +1488,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           </tbody>
           <tfoot>
             <tr className="border-t-2 border-violet-300 bg-violet-50 font-bold text-violet-900">
-              {columnGroups.flatMap(group => group.columns).map((column, index) => {
+              {tableColumnGroups.flatMap(group => group.columns).map((column, index) => {
                 const total = columnTotal(visibleRows, column);
                 const keepBlank = category === 'usados' && column.key === 'outrosRecebidos';
                 return (

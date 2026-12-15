@@ -7,6 +7,7 @@ import { CadastroDepartamentoTab } from '../components/VendasBonificacoesDashboa
 import { CadastroVendedorTab } from '../components/VendasBonificacoesDashboard/ServicosDespachante/CadastroVendedorTab';
 import {
   getDespachanteClientCodeSelections,
+  getDespachanteDepartmentSelections,
   getDespachanteDepartments,
   getDespachanteReceiptRowActions,
   getDespachanteVendors,
@@ -17,6 +18,7 @@ import {
   getDespachanteWeek,
   saveDespachanteVendorSelections,
   saveDespachanteClientCodeSelections,
+  saveDespachanteDepartmentSelections,
   saveDespachanteDepartments,
   saveDespachanteReceiptRowActions,
   saveDespachanteReceivingEntries,
@@ -32,6 +34,7 @@ vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage',
   return {
     ...actual,
     getDespachanteClientCodeSelections: vi.fn(),
+    getDespachanteDepartmentSelections: vi.fn(),
     getDespachanteDepartments: vi.fn(),
     getDespachanteReceiptRowActions: vi.fn(),
     getDespachanteReceivingEntries: vi.fn(),
@@ -43,6 +46,7 @@ vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage',
     saveDespachanteReceivingEntries: vi.fn(),
     saveDespachanteVendorSelections: vi.fn(),
     saveDespachanteClientCodeSelections: vi.fn(),
+    saveDespachanteDepartmentSelections: vi.fn(),
     saveDespachanteDepartments: vi.fn(),
     saveDespachanteReceiptRowActions: vi.fn(),
     saveDespachanteServices: vi.fn(),
@@ -66,6 +70,8 @@ const getVendorSelectionsMock = vi.mocked(getDespachanteVendorSelections);
 const saveVendorSelectionsMock = vi.mocked(saveDespachanteVendorSelections);
 const getClientCodeSelectionsMock = vi.mocked(getDespachanteClientCodeSelections);
 const saveClientCodeSelectionsMock = vi.mocked(saveDespachanteClientCodeSelections);
+const getDepartmentSelectionsMock = vi.mocked(getDespachanteDepartmentSelections);
+const saveDepartmentSelectionsMock = vi.mocked(saveDespachanteDepartmentSelections);
 const getRowActionsMock = vi.mocked(getDespachanteReceiptRowActions);
 const saveRowActionsMock = vi.mocked(saveDespachanteReceiptRowActions);
 const saveServicesMock = vi.mocked(saveDespachanteServices);
@@ -125,10 +131,12 @@ beforeEach(() => {
   getEntriesMock.mockResolvedValue({});
   getVendorSelectionsMock.mockResolvedValue({});
   getClientCodeSelectionsMock.mockResolvedValue({});
+  getDepartmentSelectionsMock.mockResolvedValue({});
   getRowActionsMock.mockResolvedValue({ hiddenRows: {}, rowEdits: {}, addedRows: [] });
   saveEntriesMock.mockResolvedValue();
   saveVendorSelectionsMock.mockResolvedValue();
   saveClientCodeSelectionsMock.mockResolvedValue();
+  saveDepartmentSelectionsMock.mockResolvedValue();
   saveRowActionsMock.mockResolvedValue();
   saveServicesMock.mockResolvedValue();
   saveTaxRatesMock.mockResolvedValue();
@@ -369,6 +377,73 @@ describe('tabela de controle de recebimento', () => {
     }
     expect(screen.getByRole('columnheader', { name: 'Valores Evora Despachante' }).className)
       .toContain('whitespace-normal');
+  });
+
+  it('exibe departamentos da marca ao selecionar um serviço e persiste a escolha por linha', async () => {
+    getDepartmentsMock.mockResolvedValue([
+      { id: 'department-vw', name: 'Vendas VW', brands: ['vw'] },
+      { id: 'department-audi', name: 'Vendas Audi', brands: ['audi'] },
+    ]);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    expect(await screen.findByText('CLIENTE TESTE')).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Departamento' })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', {
+      name: 'Tipo de Serviço Despachante para CLIENTE TESTE',
+    }), { target: { value: 'service:taxa-extra' } });
+
+    const departmentSelect = await screen.findByRole('combobox', {
+      name: 'Departamento de CLIENTE TESTE',
+    });
+    expect(screen.getByRole('columnheader', { name: 'Departamento' })).toBeTruthy();
+    expect(within(departmentSelect).getByRole('option', { name: 'Vendas VW' })).toBeTruthy();
+    expect(within(departmentSelect).queryByRole('option', { name: 'Vendas Audi' })).toBeNull();
+    fireEvent.change(departmentSelect, { target: { value: 'department-vw' } });
+
+    await waitFor(() => expect(saveDepartmentSelectionsMock).toHaveBeenLastCalledWith(
+      'novos',
+      2026,
+      12,
+      2,
+      'vw',
+      expect.objectContaining({
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': 'department-vw',
+      }),
+    ));
+  });
+
+  it('copia o departamento selecionado ao copiar uma linha com serviço cadastrado', async () => {
+    getDepartmentsMock.mockResolvedValue([
+      { id: 'department-vw', name: 'Vendas VW', brands: ['vw'] },
+    ]);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Adicionar linha abaixo de CLIENTE TESTE' }));
+    await screen.findByRole('button', { name: 'Copiar dados da linha superior para 2' });
+    fireEvent.change(screen.getByRole('combobox', {
+      name: 'Tipo de Serviço Despachante para CLIENTE TESTE',
+    }), { target: { value: 'service:taxa-extra' } });
+    const sourceDepartmentSelect = await screen.findByRole('combobox', {
+      name: 'Departamento de CLIENTE TESTE',
+    });
+    fireEvent.change(sourceDepartmentSelect, { target: { value: 'department-vw' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar dados da linha superior para 2' }));
+
+    await waitFor(() => expect(screen.getAllByRole('combobox', {
+      name: 'Departamento de CLIENTE TESTE',
+    })).toHaveLength(2));
+    const departmentSelects = screen.getAllByRole('combobox', {
+      name: 'Departamento de CLIENTE TESTE',
+    });
+    const targetDepartmentSelect = departmentSelects[1];
+    await waitFor(() => expect(targetDepartmentSelect).toHaveValue('department-vw'));
+    await waitFor(() => {
+      const savedSelections = saveDepartmentSelectionsMock.mock.calls[
+        saveDepartmentSelectionsMock.mock.calls.length - 1
+      ]?.[5] ?? {};
+      expect(Object.values(savedSelections).filter(id => id === 'department-vw')).toHaveLength(2);
+    });
   });
 
   it('usa automaticamente o vendedor da única venda VW com o mesmo chassi', async () => {
@@ -740,9 +815,9 @@ describe('tabela de controle de recebimento', () => {
     row = screen.getByText('CLIENTE TESTE').closest('tr');
     expect(row).toBeTruthy();
     const receivedCells = within(row as HTMLElement).getAllByRole('cell');
-    expect(receivedCells[14].textContent).toContain('0,00');
     expect(receivedCells[15].textContent).toContain('0,00');
     expect(receivedCells[16].textContent).toContain('0,00');
+    expect(receivedCells[17].textContent).toContain('0,00');
     expect((amountInput as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByRole('textbox', { name: 'Valor do Serviço Despachante para CLIENTE TESTE' })).toHaveValue('');
   });

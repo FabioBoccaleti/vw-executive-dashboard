@@ -70,6 +70,7 @@ export type DespachanteReceivingSelection =
 
 export type DespachanteReceivingEntries = Record<string, DespachanteReceivingSelection>;
 export type DespachanteVendorSelections = Record<string, string>;
+export type DespachanteDepartmentSelections = Record<string, string>;
 export type DespachanteClientCodeSelections = Record<string, string>;
 export interface DespachanteReceiptAddedRow {
   id: string;
@@ -141,6 +142,14 @@ const clientCodeSelectionsKeyFor = (
   marca: DespachanteMarca,
 ) => `despachante:codigos-cliente:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
 
+const departmentSelectionsKeyFor = (
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+) => `despachante:departamentos-selecionados:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
+
 const receiptRowActionsKeyFor = (
   category: DespachanteCategory,
   year: number,
@@ -160,6 +169,7 @@ async function clearDespachanteWeekCustomizations(
     receivingKeyFor(category, year, month, week, marca),
     vendorSelectionsKeyFor(category, year, month, week, marca),
     clientCodeSelectionsKeyFor(category, year, month, week, marca),
+    departmentSelectionsKeyFor(category, year, month, week, marca),
     receiptRowActionsKeyFor(category, year, month, week, marca),
   ]);
   const deletedCustomizations = await Promise.all(customizationKeys.map(key => kvDelete(key)));
@@ -272,6 +282,31 @@ export async function saveDespachanteClientCodeSelections(
 ): Promise<void> {
   const saved = await kvSet(clientCodeSelectionsKeyFor(category, year, month, week, marca), selections);
   if (!saved) throw new Error('Não foi possível salvar os códigos de cliente selecionados.');
+}
+
+export async function getDespachanteDepartmentSelections(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+): Promise<DespachanteDepartmentSelections> {
+  return (await kvGet<DespachanteDepartmentSelections>(
+    departmentSelectionsKeyFor(category, year, month, week, marca),
+    { throwOnError: true },
+  )) ?? {};
+}
+
+export async function saveDespachanteDepartmentSelections(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+  marca: DespachanteMarca,
+  selections: DespachanteDepartmentSelections,
+): Promise<void> {
+  const saved = await kvSet(departmentSelectionsKeyFor(category, year, month, week, marca), selections);
+  if (!saved) throw new Error('Não foi possível salvar os departamentos selecionados.');
 }
 
 export async function getDespachanteReceiptRowActions(
