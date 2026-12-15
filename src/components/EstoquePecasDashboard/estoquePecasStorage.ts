@@ -17,6 +17,23 @@ export interface ImportedTable {
   rows: string[][];
 }
 
+export interface CompraEstoqueItem {
+  codigo: string;
+  descricao: string;
+  quantidade: number;
+  valorCusto: number;
+  tipoMovimento?: 'compra' | 'transferencia';
+}
+
+export interface CompraEstoqueImport {
+  marca: EstoquePecasMarcaId;
+  month: string;
+  fileName: string;
+  importedAt: number;
+  items: CompraEstoqueItem[];
+  missingCostCount: number;
+}
+
 /** Alias para a importação de inventário. */
 export type InventarioImport = ImportedTable;
 /** Alias para a importação de movimentação de itens. */
@@ -24,6 +41,7 @@ export type MovimentacaoImport = ImportedTable;
 
 const INVENTARIO_PREFIX = 'estoque_pecas:inventario:';
 const MOVIMENTACAO_PREFIX = 'estoque_pecas:movimentacao:';
+const COMPRAS_PREFIX = 'estoque_pecas:compras:';
 
 function inventarioKey(marca: EstoquePecasMarcaId, month: string): string {
   return `${INVENTARIO_PREFIX}${marca}:${month}`;
@@ -31,6 +49,10 @@ function inventarioKey(marca: EstoquePecasMarcaId, month: string): string {
 
 function movimentacaoKey(marca: EstoquePecasMarcaId, month: string): string {
   return `${MOVIMENTACAO_PREFIX}${marca}:${month}`;
+}
+
+function comprasKey(marca: EstoquePecasMarcaId, month: string): string {
+  return `${COMPRAS_PREFIX}${marca}:${month}`;
 }
 
 function configKey(marca: EstoquePecasMarcaId, month: string): string {
@@ -75,6 +97,21 @@ export async function getMovimentacao(
 
 export async function deleteMovimentacao(marca: EstoquePecasMarcaId, month: string): Promise<boolean> {
   return kvDelete(movimentacaoKey(marca, month));
+}
+
+export async function saveCompras(data: CompraEstoqueImport): Promise<boolean> {
+  return kvSet(comprasKey(data.marca, data.month), data);
+}
+
+export async function getCompras(
+  marca: EstoquePecasMarcaId,
+  month: string,
+): Promise<CompraEstoqueImport | null> {
+  return kvGet<CompraEstoqueImport>(comprasKey(marca, month));
+}
+
+export async function deleteCompras(marca: EstoquePecasMarcaId, month: string): Promise<boolean> {
+  return kvDelete(comprasKey(marca, month));
 }
 
 /** Extrai o mês ('YYYY-MM') do fim de uma chave de storage. */

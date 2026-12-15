@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { FolderInput, BarChart3 } from 'lucide-react';
+import { FolderInput, BarChart3, ShoppingCart } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { InventarioEstoqueTab } from './InventarioEstoqueTab';
 import { MovimentacaoItensTab } from './MovimentacaoItensTab';
 import { AnaliseEstoqueTab } from './AnaliseEstoqueTab';
+import { MovimentacaoCompraVendaTab } from './MovimentacaoCompraVendaTab';
 
 export interface EstoquePecasMarca {
   id: 'audi' | 'vw';
@@ -17,7 +18,7 @@ interface Props {
   onBack: () => void;
 }
 
-type MainTab = 'importacao' | 'analise';
+type MainTab = 'importacao' | 'analise' | 'compra-venda';
 type ImportSubTab = 'inventario' | 'movimentacao';
 
 export function EstoquePecasDashboard({ marca, onBack }: Props) {
@@ -59,6 +60,14 @@ export function EstoquePecasDashboard({ marca, onBack }: Props) {
               <BarChart3 className="w-5 h-5" />
               Análise de Estoque
             </TabsTrigger>
+            <TabsTrigger
+              value="compra-venda"
+              className="gap-2 text-base px-5 py-2.5"
+              style={mainTab === 'compra-venda' ? { backgroundColor: marca.primary, color: '#fff' } : undefined}
+            >
+              <ShoppingCart className="w-5 h-5" />
+              Movimentação de Compra e Venda
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="importacao" className="mt-4">
@@ -91,6 +100,10 @@ export function EstoquePecasDashboard({ marca, onBack }: Props) {
 
           <TabsContent value="analise" className="mt-4">
             <AnaliseEstoqueTab marca={marca} />
+          </TabsContent>
+
+          <TabsContent value="compra-venda" className="mt-4">
+            <MovimentacaoCompraVendaTab marca={marca} />
           </TabsContent>
         </Tabs>
       </div>
