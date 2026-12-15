@@ -142,6 +142,25 @@ const receiptRowActionsKeyFor = (
   marca: DespachanteMarca,
 ) => `despachante:acoes-linhas:${category}:${year}:M${mm(month)}:S${week}:${marca}`;
 
+async function clearDespachanteWeekCustomizations(
+  category: DespachanteCategory,
+  year: number,
+  month: number,
+  week: number,
+): Promise<void> {
+  const brands: DespachanteMarca[] = ['vw', 'audi'];
+  const customizationKeys = brands.flatMap(marca => [
+    receivingKeyFor(category, year, month, week, marca),
+    vendorSelectionsKeyFor(category, year, month, week, marca),
+    clientCodeSelectionsKeyFor(category, year, month, week, marca),
+    receiptRowActionsKeyFor(category, year, month, week, marca),
+  ]);
+  const deletedCustomizations = await Promise.all(customizationKeys.map(key => kvDelete(key)));
+  if (deletedCustomizations.some(deleted => !deleted)) {
+    throw new Error(`Não foi possível remover as personalizações da Semana ${week}.`);
+  }
+}
+
 export async function getDespachanteServices(): Promise<DespachanteServiceOption[]> {
   const stored = await kvGet<StoredDespachanteServiceOption[]>(DESPACHANTE_SERVICES_KEY, { throwOnError: true });
   return (stored ?? []).map(service => ({
@@ -284,6 +303,7 @@ export async function setDespachanteWeek(data: DespachanteWeekData) {
   if (existing) {
     throw new Error(`A Semana ${data.week} já possui dados importados. Remova os dados da semana antes de importar novamente.`);
   }
+  await clearDespachanteWeekCustomizations(data.category, data.year, data.month, data.week);
   const saved = await kvSet(key, data);
   if (!saved) throw new Error(`Não foi possível salvar os dados da Semana ${data.week}.`);
 }
@@ -294,6 +314,7 @@ export async function deleteDespachanteWeek(
   month: number,
   week: number,
 ) {
+  await clearDespachanteWeekCustomizations(category, year, month, week);
   const deleted = await kvDelete(keyFor(category, year, month, week));
   if (!deleted) throw new Error(`Não foi possível remover os dados da Semana ${week}.`);
 }

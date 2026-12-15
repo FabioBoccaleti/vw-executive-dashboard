@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { kvGet, kvSet } from '@/lib/kvClient';
+import { kvDelete, kvGet, kvSet } from '@/lib/kvClient';
 import {
+  deleteDespachanteWeek,
   getDespachanteClientCodeSelections,
   getDespachanteReceiptRowActions,
   getDespachanteServices,
@@ -29,9 +30,33 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(kvGet).mockResolvedValue(null);
   vi.mocked(kvSet).mockResolvedValue(true);
+  vi.mocked(kvDelete).mockResolvedValue(true);
 });
 
 describe('catálogo de serviços de despachante', () => {
+  it('remove as personalizações de VW e Audi antes de excluir a semana importada', async () => {
+    await deleteDespachanteWeek('novos', 2026, 12, 3);
+
+    expect(kvDelete).toHaveBeenNthCalledWith(1, 'despachante:recebimento:novos:2026:M12:S3:vw');
+    expect(kvDelete).toHaveBeenNthCalledWith(2, 'despachante:vendedores:novos:2026:M12:S3:vw');
+    expect(kvDelete).toHaveBeenNthCalledWith(3, 'despachante:codigos-cliente:novos:2026:M12:S3:vw');
+    expect(kvDelete).toHaveBeenNthCalledWith(4, 'despachante:acoes-linhas:novos:2026:M12:S3:vw');
+    expect(kvDelete).toHaveBeenNthCalledWith(5, 'despachante:recebimento:novos:2026:M12:S3:audi');
+    expect(kvDelete).toHaveBeenNthCalledWith(6, 'despachante:vendedores:novos:2026:M12:S3:audi');
+    expect(kvDelete).toHaveBeenNthCalledWith(7, 'despachante:codigos-cliente:novos:2026:M12:S3:audi');
+    expect(kvDelete).toHaveBeenNthCalledWith(8, 'despachante:acoes-linhas:novos:2026:M12:S3:audi');
+    expect(kvDelete).toHaveBeenNthCalledWith(9, 'despachante:novos:2026:M12:S3');
+  });
+
+  it('preserva a semana importada se alguma personalização não puder ser removida', async () => {
+    vi.mocked(kvDelete).mockResolvedValueOnce(false);
+
+    await expect(deleteDespachanteWeek('usados', 2026, 12, 2))
+      .rejects.toThrow('Não foi possível remover as personalizações da Semana 2.');
+
+    expect(kvDelete).toHaveBeenCalledTimes(8);
+  });
+
   it('não sobrescreve uma semana que já possui dados importados', async () => {
     const week = {
       category: 'novos' as const,
@@ -47,7 +72,27 @@ describe('catálogo de serviços de despachante', () => {
     await expect(setDespachanteWeek(week))
       .rejects.toThrow('já possui dados importados');
 
+    expect(kvDelete).not.toHaveBeenCalled();
     expect(kvSet).not.toHaveBeenCalled();
+  });
+
+  it('limpa personalizações antigas antes de salvar a semana reimportada', async () => {
+    const week = {
+      category: 'novos' as const,
+      year: 2026,
+      month: 12,
+      week: 3,
+      fileName: 'semana.xlsx',
+      importedAt: '2026-12-14T12:00:00.000Z',
+      marcas: [],
+    };
+
+    await setDespachanteWeek(week);
+
+    expect(kvDelete).toHaveBeenCalledTimes(8);
+    expect(kvSet).toHaveBeenCalledWith('despachante:novos:2026:M12:S3', week);
+    expect(Math.max(...vi.mocked(kvDelete).mock.invocationCallOrder))
+      .toBeLessThan(vi.mocked(kvSet).mock.invocationCallOrder[0]);
   });
 
   it('persiste alíquotas globais e encontra uma vigência inclusiva entre anos', async () => {
