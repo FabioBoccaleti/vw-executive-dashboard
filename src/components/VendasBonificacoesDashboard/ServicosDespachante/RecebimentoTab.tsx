@@ -1263,7 +1263,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           currentRowActions={rowActionData}
         />
       </div>
-      <div className="overflow-auto max-h-[calc(100vh-360px)] rounded-lg border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-auto max-h-[calc(100dvh-220px)] rounded-lg border border-slate-200 bg-white shadow-sm">
         <table aria-label="Controle de recebimento" className="min-w-[2200px] w-full text-xs border-collapse">
           <thead className="sticky top-0 z-10">
             <tr>

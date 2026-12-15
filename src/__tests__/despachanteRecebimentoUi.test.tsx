@@ -362,7 +362,8 @@ describe('tabela de controle de recebimento', () => {
   it('exibe o layout com dados da semana e título conforme categoria e marca', async () => {
     render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
 
-    expect(await screen.findByRole('table', { name: 'Controle de recebimento' })).toBeTruthy();
+    const receiptTable = await screen.findByRole('table', { name: 'Controle de recebimento' });
+    expect(receiptTable.parentElement).toHaveClass('max-h-[calc(100dvh-220px)]');
     expect(screen.getByRole('columnheader', { name: 'Valores a Pagar' })).toBeTruthy();
     expect(screen.getByText('CLIENTE TESTE')).toBeTruthy();
     expect(screen.getByText('Demonstrativo Despachante - Veículos Novos VW')).toBeTruthy();
