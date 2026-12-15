@@ -537,24 +537,40 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       .then(([weekData, serviceOptions, registeredDepartments, savedTaxRates, registeredSellerOptions, savedEntries, savedVendors, savedClientCodes, savedDepartments, savedRowActions, centralSalesRows]) => {
         if (!cancelled) {
         let updatedEntries = savedEntries;
+        let updatedDepartmentSelections = savedDepartments;
         const stockService = category === 'usados'
           ? serviceOptions.find(service => service.category === category && normalize(service.name) === 'estoque')
           : undefined;
         const brandData = weekData?.marcas.find(item => item.marca === marca);
+        const usedDepartment = registeredDepartments.find(department =>
+          normalize(department.name) === 'usados' && department.brands.includes(marca),
+        );
         if (stockService && brandData) {
           getDespachanteReceiptRowKeys(brandData.rows).forEach((rowKey, index) => {
             const rowEdit = savedRowActions.rowEdits[rowKey];
             const importedClient = mapControleRecebimentoRow(brandData.rows[index], category).cliente;
             const client = typeof rowEdit?.cliente === 'string' ? rowEdit.cliente : importedClient;
-            if (!isSoranaClient(client)
-              || updatedEntries[rowKey] !== undefined
-              || (rowEdit && 'servicoDespachante' in rowEdit)) return;
-            if (updatedEntries === savedEntries) updatedEntries = { ...savedEntries };
-            updatedEntries[rowKey] = {
-              type: 'service',
-              serviceId: stockService.id,
-              serviceName: stockService.name,
-            };
+            if (!isSoranaClient(client)) return;
+            if (updatedEntries[rowKey] === undefined && !(rowEdit && 'servicoDespachante' in rowEdit)) {
+              if (updatedEntries === savedEntries) updatedEntries = { ...savedEntries };
+              updatedEntries[rowKey] = {
+                type: 'service',
+                serviceId: stockService.id,
+                serviceName: stockService.name,
+              };
+            }
+            const selection = updatedEntries[rowKey];
+            if (
+              usedDepartment
+              && selection?.type === 'service'
+              && selection.serviceId === stockService.id
+              && !updatedDepartmentSelections[rowKey]
+            ) {
+              if (updatedDepartmentSelections === savedDepartments) {
+                updatedDepartmentSelections = { ...savedDepartments };
+              }
+              updatedDepartmentSelections[rowKey] = usedDepartment.id;
+            }
           });
         }
           setData(weekData);
@@ -564,9 +580,12 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           setRegisteredVendors(registeredSellerOptions);
           setEntries(updatedEntries);
           if (updatedEntries !== savedEntries) persistEntries(updatedEntries);
+          setDepartmentSelections(updatedDepartmentSelections);
+          if (updatedDepartmentSelections !== savedDepartments) {
+            persistDepartmentSelectionData(updatedDepartmentSelections);
+          }
           setVendorSelections(savedVendors);
           setClientCodeSelections(savedClientCodes);
-          setDepartmentSelections(savedDepartments);
           setRowActionData(savedRowActions);
           setSalesRows(centralSalesRows);
         }
@@ -1349,8 +1368,19 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                       serviceId: service.id,
                       serviceName: service.name,
                     });
-                    if (selection?.type !== 'service' || selection.serviceId !== service.id) {
-                      updateDepartmentSelection(rowKey);
+                    const usedDepartment = category === 'usados'
+                      && isSorana
+                      && normalize(service.name) === 'estoque'
+                      ? departments.find(department =>
+                        normalize(department.name) === 'usados' && department.brands.includes(marca),
+                      )
+                      : undefined;
+                    if (
+                      selection?.type !== 'service'
+                      || selection.serviceId !== service.id
+                      || !departmentSelections[rowKey]
+                    ) {
+                      updateDepartmentSelection(rowKey, usedDepartment?.id);
                     }
                   }
                 }

@@ -853,6 +853,9 @@ describe('tabela de controle de recebimento', () => {
         { id: 'estoque', name: 'Estoque', category: 'usados' },
         { id: 'cortesia', name: 'Cortesia', category: 'usados' },
       ]);
+      getDepartmentsMock.mockResolvedValue([
+        { id: `used-${marca}`, name: 'Usados', brands: [marca] },
+      ]);
       if (marca === 'vw') {
         loadVendasResultadoRowsMock.mockResolvedValue([
           makeVendasRow('CHASSI123', 'Vendedor da Central'),
@@ -872,6 +875,11 @@ describe('tabela de controle de recebimento', () => {
         name: 'Tipo de Serviço Despachante para SORANA COMERCIAL E IMPORTADORA LTDA',
       });
       expect(serviceSelect).toHaveValue('service:estoque');
+      const departmentLabel = 'Departamento de SORANA COMERCIAL E IMPORTADORA LTDA';
+      await waitFor(() => expect(screen.getByRole('combobox', {
+        name: departmentLabel,
+      })).toHaveValue(`used-${marca}`));
+      const departmentSelect = screen.getByRole('combobox', { name: departmentLabel });
       await waitFor(() => expect(saveEntriesMock).toHaveBeenLastCalledWith(
         'usados',
         2026,
@@ -884,6 +892,16 @@ describe('tabela de controle de recebimento', () => {
             serviceId: 'estoque',
             serviceName: 'Estoque',
           },
+        }),
+      ));
+      await waitFor(() => expect(saveDepartmentSelectionsMock).toHaveBeenLastCalledWith(
+        'usados',
+        2026,
+        12,
+        2,
+        marca,
+        expect.objectContaining({
+          'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': `used-${marca}`,
         }),
       ));
 
@@ -902,6 +920,7 @@ describe('tabela de controle de recebimento', () => {
           },
         }),
       ));
+      expect(departmentSelect).toHaveValue('');
 
       fireEvent.change(serviceSelect, { target: { value: '' } });
       await waitFor(() => expect(saveEntriesMock).toHaveBeenLastCalledWith(
@@ -915,8 +934,68 @@ describe('tabela de controle de recebimento', () => {
         }),
       ));
       expect(serviceSelect).toHaveValue('');
+
+      fireEvent.change(screen.getByRole('combobox', {
+        name: 'Tipo de Serviço Despachante para SORANA COMERCIAL E IMPORTADORA LTDA',
+      }), { target: { value: 'service:estoque' } });
+      await waitFor(() => expect(screen.getByRole('combobox', {
+        name: 'Departamento de SORANA COMERCIAL E IMPORTADORA LTDA',
+      })).toHaveValue(`used-${marca}`));
     },
   );
+
+  it('não preenche automaticamente Usados para Estoque em um cliente que não é Sorana', async () => {
+    getWeekMock.mockResolvedValue(makeWeekData('usados'));
+    getServicesMock.mockResolvedValue([
+      { id: 'estoque', name: 'Estoque', category: 'usados' },
+    ]);
+    getDepartmentsMock.mockResolvedValue([
+      { id: 'department-used', name: 'Usados', brands: ['vw'] },
+    ]);
+    getEntriesMock.mockResolvedValue({
+      'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': {
+        type: 'service',
+        serviceId: 'estoque',
+        serviceName: 'Estoque',
+      },
+    });
+
+    render(<RecebimentoTab category="usados" year={2026} month={12} week={2} marca="vw" />);
+
+    const departmentSelect = await screen.findByRole('combobox', {
+      name: 'Departamento de CLIENTE TESTE',
+    });
+    expect(departmentSelect).toHaveValue('');
+    expect(saveDepartmentSelectionsMock).not.toHaveBeenCalled();
+  });
+
+  it('não preenche automaticamente Usados para outro serviço do cliente Sorana', async () => {
+    const weekData = makeWeekData('usados');
+    weekData.marcas[0].rows[0].NOME = 'SORANA COMERCIAL E IMPORTADORA LTDA';
+    getWeekMock.mockResolvedValue(weekData);
+    getServicesMock.mockResolvedValue([
+      { id: 'estoque', name: 'Estoque', category: 'usados' },
+      { id: 'cortesia', name: 'Cortesia', category: 'usados' },
+    ]);
+    getDepartmentsMock.mockResolvedValue([
+      { id: 'department-used', name: 'Usados', brands: ['vw'] },
+    ]);
+    getEntriesMock.mockResolvedValue({
+      'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': {
+        type: 'service',
+        serviceId: 'cortesia',
+        serviceName: 'Cortesia',
+      },
+    });
+
+    render(<RecebimentoTab category="usados" year={2026} month={12} week={2} marca="vw" />);
+
+    const departmentSelect = await screen.findByRole('combobox', {
+      name: 'Departamento de SORANA COMERCIAL E IMPORTADORA LTDA',
+    });
+    expect(departmentSelect).toHaveValue('');
+    expect(saveDepartmentSelectionsMock).not.toHaveBeenCalled();
+  });
 
   it('não preseleciona Estoque se o serviço não estiver cadastrado para Usados', async () => {
     const weekData = makeWeekData('usados');
