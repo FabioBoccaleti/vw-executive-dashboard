@@ -1,0 +1,275 @@
+import ExcelJS from 'exceljs';
+import { saveAs } from 'file-saver';
+import type { EstoquePecasMarca } from './EstoquePecasDashboard';
+import type { CompraEstoqueItem } from './estoquePecasStorage';
+import type { CompraVendaResult } from './estoqueCompraVenda';
+
+const HEADER_COLOR = 'FF1F3864';
+const LIGHT_FILL = 'FFF1F5F9';
+const BORDER_COLOR = 'FFE2E8F0';
+const CURRENCY_FORMAT = 'R$ #,##0.00;[Red]-R$ #,##0.00';
+const QUANTITY_FORMAT = '#,##0.###';
+const DATE_FORMAT = 'dd/mm/yyyy';
+
+interface ExportParams {
+  marca: EstoquePecasMarca;
+  month: string;
+  periodStart: string;
+  periodEnd: string;
+  result: CompraVendaResult;
+  movements: CompraEstoqueItem[];
+}
+
+function border(): Partial<ExcelJS.Borders> {
+  const side = { style: 'thin' as const, color: { argb: BORDER_COLOR } };
+  return { top: side, bottom: side, left: side, right: side };
+}
+
+function styleTitle(ws: ExcelJS.Worksheet, title: string, columns: number) {
+  ws.mergeCells(1, 1, 1, columns);
+  const cell = ws.getCell(1, 1);
+  cell.value = title;
+  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_COLOR } };
+  cell.font = { color: { argb: 'FFFFFFFF' }, bold: true, size: 12 };
+  cell.alignment = { vertical: 'middle' };
+  ws.getRow(1).height = 25;
+
+  ws.mergeCells(2, 1, 2, columns);
+  ws.getCell(2, 1).value = 'Valores de custo; vendas calculadas pela variação do estoque no período.';
+  ws.getCell(2, 1).font = { italic: true, color: { argb: 'FF64748B' }, size: 9 };
+}
+
+function styleHeader(row: ExcelJS.Row) {
+  row.height = 24;
+  row.eachCell((cell) => {
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_COLOR } };
+    cell.font = { color: { argb: 'FFFFFFFF' }, bold: true, size: 10 };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    cell.border = border();
+  });
+}
+
+function styleDataRow(row: ExcelJS.Row) {
+  row.eachCell((cell) => {
+    cell.border = border();
+    cell.alignment = { ...cell.alignment, vertical: 'middle' };
+  });
+}
+
+function styleTotal(row: ExcelJS.Row) {
+  row.font = { bold: true };
+  row.eachCell((cell) => {
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: LIGHT_FILL } };
+    cell.border = border();
+  });
+}
+
+function setNumericFormats(row: ExcelJS.Row, currencyColumns: number[], quantityColumns: number[]) {
+  for (const column of currencyColumns) {
+    row.getCell(column).numFmt = CURRENCY_FORMAT;
+    row.getCell(column).alignment = { horizontal: 'right' };
+  }
+  for (const column of quantityColumns) {
+    row.getCell(column).numFmt = QUANTITY_FORMAT;
+    row.getCell(column).alignment = { horizontal: 'right' };
+  }
+}
+
+function dateValue(value: string | undefined): Date | string {
+  if (!value) return '';
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function status(item: CompraVendaResult['itens'][number]): string {
+  if (item.quantidadeDivergente < 0 || item.valorDivergente < 0) return 'Verificar diferença';
+  if (item.quantidadeVendida > 0) return 'Teve saída líquida';
+  if (item.quantidadeComprada > 0) return 'Comprado no período';
+  return 'Sem venda líquida';
+}
+
+function setFilterAndFreeze(ws: ExcelJS.Worksheet, lastRow: number, lastColumn: number) {
+  const endColumn = ws.getColumn(lastColumn).letter;
+  ws.autoFilter = { from: 'A4', to: `${endColumn}${lastRow}` };
+  ws.views = [{ state: 'frozen', xSplit: 2, ySplit: 4, topLeftCell: 'C5' }];
+}
+
+async function download(workbook: ExcelJS.Workbook, fileName: string) {
+  const buffer = await workbook.xlsx.writeBuffer();
+  saveAs(new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  }), fileName);
+}
+
+export async function exportCompraVendaExcel({
+  marca,
+  month,
+  periodStart,
+  periodEnd,
+  result,
+  movements,
+}: ExportParams) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Sorana Executive Dashboard';
+  workbook.created = new Date();
+
+  buildBoughtVsStockSheet(workbook, result, periodStart, periodEnd);
+  buildCurrentStockSheet(workbook, result, periodStart, periodEnd);
+  buildInvoiceSheet(workbook, movements, periodStart, periodEnd);
+
+  const safeBrand = marca.name.replace(/[^\w-]+/g, '_');
+  await download(workbook, `Estoque_x_Compras_${safeBrand}_${month}.xlsx`);
+}
+
+function buildBoughtVsStockSheet(
+  workbook: ExcelJS.Workbook,
+  result: CompraVendaResult,
+  periodStart: string,
+  periodEnd: string,
+) {
+  const ws = workbook.addWorksheet('Comprado x Estoque', { properties: { tabColor: { argb: HEADER_COLOR } } });
+  ws.columns = [
+    { width: 20 }, { width: 38 }, { width: 12 }, { width: 14 },
+    { width: 15 }, { width: 17 }, { width: 14 }, { width: 15 },
+    { width: 16 }, { width: 17 }, { width: 15 }, { width: 17 },
+    { width: 15 }, { width: 17 }, { width: 15 }, { width: 17 }, { width: 25 },
+  ];
+
+  styleTitle(ws, `Comprado x Estoque — ${periodStart} a ${periodEnd}`, 17);
+  ws.addRow([]);
+  const header = ws.addRow([
+    'Código', 'Descrição', 'Linhas NF', 'Última entrada',
+    'Estoque anterior (qtde)', 'Valor anterior',
+    'Comprado (qtde)', 'Custo da compra',
+    'Transferido (qtde)', 'Custo transferências',
+    'Estoque atual (qtde)', 'Valor em estoque',
+    'Vendido líquido (qtde)', 'Custo venda líquida',
+    'Divergência (qtde)', 'Divergência (valor)', 'Situação',
+  ]);
+  styleHeader(header);
+
+  for (const item of result.itens) {
+    const row = ws.addRow([
+      item.codigo,
+      item.descricao,
+      item.linhasNF,
+      dateValue(item.ultimaEntrada ?? undefined),
+      item.estoqueAnterior,
+      item.valorEstoqueAnterior,
+      item.quantidadeComprada,
+      item.valorComprado,
+      item.quantidadeTransferida,
+      item.valorTransferido,
+      item.estoqueAtual,
+      item.valorEstoqueAtual,
+      item.quantidadeVendida,
+      item.valorVendido,
+      item.quantidadeDivergente,
+      item.valorDivergente,
+      status(item),
+    ]);
+    setNumericFormats(row, [6, 8, 10, 12, 14, 16], [3, 5, 7, 9, 11, 13, 15]);
+    row.getCell(4).numFmt = DATE_FORMAT;
+    styleDataRow(row);
+  }
+
+  const lastRow = ws.rowCount;
+  if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 17);
+}
+
+function buildCurrentStockSheet(
+  workbook: ExcelJS.Workbook,
+  result: CompraVendaResult,
+  periodStart: string,
+  periodEnd: string,
+) {
+  const ws = workbook.addWorksheet('Estoque atual', { properties: { tabColor: { argb: HEADER_COLOR } } });
+  ws.columns = [
+    { width: 20 }, { width: 38 }, { width: 16 }, { width: 17 },
+    { width: 15 }, { width: 17 }, { width: 15 }, { width: 17 },
+    { width: 15 }, { width: 17 }, { width: 15 }, { width: 17 },
+    { width: 15 }, { width: 17 }, { width: 15 }, { width: 17 },
+  ];
+  styleTitle(ws, `Posição de estoque — movimentação de ${periodStart} a ${periodEnd}`, 16);
+  ws.addRow([]);
+  const header = ws.addRow([
+    'Código', 'Descrição',
+    'Estoque anterior (qtde)', 'Valor estoque anterior',
+    'Comprado (qtde)', 'Custo das compras',
+    'Transferido (qtde)', 'Custo transferências',
+    'Estoque atual (qtde)', 'Valor em estoque',
+    'Vendido líquido (qtde)', 'Custo venda líquida',
+    'Divergência (qtde)', 'Divergência (valor)',
+    'Linhas NF', 'Última entrada',
+  ]);
+  styleHeader(header);
+
+  for (const item of result.itens) {
+    const row = ws.addRow([
+      item.codigo,
+      item.descricao,
+      item.estoqueAnterior,
+      item.valorEstoqueAnterior,
+      item.quantidadeComprada,
+      item.valorComprado,
+      item.quantidadeTransferida,
+      item.valorTransferido,
+      item.estoqueAtual,
+      item.valorEstoqueAtual,
+      item.quantidadeVendida,
+      item.valorVendido,
+      item.quantidadeDivergente,
+      item.valorDivergente,
+      item.linhasNF,
+      dateValue(item.ultimaEntrada ?? undefined),
+    ]);
+    setNumericFormats(row, [4, 6, 8, 10, 12, 14], [3, 5, 7, 9, 11, 13, 15]);
+    row.getCell(16).numFmt = DATE_FORMAT;
+    styleDataRow(row);
+  }
+
+  const lastRow = ws.rowCount;
+  if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 16);
+}
+
+function buildInvoiceSheet(
+  workbook: ExcelJS.Workbook,
+  movements: CompraEstoqueItem[],
+  periodStart: string,
+  periodEnd: string,
+) {
+  const ws = workbook.addWorksheet('Compras NFs', { properties: { tabColor: { argb: HEADER_COLOR } } });
+  ws.columns = [
+    { width: 14 }, { width: 14 }, { width: 40 }, { width: 18 }, { width: 38 },
+    { width: 32 }, { width: 14 }, { width: 17 }, { width: 18 }, { width: 18 }, { width: 22 },
+  ];
+  styleTitle(ws, `Compras e transferências — ${periodStart} a ${periodEnd}`, 11);
+  ws.addRow([]);
+  const header = ws.addRow([
+    'Entrada', 'NF', 'Fornecedor', 'Movimento', 'Código', 'Operação',
+    'Descrição', 'Quantidade', 'Valor unit. NF', 'Valor mercadoria', 'Custo da compra',
+  ]);
+  styleHeader(header);
+
+  for (const movement of movements) {
+    const row = ws.addRow([
+      dateValue(movement.dataEntrada),
+      movement.numeroNota ?? '',
+      movement.fornecedor ?? '',
+      movement.tipoMovimento === 'transferencia' ? 'Transferência' : 'Compra',
+      movement.codigo,
+      movement.nomeTransacao ?? '',
+      movement.descricao,
+      movement.quantidade,
+      movement.valorUnitario ?? 0,
+      movement.valorMercadoria ?? 0,
+      movement.valorCusto,
+    ]);
+    row.getCell(1).numFmt = DATE_FORMAT;
+    setNumericFormats(row, [9, 10, 11], [8]);
+    styleDataRow(row);
+  }
+
+  const lastRow = ws.rowCount;
+  if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 11);
+}

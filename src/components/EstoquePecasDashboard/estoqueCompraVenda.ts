@@ -9,6 +9,10 @@ export interface ParsedCompraReport {
 export interface CompraVendaItem {
   codigo: string;
   descricao: string;
+  linhasNF: number;
+  ultimaEntrada: string | null;
+  detalhesCompras: CompraEstoqueItem[];
+  detalhesTransferencias: CompraEstoqueItem[];
   estoqueAnterior: number;
   valorEstoqueAnterior: number;
   quantidadeComprada: number;
@@ -80,6 +84,12 @@ function monthFromDate(raw: string): string {
   return `${year}-${String(month).padStart(2, '0')}`;
 }
 
+function isoDateFromReportDate(raw: string): string {
+  const [day, month, year] = raw.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})/)?.slice(1) ?? [];
+  if (!day || !month || !year) throw new Error(`Data de entrada inválida no relatório: "${raw}".`);
+  return `${year}-${month}-${day}`;
+}
+
 function detectBrand(transactionName: string): EstoquePecasMarcaId | null {
   const name = normalizeHeader(transactionName);
   if (name.includes('AUDI')) return 'audi';
@@ -106,12 +116,16 @@ export function parseCompraReport(content: string, month: string): ParsedCompraR
   const dateIndex = requiredColumn(documentHeaders, ['DTA_ENTRADA_SAIDA'], 'DTA_ENTRADA_SAIDA');
   const transactionNameIndex = requiredColumn(documentHeaders, ['NOME_TIPO_TRANSACAO'], 'NOME_TIPO_TRANSACAO');
   const transactionCodeIndex = requiredColumn(documentHeaders, ['TIPO_TRANSACAO'], 'TIPO_TRANSACAO');
+  const invoiceIndex = findColumn(documentHeaders, ['NUMERO_NOTA_FISCAL']);
+  const supplierIndex = findColumn(documentHeaders, ['NOME_CLIENTE']);
   const itemTypeIndex = requiredColumn(itemHeaders, ['TIPO'], 'TIPO');
   const codeIndex = requiredColumn(itemHeaders, ['CODIGO'], 'CODIGO');
   const descriptionIndex = requiredColumn(itemHeaders, ['DESCRICAO'], 'DESCRICAO');
   const quantityIndex = requiredColumn(itemHeaders, ['QTDE'], 'QTDE');
   const costIndex = requiredColumn(itemHeaders, ['CUSTO_MEDIO'], 'CUSTO_MEDIO');
   const directionIndex = requiredColumn(itemHeaders, ['TIPO_E_S'], 'TIPO_E_S');
+  const unitValueIndex = findColumn(itemHeaders, ['VAL_UNITARIO']);
+  const merchandiseValueIndex = findColumn(itemHeaders, ['VAL_TOTAL']);
 
   const detectedBrands = new Set<EstoquePecasMarcaId>();
   const items: CompraEstoqueItem[] = [];
@@ -158,14 +172,22 @@ export function parseCompraReport(content: string, month: string): ParsedCompraR
     const sign = direction === 'E' ? 1 : -1;
     const rawCost = itemFields[costIndex] ?? '';
     if (!rawCost.trim()) missingCostCount += 1;
-    const unitCost = parsePtNumber(rawCost);
+    const lineCost = parsePtNumber(rawCost);
+    const rawUnitValue = unitValueIndex < 0 ? '' : itemFields[unitValueIndex] ?? '';
+    const rawMerchandiseValue = merchandiseValueIndex < 0 ? '' : itemFields[merchandiseValueIndex] ?? '';
 
     items.push({
       codigo,
       descricao: itemFields[descriptionIndex] ?? '',
       quantidade: sign * quantity,
-      valorCusto: sign * quantity * unitCost,
+      valorCusto: sign * lineCost,
       tipoMovimento: isTransfer ? 'transferencia' : 'compra',
+      dataEntrada: isoDateFromReportDate(currentDocument[dateIndex] ?? ''),
+      numeroNota: invoiceIndex < 0 ? '' : currentDocument[invoiceIndex] ?? '',
+      fornecedor: supplierIndex < 0 ? '' : currentDocument[supplierIndex] ?? '',
+      valorUnitario: sign * parsePtNumber(rawUnitValue),
+      valorMercadoria: sign * parsePtNumber(rawMerchandiseValue),
+      nomeTransacao: transactionName,
     });
   }
 
@@ -188,6 +210,14 @@ interface InventoryTotals {
   descricao: string;
   quantidade: number;
   valor: number;
+}
+
+interface MovementTotals {
+  codigo: string;
+  descricao: string;
+  quantidade: number;
+  valorCusto: number;
+  detalhes: CompraEstoqueItem[];
 }
 
 function inventoryByCode(inventory: ImportedTable): Map<string, InventoryTotals> {
@@ -223,19 +253,30 @@ export function buildCompraVenda(
   estoqueAnterior: ImportedTable,
   estoqueAtual: ImportedTable,
   compras: CompraEstoqueItem[],
+  period?: { startDate: string; endDate: string },
 ): CompraVendaResult {
   const anterior = inventoryByCode(estoqueAnterior);
   const atual = inventoryByCode(estoqueAtual);
-  const comprasPorCodigo = new Map<string, CompraEstoqueItem>();
-  const transferenciasPorCodigo = new Map<string, CompraEstoqueItem>();
+  const comprasPorCodigo = new Map<string, MovementTotals>();
+  const transferenciasPorCodigo = new Map<string, MovementTotals>();
 
   for (const compra of compras) {
     const key = normalizeItemCode(compra.codigo);
     if (!key) continue;
+    if (period && compra.dataEntrada) {
+      if (compra.dataEntrada < period.startDate || compra.dataEntrada > period.endDate) continue;
+    }
     const movimentos = compra.tipoMovimento === 'transferencia' ? transferenciasPorCodigo : comprasPorCodigo;
-    const item = movimentos.get(key) ?? { codigo: compra.codigo, descricao: compra.descricao, quantidade: 0, valorCusto: 0 };
+    const item = movimentos.get(key) ?? {
+      codigo: compra.codigo,
+      descricao: compra.descricao,
+      quantidade: 0,
+      valorCusto: 0,
+      detalhes: [],
+    };
     item.quantidade += compra.quantidade;
     item.valorCusto += compra.valorCusto;
+    item.detalhes.push(compra);
     if (!item.descricao) item.descricao = compra.descricao;
     movimentos.set(key, item);
   }
@@ -263,6 +304,13 @@ export function buildCompraVenda(
     return {
       codigo: agora?.codigo ?? antes?.codigo ?? compra?.codigo ?? '',
       descricao: agora?.descricao || antes?.descricao || compra?.descricao || '',
+      linhasNF: compra?.detalhes.length ?? 0,
+      ultimaEntrada: compra?.detalhes.reduce<string | null>(
+        (latest, item) => item.dataEntrada && (!latest || item.dataEntrada > latest) ? item.dataEntrada : latest,
+        null,
+      ) ?? null,
+      detalhesCompras: compra?.detalhes ?? [],
+      detalhesTransferencias: transferencia?.detalhes ?? [],
       estoqueAnterior: antes?.quantidade ?? 0,
       valorEstoqueAnterior: antes?.valor ?? 0,
       quantidadeComprada: compra?.quantidade ?? 0,
@@ -276,7 +324,7 @@ export function buildCompraVenda(
       quantidadeDivergente: Math.min(0, quantidadeVendidaBruta),
       valorDivergente: Math.min(0, valorVendidoBruto),
     };
-  }).sort((a, b) => b.valorVendido - a.valorVendido || a.codigo.localeCompare(b.codigo));
+  }).sort((a, b) => b.valorComprado - a.valorComprado || a.codigo.localeCompare(b.codigo));
 
   return {
     itens,

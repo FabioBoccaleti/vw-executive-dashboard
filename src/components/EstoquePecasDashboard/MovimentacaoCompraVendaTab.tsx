@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { AlertCircle, Boxes, Loader2, Search, ShoppingCart, Upload } from 'lucide-react';
+import { AlertCircle, Boxes, ChevronDown, ChevronRight, FileDown, Loader2, Search, ShoppingCart, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import type { EstoquePecasMarca } from './EstoquePecasDashboard';
 import {
   decodeFileBuffer,
   deleteCompras,
+  getStockPositionDate,
   getCompras,
   getInventario,
   saveCompras,
@@ -13,6 +14,7 @@ import {
 } from './estoquePecasStorage';
 import { buildCompraVenda, parseCompraReport, type CompraVendaResult } from './estoqueCompraVenda';
 import { RemoverDadosButton } from './RemoverDadosButton';
+import { exportCompraVendaExcel } from './estoqueCompraVendaExport';
 
 interface Props {
   marca: EstoquePecasMarca;
@@ -35,6 +37,26 @@ function monthLabel(month: string): string {
   return date.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 }
 
+function addOneDay(dateString: string): string {
+  const [year, month, day] = dateString.split('-').map(Number);
+  const date = new Date(year, month - 1, day + 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function formatDate(dateString: string): string {
+  return new Date(`${dateString}T00:00:00`).toLocaleDateString('pt-BR');
+}
+
+function dateRangeItems<T extends { dataEntrada?: string }>(
+  items: T[],
+  startDate: string,
+  endDate: string,
+): T[] {
+  return items.filter((item) =>
+    !item.dataEntrada || (item.dataEntrada >= startDate && item.dataEntrada <= endDate),
+  );
+}
+
 const quantityFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 const currencyFormat = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const displayError = (error: unknown) => error instanceof Error ? error.message : 'Erro inesperado ao processar os dados.';
@@ -48,6 +70,9 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
   const [importing, setImporting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'todos' | 'comprados' | 'vendidos' | 'divergencias'>('todos');
+  const [expandedCode, setExpandedCode] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const prevMonth = previousMonth(month);
@@ -79,6 +104,13 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
     void loadData();
   }, [loadData]);
 
+  const periodStart = previousInventory
+    ? addOneDay(getStockPositionDate(previousInventory))
+    : `${month}-01`;
+  const periodEnd = currentInventory
+    ? getStockPositionDate(currentInventory)
+    : `${month}-${String(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()).padStart(2, '0')}`;
+
   const handleImport = async (file: File) => {
     setImporting(true);
     try {
@@ -96,6 +128,8 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
         importedAt: Date.now(),
         items: parsed.items,
         missingCostCount: parsed.missingCostCount,
+        costCalculationVersion: 2,
+        detailsVersion: 1,
       };
 
       const saved = await saveCompras(imported);
@@ -131,20 +165,50 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
 
   const computation = useMemo((): { result: CompraVendaResult | null; error: string | null } => {
     if (!previousInventory || !currentInventory || !purchases) return { result: null, error: null };
+    if (periodStart > periodEnd) {
+      return { result: null, error: 'A data do estoque atual deve ser posterior à data do estoque anterior.' };
+    }
     try {
-      return { result: buildCompraVenda(previousInventory, currentInventory, purchases.items), error: null };
+      return {
+        result: buildCompraVenda(previousInventory, currentInventory, purchases.items, { startDate: periodStart, endDate: periodEnd }),
+        error: null,
+      };
     } catch (error) {
       return { result: null, error: displayError(error) };
     }
-  }, [previousInventory, currentInventory, purchases]);
+  }, [previousInventory, currentInventory, purchases, periodStart, periodEnd]);
 
   const filteredItems = useMemo(() => {
     if (!computation.result) return [];
     const query = search.trim().toLowerCase();
     return computation.result.itens.filter((item) =>
-      !query || item.codigo.toLowerCase().includes(query) || item.descricao.toLowerCase().includes(query),
+      (!query || item.codigo.toLowerCase().includes(query) || item.descricao.toLowerCase().includes(query))
+      && (filter === 'todos'
+        || (filter === 'comprados' && item.quantidadeComprada !== 0)
+        || (filter === 'vendidos' && item.quantidadeVendida > 0)
+        || (filter === 'divergencias' && (item.quantidadeDivergente < 0 || item.valorDivergente < 0))),
     );
-  }, [computation.result, search]);
+  }, [computation.result, filter, search]);
+
+  const handleExport = async () => {
+    if (!computation.result || !purchases) return;
+    setExporting(true);
+    try {
+      await exportCompraVendaExcel({
+        marca,
+        month,
+        periodStart,
+        periodEnd,
+        result: computation.result,
+        movements: dateRangeItems(purchases.items, periodStart, periodEnd),
+      });
+    } catch (error) {
+      console.error('Erro ao exportar movimentação de compra e venda:', error);
+      toast.error('Erro ao gerar o Excel da movimentação.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -193,6 +257,17 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
           }}
         />
 
+        {computation.result && (
+          <button
+            onClick={() => void handleExport()}
+            disabled={exporting}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60"
+          >
+            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
+            {exporting ? 'Gerando...' : 'Exportar Excel'}
+          </button>
+        )}
+
         {purchases && (
           <>
             <RemoverDadosButton
@@ -210,8 +285,8 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
       </div>
 
       <p className="text-xs text-slate-500">
-        Vendas líquidas estimadas = estoque anterior + compras + transferências líquidas − estoque atual.
-        Valores calculados a custo médio, não representam faturamento.
+        Período: {formatDate(periodStart)} a {formatDate(periodEnd)}. Vendas líquidas estimadas = estoque anterior + compras + transferências líquidas − estoque atual.
+        Valores usam o custo total por linha (`CUSTO_MEDIO`) do relatório e não representam faturamento.
       </p>
 
       {loadError && (
@@ -241,6 +316,11 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
               {purchases.missingCostCount} linha(s) do relatório sem custo médio; o valor dessas compras foi considerado R$ 0,00.
             </div>
           )}
+          {purchases && purchases.detailsVersion !== 1 && (
+            <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-800">
+              Reimporte o relatório de compras para habilitar o detalhamento por nota fiscal e o histórico de entradas.
+            </div>
+          )}
           {(computation.result.quantidadeDivergente < 0 || computation.result.valorDivergente < 0) && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-800">
               Saldos negativos indicam aumento de estoque ou valor não explicado pelas compras e transferências importadas, e não são contabilizados como vendas.
@@ -250,8 +330,15 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
             result={computation.result}
             month={month}
             marca={marca}
+            periodStart={periodStart}
+            periodEnd={periodEnd}
             search={search}
             setSearch={setSearch}
+            filter={filter}
+            setFilter={setFilter}
+            expandedCode={expandedCode}
+            setExpandedCode={setExpandedCode}
+            detailsAvailable={purchases?.detailsVersion === 1}
             filteredItems={filteredItems}
           />
         </>
@@ -264,23 +351,37 @@ function CompraVendaConteudo({
   result,
   month,
   marca,
+  periodStart,
+  periodEnd,
   search,
   setSearch,
+  filter,
+  setFilter,
+  expandedCode,
+  setExpandedCode,
+  detailsAvailable,
   filteredItems,
 }: {
   result: CompraVendaResult;
   month: string;
   marca: EstoquePecasMarca;
+  periodStart: string;
+  periodEnd: string;
   search: string;
   setSearch: (value: string) => void;
+  filter: 'todos' | 'comprados' | 'vendidos' | 'divergencias';
+  setFilter: (value: 'todos' | 'comprados' | 'vendidos' | 'divergencias') => void;
+  expandedCode: string | null;
+  setExpandedCode: (value: string | null) => void;
+  detailsAvailable: boolean;
   filteredItems: CompraVendaResult['itens'];
 }) {
   return (
     <div className="space-y-4">
-      <div className="grid       grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <SummaryCard
           icon={<ShoppingCart className="w-5 h-5" />}
-          label="Compras no mês"
+          label="Compras no período"
           quantity={result.quantidadeComprada}
           value={result.valorComprado}
           color={marca.primary}
@@ -312,10 +413,11 @@ function CompraVendaConteudo({
         <div className="p-4 flex flex-wrap items-center gap-3 border-b border-slate-100">
           <div>
             <h3 className="text-sm font-bold text-slate-700">
-              Movimentação por item — {monthLabel(previousMonth(month))} → {monthLabel(month)}
+              Comprado x Estoque — {monthLabel(month)}
             </h3>
-            <p className="text-xs text-slate-400 mt-1">O valor estimado das vendas usa o custo do estoque e das compras.</p>
-            <p className="text-xs text-slate-400">Transferências são mostradas à parte e não são vendas nem compras.</p>
+            <p className="text-xs text-slate-400 mt-1">
+              Estoque: {formatDate(periodStart)} a {formatDate(periodEnd)} · {result.itens.length} itens
+            </p>
           </div>
           <div className="relative ml-auto">
             <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -327,6 +429,17 @@ function CompraVendaConteudo({
               style={{ ['--tw-ring-color' as string]: marca.primary }}
             />
           </div>
+          <select
+            value={filter}
+            onChange={(event) => setFilter(event.target.value as typeof filter)}
+            className="py-1.5 px-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2"
+            style={{ ['--tw-ring-color' as string]: marca.primary }}
+          >
+            <option value="todos">Todos os itens</option>
+            <option value="comprados">Com compras no período</option>
+            <option value="vendidos">Com venda líquida</option>
+            <option value="divergencias">Com divergência</option>
+          </select>
         </div>
         {filteredItems.length === 0 ? (
           <div className="py-12 text-center text-sm text-slate-400">Nenhum item encontrado.</div>
@@ -334,47 +447,136 @@ function CompraVendaConteudo({
           <div className="overflow-auto max-h-[65vh]">
             <table className="w-full text-sm border-collapse">
               <thead className="sticky top-0 z-10">
-                <tr style={{ backgroundColor: marca.primary }} className="text-white">
-                  <th className="text-left px-3 py-2 whitespace-nowrap">Código</th>
-                  <th className="text-left px-3 py-2 whitespace-nowrap">Descrição</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Estoque anterior</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor anterior</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Compras</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor compras</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Transferências líquidas</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor transferido</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Estoque atual</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor atual</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Vendas estimadas</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor vendido (custo)</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Divergência</th>
+                <tr style={{ backgroundColor: '#1F3864' }} className="text-white">
+                  <th rowSpan={2} className="text-left px-3 py-2 whitespace-nowrap">Código</th>
+                  <th rowSpan={2} className="text-left px-3 py-2 whitespace-nowrap">Descrição</th>
+                  <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Estoque anterior</th>
+                  <th colSpan={4} className="text-center px-3 py-2 whitespace-nowrap">Compras</th>
+                  <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Transferências</th>
+                  <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Estoque atual</th>
+                  <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Venda líquida</th>
+                  <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Divergência</th>
+                  <th rowSpan={2} className="text-left px-3 py-2 whitespace-nowrap">Situação</th>
+                </tr>
+                <tr style={{ backgroundColor: '#1F3864' }} className="text-white">
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Qtd</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Qtd</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Custo</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Linhas NF</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Última entrada</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Qtd líquida</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Custo</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Qtd</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Qtd</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Custo</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Qtd</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredItems.map((item, index) => (
-                  <tr key={`${item.codigo}-${index}`} className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
-                    <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap border-b border-slate-100">{item.codigo}</td>
-                    <td className="px-3 py-1.5 text-slate-600 border-b border-slate-100">{item.descricao}</td>
-                    <QuantityCell value={item.estoqueAnterior} />
-                    <CurrencyCell value={item.valorEstoqueAnterior} />
-                    <QuantityCell value={item.quantidadeComprada} />
-                    <CurrencyCell value={item.valorComprado} />
-                    <QuantityCell value={item.quantidadeTransferida} />
-                    <CurrencyCell value={item.valorTransferido} />
-                    <QuantityCell value={item.estoqueAtual} />
-                    <CurrencyCell value={item.valorEstoqueAtual} />
-                    <QuantityCell value={item.quantidadeVendida} />
-                    <CurrencyCell value={item.valorVendido} />
-                    <td className="px-3 py-1.5 text-right tabular-nums border-b border-slate-100 text-amber-700">
-                      {quantityFormat.format(item.quantidadeDivergente)} · {currencyFormat.format(item.valorDivergente)}
-                    </td>
-                  </tr>
+                  <Fragment key={`${item.codigo}-${index}`}>
+                    <tr className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                      <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap border-b border-slate-100">
+                        <span className="inline-flex items-center gap-1">
+                          {(item.detalhesCompras.length > 0 || item.detalhesTransferencias.length > 0) && (
+                            <button
+                              type="button"
+                              disabled={!detailsAvailable}
+                              onClick={() => setExpandedCode(expandedCode === item.codigo ? null : item.codigo)}
+                              title={detailsAvailable ? 'Expandir linhas da nota fiscal' : 'Reimporte o relatório para ver os detalhes'}
+                              className="text-slate-500 disabled:opacity-40"
+                            >
+                              {expandedCode === item.codigo
+                                ? <ChevronDown className="w-3.5 h-3.5" />
+                                : <ChevronRight className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+                          {item.codigo}
+                        </span>
+                      </td>
+                      <td className="px-3 py-1.5 text-slate-600 border-b border-slate-100">{item.descricao}</td>
+                      <QuantityCell value={item.estoqueAnterior} />
+                      <CurrencyCell value={item.valorEstoqueAnterior} />
+                      <QuantityCell value={item.quantidadeComprada} />
+                      <CurrencyCell value={item.valorComprado} />
+                      <QuantityCell value={item.linhasNF} />
+                      <TextCell value={item.ultimaEntrada ? formatDate(item.ultimaEntrada) : '—'} />
+                      <QuantityCell value={item.quantidadeTransferida} />
+                      <CurrencyCell value={item.valorTransferido} />
+                      <QuantityCell value={item.estoqueAtual} />
+                      <CurrencyCell value={item.valorEstoqueAtual} />
+                      <QuantityCell value={item.quantidadeVendida} />
+                      <CurrencyCell value={item.valorVendido} />
+                      <QuantityCell value={item.quantidadeDivergente} warning={item.quantidadeDivergente < 0} />
+                      <CurrencyCell value={item.valorDivergente} warning={item.valorDivergente < 0} />
+                      <TextCell value={item.quantidadeDivergente < 0 || item.valorDivergente < 0
+                        ? 'Verificar diferença'
+                        : item.quantidadeVendida > 0
+                          ? 'Teve saída líquida'
+                          : item.quantidadeComprada > 0
+                            ? 'Comprado no período'
+                            : 'Sem venda líquida'} />
+                    </tr>
+                    {expandedCode === item.codigo && detailsAvailable && (
+                      <tr className="bg-slate-100">
+                        <td colSpan={17} className="px-5 py-3">
+                          <CompraVendaDetalhes item={item} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function CompraVendaDetalhes({ item }: { item: CompraVendaResult['itens'][number] }) {
+  const movements = [...item.detalhesCompras, ...item.detalhesTransferencias]
+    .sort((a, b) => (a.dataEntrada ?? '').localeCompare(b.dataEntrada ?? ''));
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white overflow-auto">
+      <div className="px-3 py-2 text-xs font-semibold text-slate-700">
+        Notas e movimentos — {item.codigo}
+      </div>
+      <table className="w-full text-xs border-collapse">
+        <thead className="bg-slate-100 text-slate-600">
+          <tr>
+            <th className="text-left px-3 py-2">Entrada</th>
+            <th className="text-left px-3 py-2">NF</th>
+            <th className="text-left px-3 py-2">Fornecedor</th>
+            <th className="text-left px-3 py-2">Movimento</th>
+            <th className="text-left px-3 py-2">Operação</th>
+            <th className="text-right px-3 py-2">Qtd</th>
+            <th className="text-right px-3 py-2">Valor unit. NF</th>
+            <th className="text-right px-3 py-2">Valor mercadoria</th>
+            <th className="text-right px-3 py-2">Custo da compra</th>
+          </tr>
+        </thead>
+        <tbody>
+          {movements.map((movement, index) => (
+            <tr key={`${movement.numeroNota}-${movement.codigo}-${index}`} className="border-t border-slate-100">
+              <td className="px-3 py-1.5">{movement.dataEntrada ? formatDate(movement.dataEntrada) : '—'}</td>
+              <td className="px-3 py-1.5">{movement.numeroNota || '—'}</td>
+              <td className="px-3 py-1.5">{movement.fornecedor || '—'}</td>
+              <td className="px-3 py-1.5">{movement.tipoMovimento === 'transferencia' ? 'Transferência' : 'Compra'}</td>
+              <td className="px-3 py-1.5">{movement.nomeTransacao || '—'}</td>
+              <QuantityCell value={movement.quantidade} />
+              <CurrencyCell value={movement.valorUnitario ?? 0} />
+              <CurrencyCell value={movement.valorMercadoria ?? 0} />
+              <CurrencyCell value={movement.valorCusto} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -403,18 +605,26 @@ function SummaryCard({
   );
 }
 
-function QuantityCell({ value }: { value: number }) {
+function QuantityCell({ value, warning = false }: { value: number; warning?: boolean }) {
   return (
-    <td className="px-3 py-1.5 text-right tabular-nums text-slate-700 whitespace-nowrap border-b border-slate-100">
+    <td className={`px-3 py-1.5 text-right tabular-nums whitespace-nowrap border-b border-slate-100 ${warning ? 'text-amber-700' : 'text-slate-700'}`}>
       {quantityFormat.format(value)}
     </td>
   );
 }
 
-function CurrencyCell({ value }: { value: number }) {
+function CurrencyCell({ value, warning = false }: { value: number; warning?: boolean }) {
   return (
-    <td className="px-3 py-1.5 text-right tabular-nums text-slate-700 whitespace-nowrap border-b border-slate-100">
+    <td className={`px-3 py-1.5 text-right tabular-nums whitespace-nowrap border-b border-slate-100 ${warning ? 'text-amber-700' : 'text-slate-700'}`}>
       {currencyFormat.format(value)}
+    </td>
+  );
+}
+
+function TextCell({ value }: { value: string }) {
+  return (
+    <td className="px-3 py-1.5 text-slate-600 whitespace-nowrap border-b border-slate-100">
+      {value}
     </td>
   );
 }

@@ -7,6 +7,8 @@ export interface ImportedTable {
   marca: EstoquePecasMarcaId;
   /** Mês de referência no formato 'YYYY-MM' */
   month: string;
+  /** Data da posição do estoque no formato 'YYYY-MM-DD', quando conhecida */
+  positionDate?: string;
   /** Nome do arquivo importado */
   fileName: string;
   /** Timestamp da importação */
@@ -23,6 +25,12 @@ export interface CompraEstoqueItem {
   quantidade: number;
   valorCusto: number;
   tipoMovimento?: 'compra' | 'transferencia';
+  dataEntrada?: string;
+  numeroNota?: string;
+  fornecedor?: string;
+  valorUnitario?: number;
+  valorMercadoria?: number;
+  nomeTransacao?: string;
 }
 
 export interface CompraEstoqueImport {
@@ -32,6 +40,8 @@ export interface CompraEstoqueImport {
   importedAt: number;
   items: CompraEstoqueItem[];
   missingCostCount: number;
+  costCalculationVersion?: number;
+  detailsVersion?: number;
 }
 
 /** Alias para a importação de inventário. */
@@ -57,6 +67,45 @@ function comprasKey(marca: EstoquePecasMarcaId, month: string): string {
 
 function configKey(marca: EstoquePecasMarcaId, month: string): string {
   return `estoque_pecas:config:${marca}:${month}`;
+}
+
+function formatLocalDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function inferStockPositionDate(fileName: string, month: string): string | null {
+  const match = fileName.match(/(?:^|[^\d])(\d{1,2})[.-](\d{1,2})(?:[.-](\d{2,4}))?(?!\d)/);
+  if (!match) return null;
+
+  const day = Number(match[1]);
+  const monthNumber = Number(match[2]);
+  const yearText = match[3];
+  const year = yearText
+    ? Number(yearText.length === 2 ? `20${yearText}` : yearText)
+    : Number(month.slice(0, 4));
+  const date = new Date(year, monthNumber - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== monthNumber - 1 ||
+    date.getDate() !== day ||
+    `${year}-${String(monthNumber).padStart(2, '0')}` !== month
+  ) return null;
+
+  return formatLocalDate(date);
+}
+
+export function defaultStockPositionDate(month: string): string {
+  const [year, monthNumber] = month.split('-').map(Number);
+  if (!year || !monthNumber) return '';
+  const now = new Date();
+  if (now.getFullYear() === year && now.getMonth() + 1 === monthNumber) return formatLocalDate(now);
+  return formatLocalDate(new Date(year, monthNumber, 0));
+}
+
+export function getStockPositionDate(inventory: ImportedTable): string {
+  return inventory.positionDate
+    || inferStockPositionDate(inventory.fileName, inventory.month)
+    || defaultStockPositionDate(inventory.month);
 }
 
 /** Dias para considerar "parado", salvo por marca e mês. */
@@ -100,14 +149,34 @@ export async function deleteMovimentacao(marca: EstoquePecasMarcaId, month: stri
 }
 
 export async function saveCompras(data: CompraEstoqueImport): Promise<boolean> {
-  return kvSet(comprasKey(data.marca, data.month), data);
+  return kvSet(comprasKey(data.marca, data.month), {
+    ...data,
+    costCalculationVersion: 2,
+    detailsVersion: 1,
+  });
+}
+
+export function normalizeCompraImport(data: CompraEstoqueImport): CompraEstoqueImport {
+  if (data.costCalculationVersion !== undefined && data.costCalculationVersion >= 2) return data;
+
+  return {
+    ...data,
+    costCalculationVersion: 2,
+    items: data.items.map((item) => ({
+      ...item,
+      valorCusto: item.quantidade === 0
+        ? item.valorCusto
+        : item.valorCusto / Math.abs(item.quantidade),
+    })),
+  };
 }
 
 export async function getCompras(
   marca: EstoquePecasMarcaId,
   month: string,
 ): Promise<CompraEstoqueImport | null> {
-  return kvGet<CompraEstoqueImport>(comprasKey(marca, month));
+  const saved = await kvGet<CompraEstoqueImport>(comprasKey(marca, month));
+  return saved ? normalizeCompraImport(saved) : null;
 }
 
 export async function deleteCompras(marca: EstoquePecasMarcaId, month: string): Promise<boolean> {

@@ -1,29 +1,75 @@
 import { describe, expect, it } from 'vitest';
-import type { ImportedTable } from '@/components/EstoquePecasDashboard/estoquePecasStorage';
+import {
+  inferStockPositionDate,
+  normalizeCompraImport,
+  type ImportedTable,
+} from '@/components/EstoquePecasDashboard/estoquePecasStorage';
 import { buildCompraVenda, parseCompraReport } from '@/components/EstoquePecasDashboard/estoqueCompraVenda';
 
 describe('Movimentação de compra e venda de peças', () => {
   it('uses the stock entry date, not the invoice date, to select monthly purchases', () => {
     const report = [
-      'EMPRESA;DTA_ENTRADA_SAIDA;DTA_DOCUMENTO;TIPO_TRANSACAO;NOME_TIPO_TRANSACAO',
-      ';TIPO;CODIGO;DESCRICAO;QTDE;CUSTO_MEDIO;TIPO_E_S',
-      '1;01/12/2026;30/11/2026;A01;COMPRA PECAS/ACES/LUBRIF-AUDI',
-      ';P;A-1;Peça A;4;90,00;E',
-      '1;30/11/2026;30/11/2026;A01;COMPRA PECAS/ACES/LUBRIF-AUDI',
-      ';P;B-2;Peça B;2;25,00;E',
-      '1;02/12/2026;02/12/2026;P18;TR. PECAS ENTRE AUDI - VW',
-      ';P;C-3;Peça C;3;15,00;E',
-      '1;02/12/2026;02/12/2026;A07;DEVOLUCAO VENDA DE PECAS-AUDI',
-      ';P;D-4;Peça D;1;10,00;E',
+      'EMPRESA;DTA_ENTRADA_SAIDA;DTA_DOCUMENTO;TIPO_TRANSACAO;NOME_TIPO_TRANSACAO;NUMERO_NOTA_FISCAL;NOME_CLIENTE',
+      ';TIPO;CODIGO;DESCRICAO;QTDE;CUSTO_MEDIO;TIPO_E_S;VAL_UNITARIO;VAL_TOTAL',
+      '1;01/12/2026;30/11/2026;A01;COMPRA PECAS/ACES/LUBRIF-AUDI;510;Fornecedor A',
+      ';P;A-1;Peça A;4;90,00;E;100,00;400,00',
+      '1;30/11/2026;30/11/2026;A01;COMPRA PECAS/ACES/LUBRIF-AUDI;509;Fornecedor B',
+      ';P;B-2;Peça B;2;25,00;E;30,00;60,00',
+      '1;02/12/2026;02/12/2026;P18;TR. PECAS ENTRE AUDI - VW;600;VW',
+      ';P;C-3;Peça C;3;15,00;E;20,00;60,00',
+      '1;02/12/2026;02/12/2026;A07;DEVOLUCAO VENDA DE PECAS-AUDI;700;Cliente A',
+      ';P;D-4;Peça D;1;10,00;E;10,00;10,00',
     ].join('\n');
 
     const parsed = parseCompraReport(report, '2026-12');
 
     expect(parsed.detectedBrands).toEqual(['audi']);
-    expect(parsed.items).toEqual([
-      { codigo: 'A-1', descricao: 'Peça A', quantidade: 4, valorCusto: 360, tipoMovimento: 'compra' },
-      { codigo: 'C-3', descricao: 'Peça C', quantidade: 3, valorCusto: 45, tipoMovimento: 'transferencia' },
+    expect(parsed.items).toMatchObject([
+      {
+        codigo: 'A-1',
+        descricao: 'Peça A',
+        quantidade: 4,
+        valorCusto: 90,
+        tipoMovimento: 'compra',
+        dataEntrada: '2026-12-01',
+        numeroNota: '510',
+        fornecedor: 'Fornecedor A',
+        valorUnitario: 100,
+        valorMercadoria: 400,
+      },
+      {
+        codigo: 'C-3',
+        descricao: 'Peça C',
+        quantidade: 3,
+        valorCusto: 15,
+        tipoMovimento: 'transferencia',
+        numeroNota: '600',
+      },
     ]);
+  });
+
+  it('infers a stock position date from the inventory filename', () => {
+    expect(inferStockPositionDate('Estoque peças revenda 6 15.12.txt', '2026-12')).toBe('2026-12-15');
+    expect(inferStockPositionDate('Estoque peças revenda 6 15.12.txt', '2026-11')).toBeNull();
+  });
+
+  it('corrects previously saved costs once without changing new imports', () => {
+    const savedImport = {
+      marca: 'audi' as const,
+      month: '2026-12',
+      fileName: 'purchase.txt',
+      importedAt: 0,
+      missingCostCount: 0,
+      items: [
+        { codigo: 'A-1', descricao: 'Peça A', quantidade: 4, valorCusto: 360, tipoMovimento: 'compra' as const },
+        { codigo: 'B-2', descricao: 'Peça B', quantidade: -3, valorCusto: -45, tipoMovimento: 'transferencia' as const },
+      ],
+    };
+
+    const corrected = normalizeCompraImport(savedImport);
+
+    expect(corrected.items.map((item) => item.valorCusto)).toEqual([90, -15]);
+    expect(normalizeCompraImport(corrected)).toBe(corrected);
   });
 
   it('calculates sales and reports stock increases as divergences', () => {
@@ -50,14 +96,15 @@ describe('Movimentação de compra e venda de peças', () => {
     };
 
     const result = buildCompraVenda(previousInventory, currentInventory, [
-      { codigo: 'A1', descricao: 'Peça A', quantidade: 4, valorCusto: 360 },
-      { codigo: 'C-3', descricao: 'Peça C', quantidade: 1, valorCusto: 25 },
-      { codigo: 'D-4', descricao: 'Peça D', quantidade: 4, valorCusto: 40, tipoMovimento: 'transferencia' },
-    ]);
+      { codigo: 'A1', descricao: 'Peça A', quantidade: 4, valorCusto: 90, dataEntrada: '2026-12-01' },
+      { codigo: 'C-3', descricao: 'Peça C', quantidade: 1, valorCusto: 25, dataEntrada: '2026-12-02' },
+      { codigo: 'D-4', descricao: 'Peça D', quantidade: 4, valorCusto: 40, tipoMovimento: 'transferencia', dataEntrada: '2026-12-02' },
+      { codigo: 'E-5', descricao: 'Peça E', quantidade: 3, valorCusto: 30, dataEntrada: '2026-12-16' },
+    ], { startDate: '2026-12-01', endDate: '2026-12-15' });
 
     expect(result.itens.find((item) => item.descricao === 'Peça A')).toMatchObject({
       quantidadeVendida: 6,
-      valorVendido: 560,
+      valorVendido: 290,
       quantidadeDivergente: 0,
     });
     expect(result.itens.find((item) => item.codigo === 'B-2')).toMatchObject({
@@ -71,7 +118,7 @@ describe('Movimentação de compra e venda de peças', () => {
       valorVendido: 0,
     });
     expect(result.quantidadeVendida).toBe(7);
-    expect(result.valorVendido).toBe(585);
+    expect(result.valorVendido).toBe(315);
     expect(result.quantidadeTransferida).toBe(4);
     expect(result.valorTransferido).toBe(40);
   });

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Upload, FileText, Loader2 } from 'lucide-react';
+import { Upload, FileText, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import type { EstoquePecasMarca } from './EstoquePecasDashboard';
 import {
   decodeFileBuffer,
+  defaultStockPositionDate,
+  getStockPositionDate,
+  inferStockPositionDate,
   parseInventarioTxt,
   saveInventario,
   getInventario,
@@ -69,9 +72,11 @@ interface Props {
 
 export function InventarioEstoqueTab({ marca }: Props) {
   const [month, setMonth] = useState<string>(currentMonth());
+  const [positionDate, setPositionDate] = useState(() => defaultStockPositionDate(currentMonth()));
   const [data, setData] = useState<InventarioImport | null>(null);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [savingDate, setSavingDate] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const loadMonth = useCallback(async () => {
@@ -79,6 +84,7 @@ export function InventarioEstoqueTab({ marca }: Props) {
     try {
       const saved = await getInventario(marca.id, month);
       setData(saved);
+      setPositionDate(saved ? getStockPositionDate(saved) : defaultStockPositionDate(month));
     } finally {
       setLoading(false);
     }
@@ -94,15 +100,21 @@ export function InventarioEstoqueTab({ marca }: Props) {
       const buffer = await file.arrayBuffer();
       const content = decodeFileBuffer(buffer);
       const { headers, rows } = parseInventarioTxt(content);
+      const filePositionDate = inferStockPositionDate(file.name, month) ?? positionDate;
 
       if (headers.length === 0 || rows.length === 0) {
         toast.error('O arquivo não contém dados válidos.');
+        return;
+      }
+      if (!filePositionDate || filePositionDate.slice(0, 7) !== month) {
+        toast.error('A data da posição deve pertencer ao mês selecionado.');
         return;
       }
 
       const imported: InventarioImport = {
         marca: marca.id,
         month,
+        positionDate: filePositionDate,
         fileName: file.name,
         importedAt: Date.now(),
         headers,
@@ -116,6 +128,7 @@ export function InventarioEstoqueTab({ marca }: Props) {
       }
 
       setData(imported);
+      setPositionDate(filePositionDate);
       toast.success(`${rows.length} itens importados para ${formatMonthLabel(month)}.`);
     } catch (err) {
       console.error('Erro ao importar inventário:', err);
@@ -123,6 +136,30 @@ export function InventarioEstoqueTab({ marca }: Props) {
     } finally {
       setImporting(false);
       if (inputRef.current) inputRef.current.value = '';
+    }
+  };
+
+  const handleSavePositionDate = async () => {
+    if (!data || positionDate.slice(0, 7) !== month) {
+      toast.error('Informe uma data de posição válida para o mês selecionado.');
+      return;
+    }
+
+    setSavingDate(true);
+    try {
+      const updated = { ...data, positionDate };
+      const ok = await saveInventario(updated);
+      if (!ok) {
+        toast.error('Não foi possível salvar a data da posição.');
+        return;
+      }
+      setData(updated);
+      toast.success('Data da posição salva.');
+    } catch (error) {
+      console.error('Erro ao salvar data da posição:', error);
+      toast.error('Erro ao salvar a data da posição.');
+    } finally {
+      setSavingDate(false);
     }
   };
 
@@ -147,6 +184,17 @@ export function InventarioEstoqueTab({ marca }: Props) {
           />
         </div>
 
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-medium text-slate-500">Data da posição do estoque</label>
+          <input
+            type="date"
+            value={positionDate}
+            onChange={(event) => setPositionDate(event.target.value)}
+            className="border border-slate-300 rounded-md px-3 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2"
+            style={{ ['--tw-ring-color' as string]: marca.primary }}
+          />
+        </div>
+
         <button
           onClick={() => inputRef.current?.click()}
           disabled={importing}
@@ -166,6 +214,18 @@ export function InventarioEstoqueTab({ marca }: Props) {
             if (f) handleFile(f);
           }}
         />
+
+        {data && getStockPositionDate(data) !== positionDate && (
+          <button
+            onClick={handleSavePositionDate}
+            disabled={savingDate}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-60"
+            style={{ backgroundColor: marca.primary }}
+          >
+            {savingDate ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            Salvar data
+          </button>
+        )}
 
         {data && (
           <>
@@ -193,7 +253,7 @@ export function InventarioEstoqueTab({ marca }: Props) {
         <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100">
             <h3 className="text-sm font-bold text-slate-700">
-              Inventário de Estoque — {formatMonthLabel(data.month)}
+              Inventário de Estoque — {new Date(`${getStockPositionDate(data)}T00:00:00`).toLocaleDateString('pt-BR')}
             </h3>
           </div>
           <div className="overflow-auto max-h-[60vh]">
