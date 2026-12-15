@@ -349,6 +349,7 @@ describe('tabela de controle de recebimento', () => {
     expect(screen.getByRole('columnheader', { name: 'Valores a Pagar' })).toBeTruthy();
     expect(screen.getByText('CLIENTE TESTE')).toBeTruthy();
     expect(screen.getByText('Demonstrativo Despachante - Veículos Novos VW')).toBeTruthy();
+    expect(screen.getByText('CLIENTE TESTE').closest('tr')?.className).toContain('hover:bg-violet-200');
     expect(screen.queryByRole('table', { name: 'Resumo de serviços de despachante' })).toBeNull();
     expect(screen.getByRole('columnheader', { name: 'Serviço Despachante' }).className).toContain('w-[288px]');
     for (const header of ['IPVA', 'Outros', 'Total']) {

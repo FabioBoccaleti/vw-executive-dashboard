@@ -1252,8 +1252,10 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                   key={rowKey}
                   title={isAmbiguousVendor ? 'Chassi encontrado em mais de uma venda. Confirme o vendedor.' : undefined}
                   className={isAmbiguousVendor
-                    ? 'bg-amber-100 hover:bg-amber-200'
-                    : rowIndex % 2 === 0 ? 'bg-white hover:bg-violet-50/50' : 'bg-slate-50 hover:bg-violet-50/50'}
+                    ? 'bg-amber-100 hover:bg-amber-200 focus-within:bg-amber-200 transition-colors'
+                    : rowIndex % 2 === 0
+                      ? 'bg-white hover:bg-violet-200 focus-within:bg-violet-200 transition-colors'
+                      : 'bg-slate-50 hover:bg-violet-200 focus-within:bg-violet-200 transition-colors'}
                 >
                   {columnGroups.flatMap(group => group.columns).map((column, columnIndex) => (
                     <td
