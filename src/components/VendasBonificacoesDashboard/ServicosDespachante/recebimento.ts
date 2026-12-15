@@ -137,27 +137,39 @@ export function applyDespachanteReceivingSelection(
       : hasManualAmount && payableOtherValues.some(value => value !== null)
         ? payableOtherValues.reduce<number>((total, value) => total + (value ?? 0), 0)
         : null;
-  const receivedValues = [manualAmount, ipvaRecebido, outrosRecebidos]
+  return recalculateControleRecebimentoRow({
+    ...row,
+    servicoDespachante: isServiceSelected ? selection.serviceName : manualAmount,
+    ipvaRecebido,
+    outrosRecebidos,
+  });
+}
+
+export function recalculateControleRecebimentoRow(row: ControleRecebimentoRow): ControleRecebimentoRow {
+  const payableValues = [row.placaEspecial, row.ipvaPagar, row.dpvat, row.taxas, row.honorarios];
+  const totalPagar = payableValues.every(value => value === null)
+    ? null
+    : payableValues.reduce<number>((total, value) => total + (value ?? 0), 0);
+  const numericServiceAmount = typeof row.servicoDespachante === 'number'
+    && Number.isFinite(row.servicoDespachante)
+    ? row.servicoDespachante
+    : null;
+  const receivedValues = [numericServiceAmount, row.ipvaRecebido, row.outrosRecebidos]
     .filter((value): value is number => value !== null);
   const totalRecebido = receivedValues.length > 0
     ? receivedValues.reduce((total, value) => total + value, 0)
     : null;
-  const servicoDespachante = isServiceSelected ? selection.serviceName : manualAmount;
-  const valoresIpva = ipvaRecebido;
-  const isNumericServiceAmount = typeof servicoDespachante === 'number'
-    && Number.isFinite(servicoDespachante);
-  const valorEvoraDespachante = (isNumericServiceAmount ? row.totalPagar ?? 0 : 0)
+  const valoresIpva = row.ipvaRecebido;
+  const valorEvoraDespachante = (numericServiceAmount !== null ? totalPagar ?? 0 : 0)
     - (valoresIpva ?? 0)
-    - (isNumericServiceAmount ? row.honorarios ?? 0 : 0);
+    - (numericServiceAmount !== null ? row.honorarios ?? 0 : 0);
   const nfPrestacaoServico = (totalRecebido ?? 0)
     - (valoresIpva ?? 0)
     - valorEvoraDespachante;
 
   return {
     ...row,
-    servicoDespachante,
-    ipvaRecebido,
-    outrosRecebidos,
+    totalPagar,
     totalRecebido,
     valorCaixa: totalRecebido,
     valoresIpva,

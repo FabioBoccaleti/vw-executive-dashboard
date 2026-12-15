@@ -133,14 +133,21 @@ afterEach(() => {
 });
 
 describe('tabela de controle de recebimento', () => {
-  it('edita a linha diretamente e salva os campos', async () => {
+  it('edita a linha em um formulário e recalcula os totais sem permitir alterá-los', async () => {
     render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Editar linha de CLIENTE TESTE' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Editar linha do Controle de Recebimento');
     const customerInput = await screen.findByRole('textbox', { name: 'Editar Cliente para CLIENTE TESTE' });
+    const baseAmountInput = screen.getByRole('textbox', { name: 'Editar Placa Especial R$ para CLIENTE TESTE' });
+    const totalInput = screen.getByRole('textbox', { name: 'Total calculado Total R$ para CLIENTE TESTE' });
     expect(screen.queryByLabelText('Senha')).toBeNull();
+    expect(totalInput).toHaveAttribute('readonly');
+
+    fireEvent.change(baseAmountInput, { target: { value: '15,00' } });
+    expect((totalInput as HTMLInputElement).value).toContain('15,00');
     fireEvent.change(customerInput, { target: { value: 'CLIENTE ALTERADO' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Salvar linha de CLIENTE TESTE' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
 
     await waitFor(() => expect(saveRowActionsMock).toHaveBeenLastCalledWith(
       'novos',
@@ -152,11 +159,18 @@ describe('tabela de controle de recebimento', () => {
         rowEdits: expect.objectContaining({
           'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': expect.objectContaining({
             cliente: 'CLIENTE ALTERADO',
+            placaEspecial: 15,
           }),
         }),
       }),
     ));
+    const savedRowEdits = saveRowActionsMock.mock.calls[saveRowActionsMock.mock.calls.length - 1]?.[5].rowEdits;
+    expect(savedRowEdits['processo:p1|ficha:f001|chassi:chassi123|placa:abc1234'])
+      .not.toHaveProperty('totalPagar');
     expect(await screen.findByText('CLIENTE ALTERADO')).toBeTruthy();
+    const row = screen.getByText('CLIENTE ALTERADO').closest('tr');
+    expect(row).toBeTruthy();
+    expect(within(row as HTMLElement).getAllByRole('cell')[12]).toHaveTextContent('15,00');
   });
 
   it('exclui sem senha, pede confirmação e apenas oculta a linha', async () => {
@@ -210,6 +224,9 @@ describe('tabela de controle de recebimento', () => {
       }),
     ));
 
+    fireEvent.change(screen.getByRole('textbox', {
+      name: 'Valor do Serviço Despachante para CLIENTE TESTE',
+    }), { target: { value: '1.700,00' } });
     fireEvent.click(copyButton);
     await waitFor(() => expect(saveRowActionsMock).toHaveBeenLastCalledWith(
       'novos',
@@ -228,8 +245,69 @@ describe('tabela de controle de recebimento', () => {
         ]),
       }),
     ));
+    await waitFor(() => expect(
+      Object.values(saveEntriesMock.mock.calls[saveEntriesMock.mock.calls.length - 1]?.[5] ?? {}),
+    ).toContainEqual({ type: 'amount', amount: 1700 }));
+    expect(within(addedRow as HTMLElement).getByRole('textbox', {
+      name: 'Valor do Serviço Despachante para CLIENTE TESTE',
+    })).toHaveValue('1.700,00');
     expect(await screen.findAllByText('CLIENTE TESTE')).toHaveLength(2);
     expect(await screen.findAllByText('ABC1234')).toHaveLength(2);
+    expect(within(addedRow as HTMLElement).getByRole('textbox', {
+      name: 'Valor do Serviço Despachante para CLIENTE TESTE',
+    })).toHaveValue('1.700,00');
+    expect(within(addedRow as HTMLElement).getByRole('combobox', {
+      name: 'Tipo de Serviço Despachante para CLIENTE TESTE',
+    })).toHaveValue('');
+  });
+
+  it('mantém os campos de serviço editáveis ao copiar uma linha sem serviço selecionado', async () => {
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Adicionar linha abaixo de CLIENTE TESTE' }));
+    const copyButton = await screen.findByRole('button', { name: 'Copiar dados da linha superior para 2' });
+    const addedRow = copyButton.closest('tr');
+    expect(addedRow).toBeTruthy();
+
+    fireEvent.click(copyButton);
+
+    await within(addedRow as HTMLElement).findByText('CLIENTE TESTE');
+    expect(within(addedRow as HTMLElement).getByRole('textbox', {
+      name: 'Valor do Serviço Despachante para CLIENTE TESTE',
+    })).toHaveValue('');
+    expect(within(addedRow as HTMLElement).getByRole('combobox', {
+      name: 'Tipo de Serviço Despachante para CLIENTE TESTE',
+    })).toHaveValue('');
+  });
+
+  it('copia o serviço numérico da linha mesmo quando ele está salvo como edição de linha', async () => {
+    getRowActionsMock.mockResolvedValue({
+      hiddenRows: {},
+      addedRows: [],
+      rowEdits: {
+        'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': {
+          servicoDespachante: 1700,
+        },
+      },
+    });
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Adicionar linha abaixo de CLIENTE TESTE' }));
+    const copyButton = await screen.findByRole('button', { name: 'Copiar dados da linha superior para 2' });
+    const targetRow = copyButton.closest('tr');
+    expect(targetRow).toBeTruthy();
+
+    fireEvent.click(copyButton);
+
+    await waitFor(() => expect(
+      Object.values(saveEntriesMock.mock.calls[saveEntriesMock.mock.calls.length - 1]?.[5] ?? {}),
+    ).toContainEqual({ type: 'amount', amount: 1700 }));
+    expect(within(targetRow as HTMLElement).getByRole('textbox', {
+      name: 'Valor do Serviço Despachante para CLIENTE TESTE',
+    })).toHaveValue('1.700,00');
+    expect(within(targetRow as HTMLElement).getByRole('combobox', {
+      name: 'Tipo de Serviço Despachante para CLIENTE TESTE',
+    })).toBeDisabled();
   });
 
   it('exibe o layout com dados da semana e título conforme categoria e marca', async () => {
@@ -802,7 +880,14 @@ describe('tabela de controle de recebimento', () => {
 
   it('imprime apenas notas com valor positivo e identifica a marca e a semana', async () => {
     const weekData = makeWeekData('novos', 'audi');
-    const importedRow = weekData.marcas[0].rows[0];
+    const importedRow = {
+      ...weekData.marcas[0].rows[0],
+      'PLACA ESPECIAL': 10,
+      IPVA: 20,
+      DPVAT: 30,
+      TAXAS: 40,
+      'HONORARIOS/E-CRV': 10,
+    };
     weekData.marcas[0].rows = [
       importedRow,
       {
@@ -815,17 +900,18 @@ describe('tabela de controle de recebimento', () => {
       },
     ];
     getWeekMock.mockResolvedValue(weekData);
+    getEntriesMock.mockResolvedValue({
+      'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': { type: 'amount', amount: 100 },
+    });
     getRowActionsMock.mockResolvedValue({
       hiddenRows: {},
       addedRows: [],
       rowEdits: {
         'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': {
           codigoCliente: '00123',
-          nfPrestacaoServico: 25.5,
         },
         'processo:p2|ficha:f002|chassi:chassi222|placa:xyz1234': {
           codigoCliente: '00456',
-          nfPrestacaoServico: 0,
         },
       },
     });
@@ -846,7 +932,7 @@ describe('tabela de controle de recebimento', () => {
     expect(reportHtml).toContain('Notas a Emitir — Audi — Novos — Semana 2');
     expect(reportHtml).toContain('CLIENTE TESTE');
     expect(reportHtml).toContain('00123');
-    expect(reportHtml).toContain('25,50');
+    expect(reportHtml).toContain('60,00');
     expect(reportHtml).toContain('Total NF Prestação de Serviço');
     expect(reportHtml).not.toContain('CLIENTE SEM NOTA');
     expect(reportHtml).not.toContain('00456');

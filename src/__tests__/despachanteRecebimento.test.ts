@@ -4,6 +4,7 @@ import { parseDespachanteWorkbook } from '../components/VendasBonificacoesDashbo
 import {
   applyDespachanteReceivingSelection,
   mapControleRecebimentoRow,
+  recalculateControleRecebimentoRow,
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/recebimento';
 
 describe('controle de recebimento do despachante', () => {
@@ -85,6 +86,32 @@ describe('controle de recebimento do despachante', () => {
       valoresIpva: 20,
       valorEvoraDespachante: 80,
       nfPrestacaoServico: 1660,
+    });
+  });
+
+  it('recalcula os totais após alterar valores base da linha', () => {
+    const row = applyDespachanteReceivingSelection(
+      mapControleRecebimentoRow({
+        'PLACA ESPECIAL': 10,
+        IPVA: 20,
+        DPVAT: 30,
+        TAXAS: 40,
+        'HONORARIOS/E-CRV': 5,
+      }),
+      { type: 'amount', amount: 100 },
+    );
+
+    expect(recalculateControleRecebimentoRow({
+      ...row,
+      placaEspecial: 50,
+      taxas: 80,
+    })).toMatchObject({
+      totalPagar: 185,
+      totalRecebido: 160,
+      valorCaixa: 160,
+      valoresIpva: 20,
+      valorEvoraDespachante: 160,
+      nfPrestacaoServico: -20,
     });
   });
 
