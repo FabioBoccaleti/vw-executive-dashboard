@@ -133,23 +133,12 @@ afterEach(() => {
 });
 
 describe('tabela de controle de recebimento', () => {
-  it('exige senha para editar e salva os campos da linha', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Senha incorreta.' }) })
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true }) });
-    vi.stubGlobal('fetch', fetchMock);
+  it('edita a linha diretamente e salva os campos', async () => {
     render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Editar linha de CLIENTE TESTE' }));
-    const passwordInput = await screen.findByLabelText('Senha');
-    fireEvent.change(passwordInput, { target: { value: 'senha-incorreta' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Senha incorreta.');
-    expect(screen.queryByRole('textbox', { name: 'Editar Cliente para CLIENTE TESTE' })).toBeNull();
-
-    fireEvent.change(passwordInput, { target: { value: 'senha-teste' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
     const customerInput = await screen.findByRole('textbox', { name: 'Editar Cliente para CLIENTE TESTE' });
+    expect(screen.queryByLabelText('Senha')).toBeNull();
     fireEvent.change(customerInput, { target: { value: 'CLIENTE ALTERADO' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar linha de CLIENTE TESTE' }));
 
@@ -170,22 +159,13 @@ describe('tabela de controle de recebimento', () => {
     expect(await screen.findByText('CLIENTE ALTERADO')).toBeTruthy();
   });
 
-  it('exige senha, pede confirmação e apenas oculta a linha excluída', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ ok: true }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
+  it('exclui sem senha, pede confirmação e apenas oculta a linha', async () => {
     getWeekMock.mockResolvedValue(makeWeekData('usados', 'audi'));
     render(<RecebimentoTab category="usados" year={2026} month={12} week={2} marca="audi" />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Excluir linha de CLIENTE TESTE' }));
-    fireEvent.change(await screen.findByLabelText('Senha'), {
-      target: { value: 'senha-teste' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('O arquivo semanal importado será preservado.');
+    expect(screen.queryByLabelText('Senha')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar exclusão' }));
     await waitFor(() => expect(saveRowActionsMock).toHaveBeenLastCalledWith(

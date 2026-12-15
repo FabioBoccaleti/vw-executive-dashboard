@@ -31,7 +31,6 @@ import {
 import { formatBRL, MARCA_LABEL, normalize } from './shared';
 import { MonthlyExpenseReportActions } from './MonthlyExpenseReportActions';
 import { loadVendasResultadoRows, type VendasResultadoRow } from '../vendasResultadoStorage';
-import { getSessionToken } from '@/lib/authClient';
 import {
   applyDespachanteReceivingSelection,
   getDespachanteReceiptRowKeys,
@@ -45,13 +44,6 @@ interface Props {
   month: number;
   week: number;
   marca: DespachanteMarca;
-}
-
-interface RowActionRequest {
-  type: 'edit' | 'delete';
-  rowKey: string;
-  label: string;
-  row: ControleRecebimentoRow;
 }
 
 type Column = {
@@ -402,13 +394,9 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   });
   const [salesRows, setSalesRows] = useState<VendasResultadoRow[]>([]);
   const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
-  const [actionRequest, setActionRequest] = useState<RowActionRequest | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ rowKey: string; label: string } | null>(null);
   const [editingRowKey, setEditingRowKey] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Partial<Record<keyof ControleRecebimentoRow, string>>>({});
-  const [actionPassword, setActionPassword] = useState('');
-  const [actionPasswordError, setActionPasswordError] = useState<string | null>(null);
-  const [validatingAction, setValidatingAction] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
@@ -551,51 +539,13 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     });
   }
 
-  function requestRowAction(type: RowActionRequest['type'], rowKey: string, label: string, row: ControleRecebimentoRow) {
-    setActionRequest({ type, rowKey, label, row });
-    setActionPassword('');
-    setActionPasswordError(null);
-  }
-
-  async function submitRowActionPassword() {
-    if (!actionRequest || validatingAction) return;
-    setValidatingAction(true);
-    setActionPasswordError(null);
-    try {
-      const response = await fetch('/api/auth/despachante-receipt-check', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${getSessionToken() ?? ''}`,
-        },
-        body: JSON.stringify({ password: actionPassword }),
-      });
-      if (response.status === 401) throw new Error('Sessão inválida ou sem acesso ao módulo.');
-      if (response.status === 403) throw new Error('Senha incorreta.');
-      if (response.status === 503) throw new Error('Senha do Controle de Recebimento não configurada no servidor.');
-      if (!response.ok) throw new Error(`Não foi possível validar a senha (${response.status}).`);
-      const result: { ok?: boolean } = await response.json();
-      if (result.ok !== true) throw new Error('Resposta inválida ao validar a senha.');
-
-      if (actionRequest.type === 'edit') {
-        const draft: Partial<Record<keyof ControleRecebimentoRow, string>> = {};
-        EDITABLE_COLUMNS.forEach(column => {
-          draft[column.key] = String(actionRequest.row[column.key] ?? '');
-        });
-        setEditingRowKey(actionRequest.rowKey);
-        setEditDraft(draft);
-      } else {
-        setPendingDelete({ rowKey: actionRequest.rowKey, label: actionRequest.label });
-      }
-      setActionRequest(null);
-      setActionPassword('');
-    } catch (validationError) {
-      setActionPasswordError(validationError instanceof Error
-        ? validationError.message
-        : 'Não foi possível validar a senha.');
-    } finally {
-      setValidatingAction(false);
-    }
+  function startRowEdit(rowKey: string, row: ControleRecebimentoRow) {
+    const draft: Partial<Record<keyof ControleRecebimentoRow, string>> = {};
+    EDITABLE_COLUMNS.forEach(column => {
+      draft[column.key] = String(row[column.key] ?? '');
+    });
+    setEditingRowKey(rowKey);
+    setEditDraft(draft);
   }
 
   async function confirmHideRow() {
@@ -1196,7 +1146,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                           <button
                             type="button"
                             aria-label={`Editar linha de ${label}`}
-                            onClick={() => requestRowAction('edit', rowKey, label, {
+                            onClick={() => startRowEdit(rowKey, {
                               ...row,
                               vendedor: selectedVendor,
                               codigoCliente: selectedClientCode,
@@ -1209,7 +1159,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                           <button
                             type="button"
                             aria-label={`Excluir linha de ${label}`}
-                            onClick={() => requestRowAction('delete', rowKey, label, row)}
+                            onClick={() => setPendingDelete({ rowKey, label })}
                             className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-[11px] text-red-600 hover:bg-red-50"
                           >
                             <Trash2 className="h-3 w-3" /> Excluir
@@ -1403,51 +1353,6 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
         <p role="alert" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Atenção: a Receita Sorana ({formatBRL(soranaRevenue)}) difere do total das NFs de prestação de serviço ({formatBRL(invoiceServiceTotal)}) em {formatBRL(Math.abs(soranaRevenue - invoiceServiceTotal))}. Confira os lançamentos e a alíquota cadastrada antes de concluir.
         </p>
-      )}
-      {actionRequest && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
-          <form
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="receipt-action-password-title"
-            onSubmit={event => {
-              event.preventDefault();
-              void submitRowActionPassword();
-            }}
-            className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl"
-          >
-            <h2 id="receipt-action-password-title" className="text-sm font-semibold text-slate-800">
-              Senha para {actionRequest.type === 'edit' ? 'editar' : 'excluir'} a linha
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">{actionRequest.label}</p>
-            <input
-              autoFocus
-              type="password"
-              aria-label="Senha"
-              value={actionPassword}
-              onChange={event => setActionPassword(event.target.value)}
-              className="mt-4 w-full rounded border border-slate-300 px-3 py-2 text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
-              autoComplete="current-password"
-            />
-            {actionPasswordError && <p role="alert" className="mt-2 text-xs text-red-600">{actionPasswordError}</p>}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setActionRequest(null)}
-                className="rounded border border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={validatingAction || !actionPassword}
-                className="rounded bg-violet-600 px-3 py-2 text-xs font-medium text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {validatingAction ? 'Validando...' : 'Continuar'}
-              </button>
-            </div>
-          </form>
-        </div>
       )}
       {pendingDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
