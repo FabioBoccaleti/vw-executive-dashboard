@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import type { EstoquePecasMarca } from './EstoquePecasDashboard';
 import type { CompraEstoqueItem } from './estoquePecasStorage';
-import { analisarGiroCompra, type CompraVendaResult } from './estoqueCompraVenda';
+import { analisarGiroCompra, resumirComprasPorFornecedor, type CompraVendaResult } from './estoqueCompraVenda';
 
 const HEADER_COLOR = 'FF1F3864';
 const LIGHT_FILL = 'FFF1F5F9';
@@ -129,6 +129,7 @@ export async function exportCompraVendaExcel({
     periodEnd,
     limiteGiroPercentual,
   );
+  buildSupplierSummarySheet(workbook, movements, periodStart, periodEnd);
   buildStockComparisonSheet(
     workbook,
     'Diferenças',
@@ -150,6 +151,42 @@ export async function exportCompraVendaExcel({
 
   const safeBrand = marca.name.replace(/[^\w-]+/g, '_');
   await download(workbook, `Estoque_x_Compras_${safeBrand}_${month}.xlsx`);
+}
+
+function buildSupplierSummarySheet(
+  workbook: ExcelJS.Workbook,
+  movements: CompraEstoqueItem[],
+  periodStart: string,
+  periodEnd: string,
+) {
+  const { itens, total } = resumirComprasPorFornecedor(movements);
+  const ws = workbook.addWorksheet('Resumo por Fornecedor', { properties: { tabColor: { argb: HEADER_COLOR } } });
+  ws.columns = [{ width: 45 }, { width: 22 }, { width: 22 }, { width: 20 }];
+  styleTitle(ws, `Resumo por Fornecedor — ${periodStart} a ${periodEnd}`, 4);
+  ws.getCell(2, 1).value = 'Compras e transferências líquidas a custo; saídas são descontadas. Movimentos sem data são incluídos.';
+  ws.getCell(2, 1).alignment = { vertical: 'middle', wrapText: true };
+  ws.getRow(2).height = 30;
+  ws.addRow([]);
+  styleHeader(ws.addRow(['Fornecedor', 'Quantidade líquida', 'Custo líquido', 'Participação']));
+
+  for (const item of itens) {
+    const row = ws.addRow([
+      item.fornecedor,
+      item.quantidade,
+      item.valorCusto,
+      total.valorCusto !== 0 ? item.valorCusto / total.valorCusto : null,
+    ]);
+    setNumericFormats(row, [3], [2]);
+    row.getCell(4).numFmt = '0.0%';
+    styleDataRow(row);
+  }
+  const lastDataRow = ws.rowCount;
+  const totalRow = ws.addRow(['Total', total.quantidade, total.valorCusto, total.valorCusto !== 0 ? 1 : null]);
+  setNumericFormats(totalRow, [3], [2]);
+  totalRow.getCell(4).numFmt = '0.0%';
+  styleTotal(totalRow);
+  if (lastDataRow >= 5) ws.autoFilter = { from: 'A4', to: `D${lastDataRow}` };
+  ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 4, topLeftCell: 'B5' }];
 }
 
 function buildStockComparisonSheet(

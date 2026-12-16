@@ -39,6 +39,30 @@ export interface CompraVendaResult {
   valorDivergente: number;
 }
 
+export function resumirComprasPorFornecedor(movimentos: CompraEstoqueItem[]) {
+  const fornecedores = new Map<string | null, { fornecedor: string; quantidade: number; valorCusto: number }>();
+  for (const movimento of movimentos) {
+    const nome = movimento.fornecedor?.trim().replace(/\s+/g, ' ');
+    const chave = nome ? nome.toLocaleLowerCase('pt-BR') : null;
+    const resumo = fornecedores.get(chave) ?? {
+      fornecedor: nome || 'Fornecedor não informado',
+      quantidade: 0,
+      valorCusto: 0,
+    };
+    resumo.quantidade += movimento.quantidade;
+    resumo.valorCusto += movimento.valorCusto;
+    fornecedores.set(chave, resumo);
+  }
+  const itens = [...fornecedores.values()].sort((a, b) =>
+    b.valorCusto - a.valorCusto || a.fornecedor.localeCompare(b.fornecedor, 'pt-BR'),
+  );
+  const total = itens.reduce((soma, item) => ({
+    quantidade: soma.quantidade + item.quantidade,
+    valorCusto: soma.valorCusto + item.valorCusto,
+  }), { quantidade: 0, valorCusto: 0 });
+  return { itens, total };
+}
+
 export const LIMITE_PADRAO_GIRO_BAIXO = 20;
 
 export type SituacaoGiroCompra =

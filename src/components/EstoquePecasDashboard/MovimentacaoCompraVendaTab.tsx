@@ -18,6 +18,7 @@ import {
   buildCompraVenda,
   LIMITE_PADRAO_GIRO_BAIXO,
   parseCompraReport,
+  resumirComprasPorFornecedor,
   type CompraVendaResult,
   type SituacaoGiroCompra,
 } from './estoqueCompraVenda';
@@ -200,6 +201,11 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
     );
   }, [computation.result, filter, search]);
 
+  const periodMovements = useMemo(
+    () => dateRangeItems(purchases?.items ?? [], periodStart, periodEnd),
+    [purchases, periodStart, periodEnd],
+  );
+
   const handleExport = async () => {
     if (!computation.result || !purchases) return;
     setExporting(true);
@@ -210,7 +216,7 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
         periodStart,
         periodEnd,
         result: computation.result,
-        movements: dateRangeItems(purchases.items, periodStart, periodEnd),
+        movements: periodMovements,
         limiteGiroPercentual,
       });
     } catch (error) {
@@ -350,6 +356,7 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
             expandedCode={expandedCode}
             setExpandedCode={setExpandedCode}
             detailsAvailable={purchases?.detailsVersion === 1}
+            movements={periodMovements}
             filteredItems={filteredItems}
             limiteGiroPercentual={limiteGiroPercentual}
             setLimiteGiroPercentual={setLimiteGiroPercentual}
@@ -373,6 +380,7 @@ function CompraVendaConteudo({
   expandedCode,
   setExpandedCode,
   detailsAvailable,
+  movements,
   filteredItems,
   limiteGiroPercentual,
   setLimiteGiroPercentual,
@@ -389,10 +397,12 @@ function CompraVendaConteudo({
   expandedCode: string | null;
   setExpandedCode: (value: string | null) => void;
   detailsAvailable: boolean;
+  movements: CompraEstoqueImport['items'];
   filteredItems: CompraVendaResult['itens'];
   limiteGiroPercentual: number;
   setLimiteGiroPercentual: (value: number) => void;
 }) {
+  const fornecedores = useMemo(() => resumirComprasPorFornecedor(movements), [movements]);
   const totals = useMemo(() => filteredItems.reduce((accumulator, item) => {
     accumulator.estoqueAnterior += item.estoqueAnterior;
     accumulator.valorEstoqueAnterior += item.valorEstoqueAnterior;
@@ -429,6 +439,7 @@ function CompraVendaConteudo({
       <TabsList className="h-auto p-1">
         <TabsTrigger value="movimentacao">Movimentação</TabsTrigger>
         <TabsTrigger value="giro">Análise de Giro</TabsTrigger>
+        <TabsTrigger value="fornecedores">Resumo por Fornecedor</TabsTrigger>
       </TabsList>
       <TabsContent value="movimentacao" className="mt-4 space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -616,6 +627,60 @@ function CompraVendaConteudo({
           limiteGiroPercentual={limiteGiroPercentual}
           setLimiteGiroPercentual={setLimiteGiroPercentual}
         />
+      </TabsContent>
+      <TabsContent value="fornecedores" className="mt-4">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-slate-100">
+            <h3 className="text-sm font-bold text-slate-700">Resumo por fornecedor das compras e transferências</h3>
+            <p className="text-xs text-slate-500 mt-1">
+              Período: {formatDate(periodStart)} a {formatDate(periodEnd)}. Valores a custo; saídas são descontadas.
+              A participação considera o custo líquido total.
+            </p>
+            {movements.some((movement) => !movement.dataEntrada) && (
+              <p className="text-xs text-amber-700 mt-1">
+                Movimentos sem data foram incluídos, conforme o cálculo da movimentação.
+              </p>
+            )}
+          </div>
+          {fornecedores.itens.length === 0 ? (
+            <div className="py-12 text-center text-sm text-slate-400">Nenhum movimento no período.</div>
+          ) : (
+            <div className="overflow-auto max-h-[65vh]">
+              <table className="w-full text-sm border-collapse">
+                <thead className="sticky top-0 z-10 bg-[#1F3864] text-white">
+                  <tr>
+                    <th className="text-left px-3 py-2">Fornecedor</th>
+                    <th className="text-right px-3 py-2">Quantidade líquida</th>
+                    <th className="text-right px-3 py-2">Custo líquido</th>
+                    <th className="text-right px-3 py-2">Participação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fornecedores.itens.map((item, index) => (
+                    <tr key={index} className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                      <td className="px-3 py-1.5 border-b border-slate-100 text-slate-700">{item.fornecedor}</td>
+                      <QuantityCell value={item.quantidade} />
+                      <CurrencyCell value={item.valorCusto} />
+                      {fornecedores.total.valorCusto !== 0
+                        ? <PercentageCell value={item.valorCusto / fornecedores.total.valorCusto} />
+                        : <td className="px-3 py-1.5 text-right text-slate-700">—</td>}
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+                    <td className="px-3 py-2 text-slate-700">Total</td>
+                    <QuantityCell value={fornecedores.total.quantidade} />
+                    <CurrencyCell value={fornecedores.total.valorCusto} />
+                    {fornecedores.total.valorCusto !== 0
+                      ? <PercentageCell value={1} />
+                      : <td className="px-3 py-1.5 text-right text-slate-700">—</td>}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </div>
       </TabsContent>
     </Tabs>
   );

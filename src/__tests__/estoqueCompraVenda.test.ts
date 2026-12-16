@@ -8,9 +8,28 @@ import {
   analisarGiroCompra,
   buildCompraVenda,
   parseCompraReport,
+  resumirComprasPorFornecedor,
 } from '@/components/EstoquePecasDashboard/estoqueCompraVenda';
 
 describe('Movimentação de compra e venda de peças', () => {
+  it('resume fornecedores com compras e transferências líquidas, incluindo fornecedor não informado', () => {
+    const base = { codigo: 'P1', descricao: 'Peça', quantidade: 2, valorCusto: 100 };
+    const resumo = resumirComprasPorFornecedor([
+      { ...base, fornecedor: ' Fornecedor   A ' },
+      { ...base, fornecedor: 'fornecedor a', quantidade: -1, valorCusto: -30 },
+      { ...base, fornecedor: 'Outra loja', tipoMovimento: 'transferencia', quantidade: -3, valorCusto: -40 },
+      { ...base, fornecedor: '', quantidade: 1, valorCusto: 10 },
+    ]);
+
+    expect(resumo.itens).toEqual([
+      { fornecedor: 'Fornecedor A', quantidade: 1, valorCusto: 70 },
+      { fornecedor: 'Fornecedor não informado', quantidade: 1, valorCusto: 10 },
+      { fornecedor: 'Outra loja', quantidade: -3, valorCusto: -40 },
+    ]);
+    expect(resumo.total).toEqual({ quantidade: -1, valorCusto: 40 });
+    expect(resumirComprasPorFornecedor([])).toEqual({ itens: [], total: { quantidade: 0, valorCusto: 0 } });
+  });
+
   it('uses the stock entry date, not the invoice date, to select monthly purchases', () => {
     const report = [
       'EMPRESA;DTA_ENTRADA_SAIDA;DTA_DOCUMENTO;TIPO_TRANSACAO;NOME_TIPO_TRANSACAO;NUMERO_NOTA_FISCAL;NOME_CLIENTE',

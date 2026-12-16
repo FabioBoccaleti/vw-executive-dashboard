@@ -121,6 +121,7 @@ describe('Excel de movimentação do estoque de peças', () => {
       'Comprado x Estoque',
       'Estoque atual',
       'Giro das Compras',
+      'Resumo por Fornecedor',
       'Diferenças',
       'Compras NFs',
       'Transferências',
@@ -137,6 +138,18 @@ describe('Excel de movimentação do estoque de peças', () => {
     expect(giro.getCell('A6').value).toBe('P1');
     expect(giro.getCell('L6').value).toBe('Sem saída estimada');
     expect(giro.autoFilter).toBe('A4:L6');
+
+    const fornecedores = workbook.getWorksheet('Resumo por Fornecedor')!;
+    expect(fornecedores.getCell('A5').value).toBe('Fornecedor');
+    expect(fornecedores.getCell('B5').value).toBe(7);
+    expect(fornecedores.getCell('C5').value).toBe(700);
+    expect(fornecedores.getCell('D5').value).toBe(0.875);
+    expect(fornecedores.getCell('D5').numFmt).toBe('0.0%');
+    expect(fornecedores.getCell('A6').value).toBe('Outra loja');
+    expect(fornecedores.getCell('C6').value).toBe(100);
+    expect(fornecedores.getCell('A7').value).toBe('Total');
+    expect(fornecedores.getCell('C7').value).toBe(800);
+    expect(fornecedores.autoFilter).toBe('A4:D6');
 
     const compras = workbook.getWorksheet('Compras NFs')!;
     expect(compras.getCell('B5').value).toBe('NF-C');
@@ -156,5 +169,27 @@ describe('Excel de movimentação do estoque de peças', () => {
     expect(diferencas.getCell('O5').value).toBe(-1);
     expect(diferencas.getCell('P5').value).toBe(-100);
     expect(diferencas.getCell('Q5').value).toBe('Verificar diferença');
+  });
+
+  it('deixa a participação vazia quando o custo líquido total é zero', async () => {
+    const cancelados = [
+      { ...movements[0], fornecedor: 'Compra', valorCusto: 100 },
+      { ...movements[2], fornecedor: 'Transferência', valorCusto: -100 },
+    ];
+    await exportCompraVendaExcel({
+      marca,
+      month: '2026-12',
+      periodStart: '2026-12-01',
+      periodEnd: '2026-12-15',
+      result: buildCompraVenda(estoqueAnterior, estoqueAtual, cancelados),
+      movements: cancelados,
+      limiteGiroPercentual: 20,
+    });
+
+    const resumo = (await downloadedWorkbook()).getWorksheet('Resumo por Fornecedor')!;
+    expect(resumo.getCell('C7').value).toBe(0);
+    expect(resumo.getCell('D5').value).toBeNull();
+    expect(resumo.getCell('D6').value).toBeNull();
+    expect(resumo.getCell('D7').value).toBeNull();
   });
 });
