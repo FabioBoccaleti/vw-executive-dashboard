@@ -66,7 +66,7 @@ export function EstoquePecasDashboard({ marca, onBack }: Props) {
               style={mainTab === 'compra-venda' ? { backgroundColor: marca.primary, color: '#fff' } : undefined}
             >
               <ShoppingCart className="w-5 h-5" />
-              Movimentação de Compra e Venda
+              Movimentação de Entrada e Saída
             </TabsTrigger>
           </TabsList>
 

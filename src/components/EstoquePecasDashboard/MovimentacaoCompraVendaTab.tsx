@@ -376,6 +376,37 @@ function CompraVendaConteudo({
   detailsAvailable: boolean;
   filteredItems: CompraVendaResult['itens'];
 }) {
+  const totals = useMemo(() => filteredItems.reduce((accumulator, item) => {
+    accumulator.estoqueAnterior += item.estoqueAnterior;
+    accumulator.valorEstoqueAnterior += item.valorEstoqueAnterior;
+    accumulator.quantidadeComprada += item.quantidadeComprada;
+    accumulator.valorComprado += item.valorComprado;
+    accumulator.linhasNF += item.linhasNF;
+    accumulator.quantidadeTransferida += item.quantidadeTransferida;
+    accumulator.valorTransferido += item.valorTransferido;
+    accumulator.quantidadeVendida += item.quantidadeVendida;
+    accumulator.valorVendido += item.valorVendido;
+    accumulator.estoqueAtual += item.estoqueAtual;
+    accumulator.valorEstoqueAtual += item.valorEstoqueAtual;
+    accumulator.quantidadeDivergente += item.quantidadeDivergente;
+    accumulator.valorDivergente += item.valorDivergente;
+    return accumulator;
+  }, {
+    estoqueAnterior: 0,
+    valorEstoqueAnterior: 0,
+    quantidadeComprada: 0,
+    valorComprado: 0,
+    linhasNF: 0,
+    quantidadeTransferida: 0,
+    valorTransferido: 0,
+    quantidadeVendida: 0,
+    valorVendido: 0,
+    estoqueAtual: 0,
+    valorEstoqueAtual: 0,
+    quantidadeDivergente: 0,
+    valorDivergente: 0,
+  }), [filteredItems]);
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
@@ -453,8 +484,8 @@ function CompraVendaConteudo({
                   <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Estoque anterior</th>
                   <th colSpan={4} className="text-center px-3 py-2 whitespace-nowrap">Compras</th>
                   <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Transferências</th>
-                  <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Estoque atual</th>
                   <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Saídas</th>
+                  <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Estoque atual</th>
                   <th colSpan={2} className="text-center px-3 py-2 whitespace-nowrap">Divergência</th>
                   <th rowSpan={2} className="text-left px-3 py-2 whitespace-nowrap">Situação</th>
                 </tr>
@@ -468,9 +499,9 @@ function CompraVendaConteudo({
                   <th className="text-right px-3 py-2 whitespace-nowrap">Qtd líquida</th>
                   <th className="text-right px-3 py-2 whitespace-nowrap">Custo</th>
                   <th className="text-right px-3 py-2 whitespace-nowrap">Qtd</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor</th>
-                  <th className="text-right px-3 py-2 whitespace-nowrap">Qtd</th>
                   <th className="text-right px-3 py-2 whitespace-nowrap">Custo</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Qtd</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor</th>
                   <th className="text-right px-3 py-2 whitespace-nowrap">Qtd</th>
                   <th className="text-right px-3 py-2 whitespace-nowrap">Valor</th>
                 </tr>
@@ -506,10 +537,10 @@ function CompraVendaConteudo({
                       <TextCell value={item.ultimaEntrada ? formatDate(item.ultimaEntrada) : '—'} />
                       <QuantityCell value={item.quantidadeTransferida} />
                       <CurrencyCell value={item.valorTransferido} />
-                      <QuantityCell value={item.estoqueAtual} />
-                      <CurrencyCell value={item.valorEstoqueAtual} />
                       <QuantityCell value={item.quantidadeVendida} />
                       <CurrencyCell value={item.valorVendido} />
+                      <QuantityCell value={item.estoqueAtual} />
+                      <CurrencyCell value={item.valorEstoqueAtual} />
                       <QuantityCell value={item.quantidadeDivergente} warning={item.quantidadeDivergente < 0} />
                       <CurrencyCell value={item.valorDivergente} warning={item.valorDivergente < 0} />
                       <TextCell value={item.quantidadeDivergente < 0 || item.valorDivergente < 0
@@ -530,6 +561,26 @@ function CompraVendaConteudo({
                   </Fragment>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+                  <td colSpan={2} className="px-3 py-2 whitespace-nowrap text-slate-700">Totais</td>
+                  <QuantityCell value={totals.estoqueAnterior} />
+                  <CurrencyCell value={totals.valorEstoqueAnterior} />
+                  <QuantityCell value={totals.quantidadeComprada} />
+                  <CurrencyCell value={totals.valorComprado} />
+                  <QuantityCell value={totals.linhasNF} />
+                  <TextCell value="" />
+                  <QuantityCell value={totals.quantidadeTransferida} />
+                  <CurrencyCell value={totals.valorTransferido} />
+                  <QuantityCell value={totals.quantidadeVendida} />
+                  <CurrencyCell value={totals.valorVendido} />
+                  <QuantityCell value={totals.estoqueAtual} />
+                  <CurrencyCell value={totals.valorEstoqueAtual} />
+                  <QuantityCell value={totals.quantidadeDivergente} warning={totals.quantidadeDivergente < 0} />
+                  <CurrencyCell value={totals.valorDivergente} warning={totals.valorDivergente < 0} />
+                  <TextCell value="" />
+                </tr>
+              </tfoot>
             </table>
           </div>
         )}
