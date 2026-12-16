@@ -4,7 +4,11 @@ import {
   normalizeCompraImport,
   type ImportedTable,
 } from '@/components/EstoquePecasDashboard/estoquePecasStorage';
-import { buildCompraVenda, parseCompraReport } from '@/components/EstoquePecasDashboard/estoqueCompraVenda';
+import {
+  analisarGiroCompra,
+  buildCompraVenda,
+  parseCompraReport,
+} from '@/components/EstoquePecasDashboard/estoqueCompraVenda';
 
 describe('Movimentação de compra e venda de peças', () => {
   it('uses the stock entry date, not the invoice date, to select monthly purchases', () => {
@@ -121,5 +125,35 @@ describe('Movimentação de compra e venda de peças', () => {
     expect(result.valorVendido).toBe(315);
     expect(result.quantidadeTransferida).toBe(4);
     expect(result.valorTransferido).toBe(40);
+  });
+
+  it('classifies no movement and low stock turnover using available quantity', () => {
+    const item = {
+      estoqueAnterior: 0,
+      quantidadeComprada: 5,
+      quantidadeTransferida: 0,
+      quantidadeVendida: 0,
+      quantidadeDivergente: 0,
+      valorDivergente: 0,
+    };
+
+    expect(analisarGiroCompra({ ...item, estoqueAnterior: 1 }, 20)).toMatchObject({
+      quantidadeDisponivel: 6,
+      taxaGiro: 0,
+      situacao: 'Sem saída estimada',
+    });
+    expect(analisarGiroCompra(item, 20)).toMatchObject({
+      quantidadeDisponivel: 5,
+      taxaGiro: 0,
+      situacao: 'Sem saída estimada',
+    });
+    expect(analisarGiroCompra({ ...item, quantidadeVendida: 1 }, 20)).toMatchObject({
+      quantidadeDisponivel: 5,
+      taxaGiro: 0.2,
+      situacao: 'Giro baixo',
+    });
+    expect(analisarGiroCompra({ ...item, quantidadeVendida: 1 }, 10).situacao).toBe('Com giro');
+    expect(analisarGiroCompra({ ...item, quantidadeDivergente: -1 }, 20).situacao)
+      .toBe('Verificar diferença');
   });
 });

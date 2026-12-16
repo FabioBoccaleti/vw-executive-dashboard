@@ -26,6 +26,7 @@ const estoqueAnterior: ImportedTable = {
     ['P1', 'Peça comprada', '10', '1000'],
     ['T1', 'Peça transferida', '10', '1000'],
     ['D1', 'Peça divergente', '3', '300'],
+    ['P2', 'Peça com giro baixo', '0', '0'],
   ],
 };
 
@@ -37,6 +38,7 @@ const estoqueAtual: ImportedTable = {
     ['P1', 'Peça comprada', '12', '1200'],
     ['T1', 'Peça transferida', '11', '1100'],
     ['D1', 'Peça divergente', '4', '400'],
+    ['P2', 'Peça com giro baixo', '4', '400'],
   ],
 };
 
@@ -52,6 +54,19 @@ const movements: CompraEstoqueItem[] = [
     fornecedor: 'Fornecedor',
     valorUnitario: 100,
     valorMercadoria: 200,
+    nomeTransacao: 'COMPRA',
+  },
+  {
+    codigo: 'P2',
+    descricao: 'Peça com giro baixo',
+    quantidade: 5,
+    valorCusto: 500,
+    tipoMovimento: 'compra',
+    dataEntrada: '2026-12-12',
+    numeroNota: 'NF-P2',
+    fornecedor: 'Fornecedor',
+    valorUnitario: 100,
+    valorMercadoria: 500,
     nomeTransacao: 'COMPRA',
   },
   {
@@ -98,21 +113,36 @@ describe('Excel de movimentação do estoque de peças', () => {
       periodEnd: '2026-12-15',
       result,
       movements,
+      limiteGiroPercentual: 20,
     });
 
     const workbook = await downloadedWorkbook();
     expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
       'Comprado x Estoque',
       'Estoque atual',
+      'Giro das Compras',
       'Diferenças',
       'Compras NFs',
       'Transferências',
     ]);
 
+    const giro = workbook.getWorksheet('Giro das Compras')!;
+    expect(giro.getCell('A5').value).toBe('P2');
+    expect(giro.getCell('D5').value).toBe(5);
+    expect(giro.getCell('G5').value).toBe(5);
+    expect(giro.getCell('H5').value).toBe(1);
+    expect(giro.getCell('I5').value).toBe(0.2);
+    expect(giro.getCell('I5').numFmt).toBe('0.0%');
+    expect(giro.getCell('L5').value).toBe('Giro baixo');
+    expect(giro.getCell('A6').value).toBe('P1');
+    expect(giro.getCell('L6').value).toBe('Sem saída estimada');
+    expect(giro.autoFilter).toBe('A4:L6');
+
     const compras = workbook.getWorksheet('Compras NFs')!;
     expect(compras.getCell('B5').value).toBe('NF-C');
     expect(compras.getCell('E5').value).toBe('P1');
-    expect(compras.rowCount).toBe(5);
+    expect(compras.getCell('B6').value).toBe('NF-P2');
+    expect(compras.rowCount).toBe(6);
 
     const transferencias = workbook.getWorksheet('Transferências')!;
     expect(transferencias.getCell('B5').value).toBe('NF-T');

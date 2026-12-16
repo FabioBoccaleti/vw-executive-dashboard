@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import type { EstoquePecasMarca } from './EstoquePecasDashboard';
 import type { CompraEstoqueItem } from './estoquePecasStorage';
-import type { CompraVendaResult } from './estoqueCompraVenda';
+import { analisarGiroCompra, type CompraVendaResult } from './estoqueCompraVenda';
 
 const HEADER_COLOR = 'FF1F3864';
 const LIGHT_FILL = 'FFF1F5F9';
@@ -18,6 +18,7 @@ interface ExportParams {
   periodEnd: string;
   result: CompraVendaResult;
   movements: CompraEstoqueItem[];
+  limiteGiroPercentual: number;
 }
 
 function border(): Partial<ExcelJS.Borders> {
@@ -108,6 +109,7 @@ export async function exportCompraVendaExcel({
   periodEnd,
   result,
   movements,
+  limiteGiroPercentual,
 }: ExportParams) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Sorana Executive Dashboard';
@@ -120,6 +122,13 @@ export async function exportCompraVendaExcel({
     result.itens,
   );
   buildCurrentStockSheet(workbook, result, periodStart, periodEnd);
+  buildPurchaseTurnoverSheet(
+    workbook,
+    result.itens,
+    periodStart,
+    periodEnd,
+    limiteGiroPercentual,
+  );
   buildStockComparisonSheet(
     workbook,
     'Diferenças',
@@ -252,6 +261,58 @@ function buildCurrentStockSheet(
 
   const lastRow = ws.rowCount;
   if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 16);
+}
+
+function buildPurchaseTurnoverSheet(
+  workbook: ExcelJS.Workbook,
+  items: CompraVendaResult['itens'],
+  periodStart: string,
+  periodEnd: string,
+  limitePercentual: number,
+) {
+  const ws = workbook.addWorksheet('Giro das Compras', { properties: { tabColor: { argb: HEADER_COLOR } } });
+  ws.columns = [
+    { width: 20 }, { width: 38 }, { width: 17 }, { width: 14 },
+    { width: 17 }, { width: 18 }, { width: 16 }, { width: 17 },
+    { width: 13 }, { width: 15 }, { width: 17 }, { width: 25 },
+  ];
+  styleTitle(ws, `Giro das Compras — ${periodStart} a ${periodEnd}`, 12);
+  ws.getCell(2, 1).value = `Giro = saídas estimadas ÷ disponível; giro baixo: até ${limitePercentual}%. Indicador calculado por saldos, não por lote.`;
+  ws.getRow(2).height = 30;
+  ws.getCell(2, 1).alignment = { vertical: 'middle', wrapText: true };
+  ws.addRow([]);
+  const header = ws.addRow([
+    'Código', 'Descrição', 'Estoque anterior (qtde)', 'Comprado (qtde)',
+    'Custo das compras', 'Transferido líquido (qtde)', 'Disponível (qtde)',
+    'Saídas estimadas (qtde)', 'Giro (%)', 'Estoque atual (qtde)',
+    'Valor em estoque', 'Situação',
+  ]);
+  styleHeader(header);
+
+  for (const item of items.filter((entry) => entry.quantidadeComprada > 0)) {
+    const giro = analisarGiroCompra(item, limitePercentual);
+    const row = ws.addRow([
+      item.codigo,
+      item.descricao,
+      item.estoqueAnterior,
+      item.quantidadeComprada,
+      item.valorComprado,
+      item.quantidadeTransferida,
+      giro.quantidadeDisponivel,
+      item.quantidadeVendida,
+      giro.taxaGiro,
+      item.estoqueAtual,
+      item.valorEstoqueAtual,
+      giro.situacao,
+    ]);
+    setNumericFormats(row, [5, 11], [3, 4, 6, 7, 8, 10]);
+    row.getCell(9).numFmt = '0.0%';
+    row.getCell(9).alignment = { horizontal: 'right' };
+    styleDataRow(row);
+  }
+
+  const lastRow = ws.rowCount;
+  if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 12);
 }
 
 function buildMovementSheet(

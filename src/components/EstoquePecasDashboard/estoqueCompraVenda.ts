@@ -39,6 +39,47 @@ export interface CompraVendaResult {
   valorDivergente: number;
 }
 
+export const LIMITE_PADRAO_GIRO_BAIXO = 20;
+
+export type SituacaoGiroCompra =
+  | 'Sem saída estimada'
+  | 'Giro baixo'
+  | 'Com giro'
+  | 'Verificar diferença';
+
+export interface AnaliseGiroCompra {
+  quantidadeDisponivel: number;
+  taxaGiro: number;
+  situacao: SituacaoGiroCompra;
+}
+
+export function analisarGiroCompra(
+  item: Pick<
+    CompraVendaItem,
+    | 'estoqueAnterior'
+    | 'quantidadeComprada'
+    | 'quantidadeTransferida'
+    | 'quantidadeVendida'
+    | 'quantidadeDivergente'
+    | 'valorDivergente'
+  >,
+  limitePercentual: number = LIMITE_PADRAO_GIRO_BAIXO,
+): AnaliseGiroCompra {
+  const quantidadeDisponivel = item.estoqueAnterior + item.quantidadeComprada + item.quantidadeTransferida;
+  const taxaGiro = quantidadeDisponivel > 0 ? item.quantidadeVendida / quantidadeDisponivel : 0;
+  const temDiferenca = item.quantidadeDivergente < 0 || item.valorDivergente < 0;
+
+  const situacao: SituacaoGiroCompra = temDiferenca
+    ? 'Verificar diferença'
+    : item.quantidadeVendida === 0
+      ? 'Sem saída estimada'
+      : taxaGiro * 100 <= limitePercentual
+        ? 'Giro baixo'
+        : 'Com giro';
+
+  return { quantidadeDisponivel, taxaGiro, situacao };
+}
+
 function normalizeHeader(value: string): string {
   return value
     .toUpperCase()

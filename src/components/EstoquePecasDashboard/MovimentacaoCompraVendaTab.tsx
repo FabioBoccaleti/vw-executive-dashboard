@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import type { ReactNode } from 'react';
 import { AlertCircle, Boxes, ChevronDown, ChevronRight, FileDown, Loader2, Search, ShoppingCart, Upload } from 'lucide-react';
 import { toast } from 'sonner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { EstoquePecasMarca } from './EstoquePecasDashboard';
 import {
   decodeFileBuffer,
@@ -12,7 +13,14 @@ import {
   saveCompras,
   type CompraEstoqueImport,
 } from './estoquePecasStorage';
-import { buildCompraVenda, parseCompraReport, type CompraVendaResult } from './estoqueCompraVenda';
+import {
+  analisarGiroCompra,
+  buildCompraVenda,
+  LIMITE_PADRAO_GIRO_BAIXO,
+  parseCompraReport,
+  type CompraVendaResult,
+  type SituacaoGiroCompra,
+} from './estoqueCompraVenda';
 import { RemoverDadosButton } from './RemoverDadosButton';
 import { exportCompraVendaExcel } from './estoqueCompraVendaExport';
 
@@ -59,6 +67,7 @@ function dateRangeItems<T extends { dataEntrada?: string }>(
 
 const quantityFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 const currencyFormat = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const percentageFormat = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
 const displayError = (error: unknown) => error instanceof Error ? error.message : 'Erro inesperado ao processar os dados.';
 
 export function MovimentacaoCompraVendaTab({ marca }: Props) {
@@ -73,6 +82,7 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
   const [filter, setFilter] = useState<'todos' | 'comprados' | 'vendidos' | 'divergencias'>('todos');
   const [expandedCode, setExpandedCode] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [limiteGiroPercentual, setLimiteGiroPercentual] = useState(LIMITE_PADRAO_GIRO_BAIXO);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const prevMonth = previousMonth(month);
@@ -201,6 +211,7 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
         periodEnd,
         result: computation.result,
         movements: dateRangeItems(purchases.items, periodStart, periodEnd),
+        limiteGiroPercentual,
       });
     } catch (error) {
       console.error('Erro ao exportar movimentação de compra e venda:', error);
@@ -340,6 +351,8 @@ export function MovimentacaoCompraVendaTab({ marca }: Props) {
             setExpandedCode={setExpandedCode}
             detailsAvailable={purchases?.detailsVersion === 1}
             filteredItems={filteredItems}
+            limiteGiroPercentual={limiteGiroPercentual}
+            setLimiteGiroPercentual={setLimiteGiroPercentual}
           />
         </>
       ) : null}
@@ -361,6 +374,8 @@ function CompraVendaConteudo({
   setExpandedCode,
   detailsAvailable,
   filteredItems,
+  limiteGiroPercentual,
+  setLimiteGiroPercentual,
 }: {
   result: CompraVendaResult;
   month: string;
@@ -375,6 +390,8 @@ function CompraVendaConteudo({
   setExpandedCode: (value: string | null) => void;
   detailsAvailable: boolean;
   filteredItems: CompraVendaResult['itens'];
+  limiteGiroPercentual: number;
+  setLimiteGiroPercentual: (value: number) => void;
 }) {
   const totals = useMemo(() => filteredItems.reduce((accumulator, item) => {
     accumulator.estoqueAnterior += item.estoqueAnterior;
@@ -408,7 +425,12 @@ function CompraVendaConteudo({
   }), [filteredItems]);
 
   return (
-    <div className="space-y-4">
+    <Tabs defaultValue="movimentacao" className="space-y-4">
+      <TabsList className="h-auto p-1">
+        <TabsTrigger value="movimentacao">Movimentação</TabsTrigger>
+        <TabsTrigger value="giro">Análise de Giro</TabsTrigger>
+      </TabsList>
+      <TabsContent value="movimentacao" className="mt-4 space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         <SummaryCard
           icon={<ShoppingCart className="w-5 h-5" />}
@@ -585,6 +607,248 @@ function CompraVendaConteudo({
           </div>
         )}
       </div>
+      </TabsContent>
+      <TabsContent value="giro" className="mt-4">
+        <AnaliseGiroCompras
+          items={result.itens}
+          periodStart={periodStart}
+          periodEnd={periodEnd}
+          limiteGiroPercentual={limiteGiroPercentual}
+          setLimiteGiroPercentual={setLimiteGiroPercentual}
+        />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+type FiltroGiroCompras = 'todos' | 'sem-saida' | 'baixo' | 'com-giro' | 'diferenca';
+
+function AnaliseGiroCompras({
+  items,
+  periodStart,
+  periodEnd,
+  limiteGiroPercentual,
+  setLimiteGiroPercentual,
+}: {
+  items: CompraVendaResult['itens'];
+  periodStart: string;
+  periodEnd: string;
+  limiteGiroPercentual: number;
+  setLimiteGiroPercentual: (value: number) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<FiltroGiroCompras>('todos');
+  const itemsWithTurnover = useMemo(() => items
+    .filter((item) => item.quantidadeComprada > 0)
+    .map((item) => ({ item, giro: analisarGiroCompra(item, limiteGiroPercentual) })),
+  [items, limiteGiroPercentual]);
+
+  const visibleItems = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return itemsWithTurnover.filter(({ item, giro }) => {
+      const matchesSearch = !query
+        || item.codigo.toLowerCase().includes(query)
+        || item.descricao.toLowerCase().includes(query);
+      const matchesFilter = filter === 'todos'
+        || (filter === 'sem-saida' && giro.situacao === 'Sem saída estimada')
+        || (filter === 'baixo' && giro.situacao === 'Giro baixo')
+        || (filter === 'com-giro' && giro.situacao === 'Com giro')
+        || (filter === 'diferenca' && giro.situacao === 'Verificar diferença');
+      return matchesSearch && matchesFilter;
+    });
+  }, [itemsWithTurnover, search, filter]);
+
+  const resumo = useMemo(() => {
+    const createTotal = () => ({ itens: 0, quantidade: 0, valor: 0 });
+    const result = {
+      semSaida: createTotal(),
+      giroBaixo: createTotal(),
+      diferenca: createTotal(),
+    };
+
+    for (const { item, giro } of itemsWithTurnover) {
+      const total = giro.situacao === 'Sem saída estimada'
+        ? result.semSaida
+        : giro.situacao === 'Giro baixo'
+          ? result.giroBaixo
+          : giro.situacao === 'Verificar diferença'
+            ? result.diferenca
+            : null;
+      if (!total) continue;
+      total.itens += 1;
+      total.quantidade += item.quantidadeComprada;
+      total.valor += item.valorComprado;
+    }
+
+    return result;
+  }, [itemsWithTurnover]);
+
+  const totals = useMemo(() => visibleItems.reduce((total, { item, giro }) => {
+    total.estoqueAnterior += item.estoqueAnterior;
+    total.quantidadeComprada += item.quantidadeComprada;
+    total.valorComprado += item.valorComprado;
+    total.quantidadeTransferida += item.quantidadeTransferida;
+    total.quantidadeDisponivel += giro.quantidadeDisponivel;
+    total.quantidadeVendida += item.quantidadeVendida;
+    total.estoqueAtual += item.estoqueAtual;
+    total.valorEstoqueAtual += item.valorEstoqueAtual;
+    return total;
+  }, {
+    estoqueAnterior: 0,
+    quantidadeComprada: 0,
+    valorComprado: 0,
+    quantidadeTransferida: 0,
+    quantidadeDisponivel: 0,
+    quantidadeVendida: 0,
+    estoqueAtual: 0,
+    valorEstoqueAtual: 0,
+  }), [visibleItems]);
+
+  const taxaGiroTotal = totals.quantidadeDisponivel > 0
+    ? totals.quantidadeVendida / totals.quantidadeDisponivel
+    : 0;
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-4 flex flex-wrap items-end gap-4">
+        <div className="min-w-[280px] flex-1">
+          <h3 className="text-sm font-bold text-slate-700">Análise de giro das compras</h3>
+          <p className="text-xs text-slate-500 mt-1">
+            Período: {formatDate(periodStart)} a {formatDate(periodEnd)}. Giro = saídas estimadas ÷ (estoque anterior + compras + transferências líquidas).
+            A estimativa usa saldos totais e não rastreia lotes; divergências ficam sinalizadas para conferência.
+          </p>
+        </div>
+        <label className="flex flex-col gap-1 text-xs font-medium text-slate-500">
+          Limite de giro baixo
+          <select
+            value={limiteGiroPercentual}
+            onChange={(event) => setLimiteGiroPercentual(Number(event.target.value))}
+            className="py-1.5 px-2 text-sm border border-slate-300 rounded-md text-slate-700"
+          >
+            {[10, 20, 30, 50].map((value) => (
+              <option key={value} value={value}>Até {value}%</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+        <GiroSummaryCard label="Sem saída estimada" summary={resumo.semSaida} color="#64748b" />
+        <GiroSummaryCard label={`Giro baixo (até ${limiteGiroPercentual}%)`} summary={resumo.giroBaixo} color="#b45309" />
+        <GiroSummaryCard label="Verificar diferença" summary={resumo.diferenca} color="#be123c" />
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div className="p-4 flex flex-wrap items-center gap-3 border-b border-slate-100">
+          <div>
+            <h3 className="text-sm font-bold text-slate-700">Itens comprados no período</h3>
+            <p className="text-xs text-slate-400 mt-1">
+              {itemsWithTurnover.length} itens · {visibleItems.length} exibidos
+            </p>
+          </div>
+          <div className="relative ml-auto">
+            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Buscar código ou descrição..."
+              className="pl-8 pr-3 py-1.5 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 w-64"
+            />
+          </div>
+          <select
+            value={filter}
+            onChange={(event) => setFilter(event.target.value as FiltroGiroCompras)}
+            className="py-1.5 px-2 text-sm border border-slate-300 rounded-md"
+          >
+            <option value="todos">Todos os itens</option>
+            <option value="sem-saida">Sem saída estimada</option>
+            <option value="baixo">Giro baixo</option>
+            <option value="com-giro">Com giro</option>
+            <option value="diferenca">Verificar diferença</option>
+          </select>
+        </div>
+        {visibleItems.length === 0 ? (
+          <div className="py-12 text-center text-sm text-slate-400">
+            {itemsWithTurnover.length === 0
+              ? 'Nenhum item comprado no período.'
+              : 'Nenhum item encontrado para esta busca ou filtro.'}
+          </div>
+        ) : (
+          <div className="overflow-auto max-h-[65vh]">
+            <table className="w-full text-sm border-collapse">
+              <thead className="sticky top-0 z-10">
+                <tr style={{ backgroundColor: '#1F3864' }} className="text-white">
+                  <th className="text-left px-3 py-2 whitespace-nowrap">Código</th>
+                  <th className="text-left px-3 py-2 whitespace-nowrap">Descrição</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Estoque anterior</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Comprado</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Custo das compras</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Transferido líquido</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Disponível</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Saídas estimadas</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Giro (%)</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Estoque atual</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Valor em estoque</th>
+                  <th className="text-left px-3 py-2 whitespace-nowrap">Situação</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleItems.map(({ item, giro }, index) => (
+                  <tr key={`${item.codigo}-${index}`} className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                    <td className="px-3 py-1.5 text-slate-700 whitespace-nowrap border-b border-slate-100">{item.codigo}</td>
+                    <td className="px-3 py-1.5 text-slate-600 border-b border-slate-100">{item.descricao}</td>
+                    <QuantityCell value={item.estoqueAnterior} />
+                    <QuantityCell value={item.quantidadeComprada} />
+                    <CurrencyCell value={item.valorComprado} />
+                    <QuantityCell value={item.quantidadeTransferida} />
+                    <QuantityCell value={giro.quantidadeDisponivel} />
+                    <QuantityCell value={item.quantidadeVendida} />
+                    <PercentageCell value={giro.taxaGiro} />
+                    <QuantityCell value={item.estoqueAtual} />
+                    <CurrencyCell value={item.valorEstoqueAtual} />
+                    <GiroStatusCell value={giro.situacao} />
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-300 bg-slate-100 font-semibold">
+                  <td colSpan={2} className="px-3 py-2 whitespace-nowrap text-slate-700">Totais visíveis</td>
+                  <QuantityCell value={totals.estoqueAnterior} />
+                  <QuantityCell value={totals.quantidadeComprada} />
+                  <CurrencyCell value={totals.valorComprado} />
+                  <QuantityCell value={totals.quantidadeTransferida} />
+                  <QuantityCell value={totals.quantidadeDisponivel} />
+                  <QuantityCell value={totals.quantidadeVendida} />
+                  <PercentageCell value={taxaGiroTotal} />
+                  <QuantityCell value={totals.estoqueAtual} />
+                  <CurrencyCell value={totals.valorEstoqueAtual} />
+                  <TextCell value="" />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function GiroSummaryCard({
+  label,
+  summary,
+  color,
+}: {
+  label: string;
+  summary: { itens: number; quantidade: number; valor: number };
+  color: string;
+}) {
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl shadow-sm p-4">
+      <div className="text-xs font-medium" style={{ color }}>{label}</div>
+      <div className="mt-2 text-xl font-bold text-slate-800">{summary.itens} itens</div>
+      <div className="text-sm text-slate-500">
+        {quantityFormat.format(summary.quantidade)} peças · {currencyFormat.format(summary.valor)} em compras
+      </div>
     </div>
   );
 }
@@ -670,6 +934,25 @@ function CurrencyCell({ value, warning = false }: { value: number; warning?: boo
       {currencyFormat.format(value)}
     </td>
   );
+}
+
+function PercentageCell({ value }: { value: number }) {
+  return (
+    <td className="px-3 py-1.5 text-right tabular-nums whitespace-nowrap border-b border-slate-100 text-slate-700">
+      {percentageFormat.format(value)}
+    </td>
+  );
+}
+
+function GiroStatusCell({ value }: { value: SituacaoGiroCompra }) {
+  const color = value === 'Verificar diferença'
+    ? 'text-amber-700'
+    : value === 'Giro baixo'
+      ? 'text-orange-700'
+      : value === 'Com giro'
+        ? 'text-emerald-700'
+        : 'text-slate-600';
+  return <td className={`px-3 py-1.5 whitespace-nowrap border-b border-slate-100 ${color}`}>{value}</td>;
 }
 
 function TextCell({ value }: { value: string }) {
