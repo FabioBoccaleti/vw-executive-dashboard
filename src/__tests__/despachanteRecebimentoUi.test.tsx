@@ -1335,19 +1335,50 @@ describe('tabela de controle de recebimento', () => {
     expect(cells[2]).toHaveTextContent('245,00');
     expect(cells[3]).toHaveTextContent('253,50');
     expect(cells[3]).toHaveTextContent('Alíquota aplicada: 10%');
-    expect(cells[4]).toHaveTextContent('-R$ 8,50');
-    expect(screen.getByRole('alert')).toHaveTextContent('difere do total das NFs de prestação de serviço');
-    expect(screen.getByRole('alert')).toHaveTextContent('1,50');
+    const footer = screen.getByRole('table', { name: 'Controle de recebimento' }).querySelector('tfoot');
+    expect(footer).not.toBeNull();
+    expect(within(footer as HTMLElement).getAllByRole('cell')[12]).toHaveTextContent('255,00');
+    expect(cells[4]).toHaveTextContent('-R$ 10,00');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('não calcula o valor líquido se a competência não tiver alíquota', async () => {
-    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+  it.each([
+    ['novos', '130,00', '60,00'],
+    ['usados', '150,00', '80,00'],
+  ] as const)('calcula a receita de %s sem alíquota, mas mantém o valor líquido indisponível', async (category, operation, revenue) => {
+    const weekData = makeWeekData(category);
+    Object.assign(weekData.marcas[0].rows[0], {
+      IPVA: 20,
+      TAXAS: 40,
+      'HONORARIOS/E-CRV': 10,
+    });
+    getWeekMock.mockResolvedValue(weekData);
+    getEntriesMock.mockResolvedValue({
+      'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': { type: 'amount', amount: 100 },
+    });
+    render(<RecebimentoTab category={category} year={2026} month={12} week={2} marca="vw" />);
 
     const summary = await screen.findByRole('table', { name: 'Resumo de Pagamento' });
-    expect(within(summary).getAllByText('Alíquota não cadastrada')).toHaveLength(2);
+    const cells = within(summary).getAllByRole('cell');
+    expect(cells[2]).toHaveTextContent(operation);
+    expect(cells[3]).toHaveTextContent('Alíquota não cadastrada');
+    expect(cells[4]).toHaveTextContent(revenue);
     expect(within(summary).getByRole('columnheader', {
       name: 'Vlr a Pagar Evora Liquido - Boleto Bancário',
     })).toBeTruthy();
+  });
+
+  it('compara a receita calculada com as notas mesmo sem alíquota', async () => {
+    const weekData = makeWeekData();
+    Object.assign(weekData.marcas[0].rows[0], { TAXAS: 40, 'HONORARIOS/E-CRV': 10 });
+    getWeekMock.mockResolvedValue(weekData);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    await screen.findByRole('table', { name: 'Resumo de Pagamento' });
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('difere do total das NFs de prestação de serviço');
+    expect(alert).toHaveTextContent('40,00');
+    expect(alert).not.toHaveTextContent('alíquota');
   });
 
   it('não avisa quando a Receita Sorana e o total das NFs coincidem', async () => {

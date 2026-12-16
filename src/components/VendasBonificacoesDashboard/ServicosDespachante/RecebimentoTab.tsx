@@ -1260,11 +1260,10 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
   const evoraNetTotal = applicableTaxRate === undefined
     ? null
     : payableTotal - (payableFeesTotal * applicableTaxRate.rate / 100);
-  const soranaRevenue = evoraNetTotal === null ? null : operationTotal - evoraNetTotal;
+  const soranaRevenue = operationTotal - payableTotal;
   const invoiceServiceTotal = visibleRows.reduce((total, row) => total + (row.nfPrestacaoServico ?? 0), 0);
-  const hasRevenueDifference = soranaRevenue !== null
-    && Math.round((soranaRevenue + Number.EPSILON) * 100)
-      !== Math.round((invoiceServiceTotal + Number.EPSILON) * 100);
+  const hasRevenueDifference = Math.round((soranaRevenue + Number.EPSILON) * 100)
+    !== Math.round((invoiceServiceTotal + Number.EPSILON) * 100);
 
   return (
     <div>
@@ -1668,11 +1667,11 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
               <td className="border border-slate-200 px-4 py-3 text-right tabular-nums">{formatBRL(expensesTotal)}</td>
               <td className="border border-slate-200 px-4 py-3 text-right tabular-nums">{formatBRL(operationTotal)}</td>
               <td className="border border-slate-200 px-4 py-3 text-right tabular-nums">
-                {applicableTaxRate === undefined
+                {evoraNetTotal === null || applicableTaxRate === undefined
                   ? <span className="font-medium text-amber-700">Alíquota não cadastrada</span>
                   : (
                     <>
-                      {formatBRL(payableTotal - (payableFeesTotal * applicableTaxRate.rate / 100))}
+                      {formatBRL(evoraNetTotal)}
                       <span className="mt-1 block text-xs font-normal text-slate-500">
                         Alíquota aplicada: {new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 4 }).format(applicableTaxRate.rate)}%
                       </span>
@@ -1680,17 +1679,15 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                   )}
               </td>
               <td className="border border-slate-200 px-4 py-3 text-right tabular-nums">
-                {soranaRevenue === null
-                  ? <span className="font-medium text-amber-700">Alíquota não cadastrada</span>
-                  : formatBRL(soranaRevenue)}
+                {formatBRL(soranaRevenue)}
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      {hasRevenueDifference && soranaRevenue !== null && (
+      {hasRevenueDifference && (
         <p role="alert" className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          Atenção: a Receita Sorana ({formatBRL(soranaRevenue)}) difere do total das NFs de prestação de serviço ({formatBRL(invoiceServiceTotal)}) em {formatBRL(Math.abs(soranaRevenue - invoiceServiceTotal))}. Confira os lançamentos e a alíquota cadastrada antes de concluir.
+          Atenção: a Receita Sorana ({formatBRL(soranaRevenue)}) difere do total das NFs de prestação de serviço ({formatBRL(invoiceServiceTotal)}) em {formatBRL(Math.abs(soranaRevenue - invoiceServiceTotal))}. Confira os lançamentos antes de concluir.
         </p>
       )}
       <Dialog
