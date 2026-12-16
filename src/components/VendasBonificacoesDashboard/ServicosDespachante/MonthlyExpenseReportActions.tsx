@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import { saveAs } from 'file-saver';
 import { FileSpreadsheet, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -33,6 +34,21 @@ interface Props {
   currentRowActions: DespachanteReceiptRowActions;
 }
 
+const EXCEL_COLORS = {
+  title: 'FF4C1D95',
+  header: 'FF6D28D9',
+  metadata: 'FFF3E8FF',
+  metadataText: 'FF581C87',
+  row: 'FFFFFFFF',
+  alternateRow: 'FFFAF7FF',
+  departmentSubtotal: 'FFF5F3FF',
+  serviceSubtotal: 'FFEDE9FE',
+  border: 'FFE9D5FF',
+  white: 'FFFFFFFF',
+};
+const EXCEL_CURRENCY_FORMAT = 'R$ #,##0.00;[Red]-R$ #,##0.00';
+const EXCEL_QUANTITY_FORMAT = '#,##0';
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, character => {
     const replacements: Record<string, string> = {
@@ -44,6 +60,123 @@ function escapeHtml(value: string): string {
     };
     return replacements[character] ?? character;
   });
+}
+
+function addReportHeader(
+  worksheet: ExcelJS.Worksheet,
+  title: string,
+  competence: string,
+  brand: string,
+  category: string,
+) {
+  const columnCount = worksheet.columns.length;
+  for (let column = 1; column <= columnCount; column += 1) {
+    const cell = worksheet.getCell(1, column);
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EXCEL_COLORS.title } };
+    cell.font = { color: { argb: EXCEL_COLORS.white }, bold: true, size: 16 };
+    cell.alignment = { vertical: 'middle', horizontal: 'left' };
+    cell.border = { bottom: { style: 'medium', color: { argb: EXCEL_COLORS.header } } };
+  }
+  worksheet.mergeCells(1, 1, 1, columnCount);
+  worksheet.getCell(1, 1).value = title;
+  worksheet.getRow(1).height = 34;
+
+  const metadata = [
+    ['Competência', competence],
+    ['Marca', brand],
+    ['Categoria', category],
+  ];
+  const groupWidth = columnCount / metadata.length;
+  metadata.forEach(([label, value], index) => {
+    const startColumn = index * groupWidth + 1;
+    const endColumn = startColumn + groupWidth - 1;
+    for (let column = startColumn; column <= endColumn; column += 1) {
+      const cell = worksheet.getCell(2, column);
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EXCEL_COLORS.metadata } };
+      cell.font = { color: { argb: EXCEL_COLORS.metadataText }, bold: true, size: 10 };
+      cell.alignment = { vertical: 'middle', horizontal: 'left' };
+      cell.border = {
+        top: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+        bottom: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+        left: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+        right: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+      };
+    }
+    worksheet.mergeCells(2, startColumn, 2, endColumn);
+    worksheet.getCell(2, startColumn).value = `${label}: ${value}`;
+  });
+  worksheet.getRow(2).height = 25;
+  worksheet.addRow([]);
+  worksheet.getRow(3).height = 9;
+}
+
+function styleReportTable(
+  worksheet: ExcelJS.Worksheet,
+  quantityColumns: number[],
+  currencyColumns: number[],
+) {
+  worksheet.views = [{ state: 'frozen', ySplit: 4, topLeftCell: 'A5', showGridLines: false }];
+  worksheet.pageSetup = {
+    orientation: 'landscape',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    margins: { left: 0.25, right: 0.25, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+  };
+
+  const header = worksheet.getRow(4);
+  header.height = 34;
+  header.eachCell((cell) => {
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: EXCEL_COLORS.header } };
+    cell.font = { color: { argb: EXCEL_COLORS.white }, bold: true, size: 10 };
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    cell.border = {
+      top: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+      bottom: { style: 'medium', color: { argb: EXCEL_COLORS.title } },
+      left: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+      right: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+    };
+  });
+
+  for (let rowNumber = 5; rowNumber <= worksheet.rowCount; rowNumber += 1) {
+    const row = worksheet.getRow(rowNumber);
+    const label = String(row.getCell(1).value ?? '');
+    const isTotal = label === 'Total Geral';
+    const isSubtotal = label.startsWith('Subtotal —');
+    const isDepartmentSubtotal = isSubtotal && Boolean(row.getCell(2).value);
+    const fillColor = isTotal
+      ? EXCEL_COLORS.title
+      : isDepartmentSubtotal
+        ? EXCEL_COLORS.departmentSubtotal
+        : isSubtotal
+          ? EXCEL_COLORS.serviceSubtotal
+          : rowNumber % 2 === 0 ? EXCEL_COLORS.alternateRow : EXCEL_COLORS.row;
+    row.height = isTotal || isSubtotal ? 24 : 21;
+    row.eachCell((cell, column) => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fillColor } };
+      cell.font = {
+        color: { argb: isTotal ? EXCEL_COLORS.white : EXCEL_COLORS.metadataText },
+        bold: isTotal || isSubtotal,
+        size: 10,
+      };
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: quantityColumns.includes(column) || currencyColumns.includes(column) ? 'right' : 'left',
+      };
+      cell.border = {
+        top: { style: isTotal || isSubtotal ? 'thin' : 'hair', color: { argb: EXCEL_COLORS.border } },
+        bottom: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+        left: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+        right: { style: 'thin', color: { argb: EXCEL_COLORS.border } },
+      };
+    });
+    quantityColumns.forEach((column) => {
+      row.getCell(column).numFmt = EXCEL_QUANTITY_FORMAT;
+    });
+    currencyColumns.forEach((column) => {
+      row.getCell(column).numFmt = EXCEL_CURRENCY_FORMAT;
+    });
+  }
 }
 
 export function MonthlyExpenseReportActions({
@@ -173,13 +306,13 @@ export function MonthlyExpenseReportActions({
               <thead>
                 <tr>
                   <th>Serviço de Despachante</th><th>Departamento</th><th>Semana</th><th>Chassi</th><th>Nome do Cliente</th>
-                  <th class="amount">Quantidade</th><th class="amount">Cortesia</th>
+                  <th class="amount">Quantidade</th><th class="amount">Despesas</th>
                 </tr>
               </thead>
               <tbody>${detailRows}</tbody>
               <tfoot>
                 <tr>
-                  <td colspan="5">Total Geral de Cortesia</td>
+                  <td colspan="5">Total Geral de Despesas</td>
                   <td class="amount">${totalQuantity}</td>
                   <td class="amount">${escapeHtml(formatBRL(totalCourtesy))}</td>
                 </tr>
@@ -280,7 +413,7 @@ export function MonthlyExpenseReportActions({
               <thead>
                 <tr>
                   <th>Serviço de Despachante</th><th>Departamento</th><th>Semana</th><th>Chassi</th><th>Nome do Cliente</th>
-                  <th class="amount">Quantidade</th><th class="amount">Honorários</th><th class="amount">Cortesia</th><th class="amount">Total</th>
+                  <th class="amount">Quantidade</th><th class="amount">Honorários</th><th class="amount">Despesas</th><th class="amount">Total</th>
                 </tr>
               </thead>
               <tbody>${detailRows}</tbody>
@@ -318,12 +451,26 @@ export function MonthlyExpenseReportActions({
 
       const totals = sumGroups(groups);
       const serviceSubtotals = subtotalDespachanteServiceExpenseGroups(groups);
-      const workbook = XLSX.utils.book_new();
-      const summarySheet = XLSX.utils.aoa_to_sheet([
-        ['Relatório Mensal de Despesas — Serviços de Despachante'],
-        ['Competência', competence, 'Marca', MARCA_LABEL[marca], 'Categoria', categoryLabel],
-        [],
-        ['Serviço de Despachante', 'Departamento', 'Quantidade', 'Honorários', 'Cortesia', 'Total'],
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'Sorana Executive Dashboard';
+      workbook.subject = 'Controle de recebimento — Serviços de Despachante';
+      workbook.created = new Date();
+
+      const summarySheet = workbook.addWorksheet('Resumo', { properties: { tabColor: { argb: EXCEL_COLORS.header } } });
+      summarySheet.columns = [
+        { width: 38 }, { width: 26 }, { width: 14 }, { width: 18 }, { width: 18 }, { width: 18 },
+      ];
+      addReportHeader(
+        summarySheet,
+        'Relatório Mensal de Despesas — Serviços de Despachante',
+        competence,
+        MARCA_LABEL[marca],
+        categoryLabel,
+      );
+      summarySheet.addRow([
+        'Serviço de Despachante', 'Departamento', 'Quantidade', 'Honorários', 'Despesas', 'Total',
+      ]);
+      const summaryRows = [
         ...serviceSubtotals.flatMap(service => [
           ...groups
             .filter(group => group.serviceId === service.serviceId)
@@ -338,14 +485,27 @@ export function MonthlyExpenseReportActions({
           [`Subtotal — ${service.serviceName}`, '', service.quantity, service.honorarios, service.cortesia, service.total],
         ]),
         ['Total Geral', '', totals.quantity, totals.honorarios, totals.cortesia, totals.total],
-      ]);
-      summarySheet['!cols'] = [{ wch: 36 }, { wch: 24 }, { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 18 }];
+      ];
+      summaryRows.forEach(row => summarySheet.addRow(row));
+      styleReportTable(summarySheet, [3], [4, 5, 6]);
 
-      const detailSheet = XLSX.utils.aoa_to_sheet([
-        ['Relatório Mensal de Despesas — Serviços de Despachante'],
-        ['Competência', competence, 'Marca', MARCA_LABEL[marca], 'Categoria', categoryLabel],
-        [],
-        ['Serviço de Despachante', 'Departamento', 'Semana', 'Chassi', 'Nome do Cliente', 'Quantidade', 'Honorários', 'Cortesia', 'Total'],
+      const detailSheet = workbook.addWorksheet('Detalhamento', { properties: { tabColor: { argb: EXCEL_COLORS.header } } });
+      detailSheet.columns = [
+        { width: 38 }, { width: 26 }, { width: 14 }, { width: 24 }, { width: 38 },
+        { width: 14 }, { width: 18 }, { width: 18 }, { width: 18 },
+      ];
+      addReportHeader(
+        detailSheet,
+        'Relatório Mensal de Despesas — Serviços de Despachante',
+        competence,
+        MARCA_LABEL[marca],
+        categoryLabel,
+      );
+      detailSheet.addRow([
+        'Serviço de Despachante', 'Departamento', 'Semana', 'Chassi', 'Nome do Cliente',
+        'Quantidade', 'Honorários', 'Despesas', 'Total',
+      ]);
+      const detailRows = [
         ...serviceSubtotals.flatMap(service => [
           ...groups
             .filter(group => group.serviceId === service.serviceId)
@@ -366,18 +526,14 @@ export function MonthlyExpenseReportActions({
           [`Subtotal — ${service.serviceName}`, '', '', '', '', service.quantity, service.honorarios, service.cortesia, service.total],
         ]),
         ['Total Geral', '', '', '', '', totals.quantity, totals.honorarios, totals.cortesia, totals.total],
-      ]);
-      detailSheet['!cols'] = [
-        { wch: 36 }, { wch: 24 }, { wch: 14 }, { wch: 24 }, { wch: 38 },
-        { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 18 },
       ];
+      detailRows.forEach(row => detailSheet.addRow(row));
+      styleReportTable(detailSheet, [6], [7, 8, 9]);
 
-      XLSX.utils.book_append_sheet(workbook, summarySheet, 'Resumo');
-      XLSX.utils.book_append_sheet(workbook, detailSheet, 'Detalhamento');
-      XLSX.writeFile(
-        workbook,
-        `despesas_despachante_${marca}_${category}_${year}_${String(month).padStart(2, '0')}.xlsx`,
-      );
+      const buffer = await workbook.xlsx.writeBuffer();
+      saveAs(new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }), `despesas_despachante_${marca}_${category}_${year}_${String(month).padStart(2, '0')}.xlsx`);
       toast.success('Relatório mensal exportado para Excel.');
     } catch (reportError) {
       toast.error(reportError instanceof Error ? reportError.message : 'Não foi possível exportar o relatório mensal.');

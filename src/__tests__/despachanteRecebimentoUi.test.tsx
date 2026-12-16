@@ -1071,6 +1071,8 @@ describe('tabela de controle de recebimento', () => {
     const summaryRows = within(summary).getAllByRole('row');
     expect(summaryRows).toHaveLength(5);
     expect(within(summary).getByRole('columnheader', { name: 'Quantidade' })).toBeTruthy();
+    expect(within(summary).getByRole('columnheader', { name: 'Despesas' })).toBeTruthy();
+    expect(within(summary).queryByRole('columnheader', { name: 'Cortesia' })).toBeNull();
     expect(within(summaryRows[1]).getAllByRole('cell')[1]).toHaveTextContent('Departamento Um');
     expect(within(summaryRows[2]).getAllByRole('cell')[1]).toHaveTextContent('Departamento Dois');
     const serviceCells = within(summaryRows[3]).getAllByRole('cell');

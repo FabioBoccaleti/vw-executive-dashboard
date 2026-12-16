@@ -1594,7 +1594,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                 <th className="border border-slate-200 px-4 py-2 text-left font-semibold">Departamento</th>
                 <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Quantidade</th>
                 <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Honorários</th>
-                <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Cortesia</th>
+                <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Despesas</th>
                 <th className="border border-slate-200 px-4 py-2 text-right font-semibold">Total</th>
               </tr>
             </thead>

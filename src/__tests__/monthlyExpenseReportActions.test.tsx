@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import { saveAs } from 'file-saver';
 import { MonthlyExpenseReportActions } from '../components/VendasBonificacoesDashboard/ServicosDespachante/MonthlyExpenseReportActions';
 import {
   getDespachanteDepartmentSelections,
@@ -12,10 +13,7 @@ import {
   type DespachanteWeekData,
 } from '../components/VendasBonificacoesDashboard/ServicosDespachante/storage';
 
-vi.mock('xlsx', async importOriginal => {
-  const actual = await importOriginal<typeof import('xlsx')>();
-  return { ...actual, writeFile: vi.fn() };
-});
+vi.mock('file-saver', () => ({ saveAs: vi.fn() }));
 
 vi.mock('../components/VendasBonificacoesDashboard/ServicosDespachante/storage', async importOriginal => {
   const actual = await importOriginal<typeof import('../components/VendasBonificacoesDashboard/ServicosDespachante/storage')>();
@@ -121,6 +119,22 @@ function stubReportWindow() {
   return writes;
 }
 
+async function downloadedWorkbook() {
+  expect(saveAs).toHaveBeenCalledOnce();
+  const [blob, filename] = vi.mocked(saveAs).mock.calls[0];
+  expect(filename).toBe('despesas_despachante_vw_novos_2026_12.xlsx');
+  if (!(blob instanceof Blob)) throw new Error('Esperado um arquivo Excel');
+  const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => reader.result instanceof ArrayBuffer ? resolve(reader.result) : reject(new Error('Arquivo inválido'));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  return workbook;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   getWeekMock.mockResolvedValue(makeWeekData());
@@ -151,6 +165,10 @@ describe('relatórios mensais de despesas por departamento', () => {
     expect(html).toContain('Subtotal — Financeiro');
     expect(html).toContain('Subtotal — Operacional');
     expect(html).toContain('Subtotal — Serviço de Teste');
+    expect(html).toContain('Despesas');
+    if (buttonName === 'Relatório da Contabilidade (PDF)') {
+      expect(html).toContain('Total Geral de Despesas');
+    }
   });
 
   it('exporta um resumo Excel por serviço e departamento com subtotais', async () => {
@@ -158,22 +176,50 @@ describe('relatórios mensais de despesas por departamento', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Exportar Despesas para Excel' }));
 
-    await waitFor(() => expect(XLSX.writeFile).toHaveBeenCalled());
-    const workbook = vi.mocked(XLSX.writeFile).mock.calls[0][0];
-    const summaryRows = XLSX.utils.sheet_to_json(workbook.Sheets.Resumo!, { header: 1 }) as unknown[][];
-    const detailRows = XLSX.utils.sheet_to_json(workbook.Sheets.Detalhamento!, { header: 1 }) as unknown[][];
+    await waitFor(() => expect(saveAs).toHaveBeenCalled());
+    const workbook = await downloadedWorkbook();
+    expect(workbook.worksheets.map(worksheet => worksheet.name)).toEqual(['Resumo', 'Detalhamento']);
 
-    expect(summaryRows).toContainEqual([
+    const summary = workbook.getWorksheet('Resumo')!;
+    expect(summary.getCell('A1').value).toBe('Relatório Mensal de Despesas — Serviços de Despachante');
+    expect(summary.getCell('A2').value).toBe('Competência: Dezembro/2026');
+    expect(summary.getRow(4).values).toEqual([
+      undefined,
       'Serviço de Despachante',
       'Departamento',
       'Quantidade',
       'Honorários',
-      'Cortesia',
+      'Despesas',
       'Total',
     ]);
-    expect(summaryRows.some(row => row[1] === 'Financeiro')).toBe(true);
-    expect(summaryRows.some(row => row[1] === 'Operacional')).toBe(true);
-    expect(summaryRows.some(row => row[0] === 'Subtotal — Serviço de Teste')).toBe(true);
-    expect(detailRows[3]).toContain('Departamento');
+    expect(summary.getCell('B5').value).toBe('Financeiro');
+    expect(summary.getCell('B6').value).toBe('Operacional');
+    expect(summary.getCell('A7').value).toBe('Subtotal — Serviço de Teste');
+    expect(summary.getCell('F8').value).toBe(50);
+    expect(summary.getCell('D5').numFmt).toBe('R$ #,##0.00;[Red]-R$ #,##0.00');
+    expect(summary.getCell('A1').fill).toMatchObject({
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF4C1D95' },
+    });
+    expect(summary.getCell('A4').fill).toMatchObject({
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF6D28D9' },
+    });
+    expect(summary.getCell('A7').fill).toMatchObject({
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFEDE9FE' },
+    });
+
+    const detail = workbook.getWorksheet('Detalhamento')!;
+    expect(detail.getCell('H4').value).toBe('Despesas');
+    expect(detail.getCell('E5').value).toBe('CLIENTE UM');
+    expect(detail.getCell('B6').value).toBe('Financeiro');
+    expect(detail.getCell('A9').value).toBe('Subtotal — Serviço de Teste');
+    expect(detail.getCell('I10').value).toBe(50);
+    expect(detail.getCell('G5').numFmt).toBe('R$ #,##0.00;[Red]-R$ #,##0.00');
+    expect(detail.views[0]).toMatchObject({ state: 'frozen', ySplit: 4, showGridLines: false });
   });
 });
