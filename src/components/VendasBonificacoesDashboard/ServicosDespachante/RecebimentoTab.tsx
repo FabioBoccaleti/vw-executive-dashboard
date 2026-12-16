@@ -409,6 +409,25 @@ interface ServiceValueCellProps {
   onAmountCommit: (value: string) => void;
 }
 
+function defaultServiceDepartment(
+  service: DespachanteServiceOption,
+  departments: DespachanteDepartmentOption[],
+  marca: DespachanteMarca,
+  isSorana: boolean,
+): string | undefined {
+  if (service.departmentId) {
+    return departments.find(department =>
+      department.id === service.departmentId && department.brands.includes(marca),
+    )?.id;
+  }
+  if (service.category === 'usados' && isSorana && normalize(service.name) === 'estoque') {
+    return departments.find(department =>
+      normalize(department.name) === 'usados' && department.brands.includes(marca),
+    )?.id;
+  }
+  return undefined;
+}
+
 function ServiceValueCell({
   label,
   selection,
@@ -542,15 +561,13 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
           ? serviceOptions.find(service => service.category === category && normalize(service.name) === 'estoque')
           : undefined;
         const brandData = weekData?.marcas.find(item => item.marca === marca);
-        const usedDepartment = registeredDepartments.find(department =>
-          normalize(department.name) === 'usados' && department.brands.includes(marca),
-        );
         if (stockService && brandData) {
           getDespachanteReceiptRowKeys(brandData.rows).forEach((rowKey, index) => {
             const rowEdit = savedRowActions.rowEdits[rowKey];
             const importedClient = mapControleRecebimentoRow(brandData.rows[index], category).cliente;
             const client = typeof rowEdit?.cliente === 'string' ? rowEdit.cliente : importedClient;
             if (!isSoranaClient(client)) return;
+            let selectedAutomatically = false;
             if (updatedEntries[rowKey] === undefined && !(rowEdit && 'servicoDespachante' in rowEdit)) {
               if (updatedEntries === savedEntries) updatedEntries = { ...savedEntries };
               updatedEntries[rowKey] = {
@@ -558,18 +575,21 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                 serviceId: stockService.id,
                 serviceName: stockService.name,
               };
+              selectedAutomatically = true;
             }
             const selection = updatedEntries[rowKey];
+            const defaultDepartment = defaultServiceDepartment(stockService, registeredDepartments, marca, true);
             if (
-              usedDepartment
+              defaultDepartment
               && selection?.type === 'service'
               && selection.serviceId === stockService.id
-              && !updatedDepartmentSelections[rowKey]
+              && !Object.prototype.hasOwnProperty.call(updatedDepartmentSelections, rowKey)
+              && (selectedAutomatically || !stockService.departmentId)
             ) {
               if (updatedDepartmentSelections === savedDepartments) {
                 updatedDepartmentSelections = { ...savedDepartments };
               }
-              updatedDepartmentSelections[rowKey] = usedDepartment.id;
+              updatedDepartmentSelections[rowKey] = defaultDepartment;
             }
           });
         }
@@ -664,9 +684,10 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
     persistClientCodeSelectionData(updated);
   }
 
-  function updateDepartmentSelection(rowKey: string, departmentId?: string) {
+  function updateDepartmentSelection(rowKey: string, departmentId?: string, preserveEmpty = false) {
     const updated = { ...departmentSelections };
     if (departmentId) updated[rowKey] = departmentId;
+    else if (preserveEmpty) updated[rowKey] = '';
     else delete updated[rowKey];
     setDepartmentSelections(updated);
     persistDepartmentSelectionData(updated);
@@ -797,6 +818,10 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
       || updatedServiceSelection.serviceId !== existingSelection.serviceId
     ) {
       delete updatedDepartmentSelections[rowKey];
+      if (updatedServiceSelection?.type === 'service' && matchingService) {
+        const defaultDepartment = defaultServiceDepartment(matchingService, departments, marca, isSorana);
+        if (defaultDepartment) updatedDepartmentSelections[rowKey] = defaultDepartment;
+      }
     }
 
     const updatedActions: DespachanteReceiptRowActions = {
@@ -1368,19 +1393,14 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                       serviceId: service.id,
                       serviceName: service.name,
                     });
-                    const usedDepartment = category === 'usados'
-                      && isSorana
-                      && normalize(service.name) === 'estoque'
-                      ? departments.find(department =>
-                        normalize(department.name) === 'usados' && department.brands.includes(marca),
-                      )
-                      : undefined;
                     if (
                       selection?.type !== 'service'
                       || selection.serviceId !== service.id
-                      || !departmentSelections[rowKey]
                     ) {
-                      updateDepartmentSelection(rowKey, usedDepartment?.id);
+                      updateDepartmentSelection(
+                        rowKey,
+                        defaultServiceDepartment(service, departments, marca, isSorana),
+                      );
                     }
                   }
                 }
@@ -1464,7 +1484,7 @@ export function RecebimentoTab({ category, year, month, week, marca }: Props) {
                           <select
                             aria-label={`Departamento de ${label}`}
                             value={departmentSelections[rowKey] ?? ''}
-                            onChange={event => updateDepartmentSelection(rowKey, event.target.value)}
+                            onChange={event => updateDepartmentSelection(rowKey, event.target.value, true)}
                             className="w-full min-w-0 max-w-[136px] rounded border border-slate-300 bg-white px-2 py-1 text-xs focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
                           >
                             <option value="">Selecionar departamento</option>

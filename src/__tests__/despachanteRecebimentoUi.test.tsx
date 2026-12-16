@@ -415,6 +415,96 @@ describe('tabela de controle de recebimento', () => {
     ));
   });
 
+  it.each(['vw', 'audi'] as const)('preenche o departamento padrão em %s e permite alterá-lo', async marca => {
+    const rowKey = 'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234';
+    getWeekMock.mockResolvedValue(makeWeekData('novos', marca));
+    getServicesMock.mockResolvedValue([
+      { id: 'taxa-extra', name: 'Taxa Extra', category: 'novos', departmentId: 'default' },
+      { id: 'sem-departamento', name: 'Sem vínculo', category: 'novos' },
+      { id: 'outro-servico', name: 'Outro serviço', category: 'novos', departmentId: 'other' },
+    ]);
+    getDepartmentsMock.mockResolvedValue([
+      { id: 'default', name: 'Padrão', brands: ['vw', 'audi'] },
+      { id: 'other', name: 'Outro', brands: [marca] },
+    ]);
+    const props = { category: 'novos' as const, year: 2026, month: 12, week: 2, marca };
+    const rendered = render(<RecebimentoTab {...props} />);
+
+    const service = await screen.findByRole('combobox', { name: 'Tipo de Serviço Despachante para CLIENTE TESTE' });
+    fireEvent.change(service, { target: { value: 'service:taxa-extra' } });
+    const department = screen.getByRole('combobox', { name: 'Departamento de CLIENTE TESTE' });
+    expect(department).toHaveValue('default');
+    await waitFor(() => expect(saveDepartmentSelectionsMock).toHaveBeenLastCalledWith(
+      'novos', 2026, 12, 2, marca,
+      expect.objectContaining({ [rowKey]: 'default' }),
+    ));
+
+    fireEvent.change(department, { target: { value: 'other' } });
+    await waitFor(() => expect(saveDepartmentSelectionsMock).toHaveBeenLastCalledWith(
+      'novos', 2026, 12, 2, marca,
+      expect.objectContaining({ [rowKey]: 'other' }),
+    ));
+    rendered.unmount();
+    getEntriesMock.mockResolvedValue({
+      [rowKey]: { type: 'service', serviceId: 'taxa-extra', serviceName: 'Taxa Extra' },
+    });
+    getDepartmentSelectionsMock.mockResolvedValue({ [rowKey]: 'other' });
+    render(<RecebimentoTab {...props} />);
+    const reloadedDepartment = await screen.findByRole('combobox', { name: 'Departamento de CLIENTE TESTE' });
+    expect(reloadedDepartment).toHaveValue('other');
+    const reloadedService = screen.getByRole('combobox', { name: 'Tipo de Serviço Despachante para CLIENTE TESTE' });
+    fireEvent.change(reloadedService, { target: { value: 'service:sem-departamento' } });
+    expect(reloadedDepartment).toHaveValue('');
+    await waitFor(() => expect(saveDepartmentSelectionsMock).toHaveBeenLastCalledWith('novos', 2026, 12, 2, marca, {}));
+    fireEvent.change(reloadedService, { target: { value: 'service:outro-servico' } });
+    expect(reloadedDepartment).toHaveValue('other');
+  });
+
+  it('não preenche departamento indisponível para a marca e preserva escolhas históricas', async () => {
+    const rowKey = 'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234';
+    getServicesMock.mockResolvedValue([
+      { id: 'taxa-extra', name: 'Taxa Extra', category: 'novos', departmentId: 'only-audi' },
+      { id: 'outro', name: 'Outro serviço', category: 'novos' },
+    ]);
+    getDepartmentsMock.mockResolvedValue([
+      { id: 'only-audi', name: 'Audi', brands: ['audi'] },
+      { id: 'manual-vw', name: 'Manual VW', brands: ['vw'] },
+    ]);
+    getEntriesMock.mockResolvedValue({
+      [rowKey]: { type: 'service', serviceId: 'taxa-extra', serviceName: 'Taxa Extra' },
+    });
+    getDepartmentSelectionsMock.mockResolvedValue({ [rowKey]: 'manual-vw' });
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    const department = await screen.findByRole('combobox', { name: 'Departamento de CLIENTE TESTE' });
+    expect(department).toHaveValue('manual-vw');
+    expect(saveDepartmentSelectionsMock).not.toHaveBeenCalled();
+    const service = screen.getByRole('combobox', { name: 'Tipo de Serviço Despachante para CLIENTE TESTE' });
+    fireEvent.change(service, { target: { value: 'service:outro' } });
+    fireEvent.change(service, { target: { value: 'service:taxa-extra' } });
+    expect(department).toHaveValue('');
+    expect(within(department).queryByRole('option', { name: 'Audi' })).toBeNull();
+  });
+
+  it('aplica o departamento padrão ao alterar o serviço no formulário de edição', async () => {
+    getServicesMock.mockResolvedValue([
+      { id: 'taxa-extra', name: 'Taxa Extra', category: 'novos', departmentId: 'default' },
+    ]);
+    getDepartmentsMock.mockResolvedValue([{ id: 'default', name: 'Padrão', brands: ['vw'] }]);
+    render(<RecebimentoTab category="novos" year={2026} month={12} week={2} marca="vw" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar linha de CLIENTE TESTE' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Editar Serviço Despachante para CLIENTE TESTE' }), {
+      target: { value: 'Taxa Extra' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+    expect(await screen.findByRole('combobox', { name: 'Departamento de CLIENTE TESTE' })).toHaveValue('default');
+    await waitFor(() => expect(saveDepartmentSelectionsMock).toHaveBeenLastCalledWith(
+      'novos', 2026, 12, 2, 'vw',
+      expect.objectContaining({ 'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234': 'default' }),
+    ));
+  });
+
   it('copia o departamento selecionado ao copiar uma linha com serviço cadastrado', async () => {
     getDepartmentsMock.mockResolvedValue([
       { id: 'department-vw', name: 'Vendas VW', brands: ['vw'] },
@@ -970,6 +1060,39 @@ describe('tabela de controle de recebimento', () => {
     expect(saveDepartmentSelectionsMock).not.toHaveBeenCalled();
   });
 
+  it('prioriza o departamento vinculado para Estoque automático e preserva a escolha vazia', async () => {
+    const rowKey = 'processo:p1|ficha:f001|chassi:chassi123|placa:abc1234';
+    const weekData = makeWeekData('usados');
+    weekData.marcas[0].rows[0].NOME = 'SORANA COMERCIAL E IMPORTADORA LTDA';
+    getWeekMock.mockResolvedValue(weekData);
+    getServicesMock.mockResolvedValue([
+      { id: 'estoque', name: 'Estoque', category: 'usados', departmentId: 'custom' },
+    ]);
+    getDepartmentsMock.mockResolvedValue([
+      { id: 'used', name: 'Usados', brands: ['vw'] },
+      { id: 'custom', name: 'Personalizado', brands: ['vw'] },
+    ]);
+    const props = { category: 'usados' as const, year: 2026, month: 12, week: 2, marca: 'vw' as const };
+    const rendered = render(<RecebimentoTab {...props} />);
+    const department = await screen.findByRole('combobox', {
+      name: 'Departamento de SORANA COMERCIAL E IMPORTADORA LTDA',
+    });
+    expect(department).toHaveValue('custom');
+    fireEvent.change(department, { target: { value: '' } });
+    await waitFor(() => expect(saveDepartmentSelectionsMock).toHaveBeenLastCalledWith(
+      'usados', 2026, 12, 2, 'vw', { [rowKey]: '' },
+    ));
+    rendered.unmount();
+    getEntriesMock.mockResolvedValue({
+      [rowKey]: { type: 'service', serviceId: 'estoque', serviceName: 'Estoque' },
+    });
+    getDepartmentSelectionsMock.mockResolvedValue({ [rowKey]: '' });
+    render(<RecebimentoTab {...props} />);
+    expect(await screen.findByRole('combobox', {
+      name: 'Departamento de SORANA COMERCIAL E IMPORTADORA LTDA',
+    })).toHaveValue('');
+  });
+
   it('não preenche automaticamente Usados para outro serviço do cliente Sorana', async () => {
     const weekData = makeWeekData('usados');
     weekData.marcas[0].rows[0].NOME = 'SORANA COMERCIAL E IMPORTADORA LTDA';
@@ -1270,6 +1393,29 @@ describe('cadastro de serviços de despachante', () => {
 
     await waitFor(() => expect(saveServicesMock).toHaveBeenLastCalledWith([
       { id: 'taxa-extra', name: 'Taxa Extra', category: 'usados' },
+    ]));
+  });
+
+  it('permite vincular e alterar o departamento cadastrado para serviços novos e existentes', async () => {
+    getDepartmentsMock.mockResolvedValue([
+      { id: 'department-vw', name: 'Departamento VW', brands: ['vw'] },
+      { id: 'department-both', name: 'Departamento comum', brands: ['vw', 'audi'] },
+    ]);
+    render(<CadastroServicoDespachanteTab />);
+    const existing = await screen.findByRole('combobox', { name: 'Departamento padrão de Taxa Extra' });
+    expect(within(existing).getByRole('option', { name: 'Departamento VW (VW)' })).toBeTruthy();
+    fireEvent.change(existing, { target: { value: 'department-vw' } });
+    await waitFor(() => expect(saveServicesMock).toHaveBeenLastCalledWith([
+      { id: 'taxa-extra', name: 'Taxa Extra', category: 'novos', departmentId: 'department-vw' },
+    ]));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nome do serviço' }), { target: { value: 'Novo serviço' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Departamento padrão do serviço' }), {
+      target: { value: 'department-both' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar' }));
+    await waitFor(() => expect(saveServicesMock).toHaveBeenLastCalledWith([
+      { id: 'taxa-extra', name: 'Taxa Extra', category: 'novos', departmentId: 'department-vw' },
+      expect.objectContaining({ name: 'Novo serviço', departmentId: 'department-both' }),
     ]));
   });
 });

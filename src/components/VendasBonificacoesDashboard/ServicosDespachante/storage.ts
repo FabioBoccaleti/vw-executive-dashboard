@@ -36,6 +36,7 @@ export interface DespachanteServiceOption {
   id: string;
   name: string;
   category: DespachanteCategory;
+  departmentId?: string;
 }
 
 export interface DespachanteVendorOption {

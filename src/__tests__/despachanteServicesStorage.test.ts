@@ -16,6 +16,7 @@ import {
   saveDespachanteClientCodeSelections,
   saveDespachanteDepartmentSelections,
   saveDespachanteReceiptRowActions,
+  saveDespachanteServices,
   saveDespachanteVendorSelections,
   type DespachanteVendorOption,
   type DespachanteTaxRate,
@@ -128,6 +129,14 @@ describe('catálogo de serviços de despachante', () => {
       { id: 'legacy', name: 'Serviço existente', category: 'novos' },
       { id: 'used', name: 'Serviço de usados', category: 'usados' },
     ]);
+  });
+
+  it('persiste o departamento padrão associado ao serviço', async () => {
+    const services = [{ id: 'service-1', name: 'Cortesia', category: 'novos' as const, departmentId: 'department-1' }];
+    await saveDespachanteServices(services);
+    expect(kvSet).toHaveBeenCalledWith('despachante:servicos', services);
+    vi.mocked(kvGet).mockResolvedValue(services);
+    await expect(getDespachanteServices()).resolves.toEqual(services);
   });
 
   it('persiste o catálogo de vendedores e suas marcas', async () => {

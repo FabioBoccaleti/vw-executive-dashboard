@@ -3,8 +3,10 @@ import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   getDespachanteServices,
+  getDespachanteDepartments,
   saveDespachanteServices,
   type DespachanteCategory,
+  type DespachanteDepartmentOption,
   type DespachanteServiceOption,
 } from './storage';
 import { normalize } from './shared';
@@ -15,18 +17,25 @@ function parseCategory(value: string): DespachanteCategory {
 
 export function CadastroServicoDespachanteTab() {
   const [services, setServices] = useState<DespachanteServiceOption[]>([]);
+  const [departments, setDepartments] = useState<DespachanteDepartmentOption[]>([]);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<DespachanteCategory>('novos');
+  const [departmentId, setDepartmentId] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    getDespachanteServices()
-      .then(result => { if (!cancelled) setServices(result); })
+    Promise.all([getDespachanteServices(), getDespachanteDepartments()])
+      .then(([serviceOptions, departmentOptions]) => {
+        if (!cancelled) {
+          setServices(serviceOptions);
+          setDepartments(departmentOptions);
+        }
+      })
       .catch(loadError => {
-        if (!cancelled) setError(loadError instanceof Error ? loadError.message : 'Não foi possível carregar os serviços cadastrados.');
+        if (!cancelled) setError(loadError instanceof Error ? loadError.message : 'Não foi possível carregar os serviços e departamentos cadastrados.');
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -40,12 +49,16 @@ export function CadastroServicoDespachanteTab() {
       return;
     }
 
-    const updated = [...services, { id: crypto.randomUUID(), name: trimmedName, category }];
+    const updated = [...services, {
+      id: crypto.randomUUID(), name: trimmedName, category,
+      ...(departmentId ? { departmentId } : {}),
+    }];
     setSaving(true);
     try {
       await saveDespachanteServices(updated);
       setServices(updated);
       setName('');
+      setDepartmentId('');
       toast.success('Serviço cadastrado.');
     } catch (saveError) {
       toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível salvar o serviço.');
@@ -88,6 +101,25 @@ export function CadastroServicoDespachanteTab() {
     }
   }
 
+  async function updateServiceDepartment(id: string, nextDepartmentId: string) {
+    if (saving) return;
+    const serviceToUpdate = services.find(service => service.id === id);
+    if (!serviceToUpdate || (serviceToUpdate.departmentId ?? '') === nextDepartmentId) return;
+    const updated = services.map(service => service.id === id
+      ? { ...service, departmentId: nextDepartmentId || undefined }
+      : service);
+    setSaving(true);
+    try {
+      await saveDespachanteServices(updated);
+      setServices(updated);
+      toast.success('Departamento do serviço atualizado.');
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : 'Não foi possível atualizar o departamento do serviço.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (loading) {
     return <div className="py-12 text-center text-slate-500">Carregando serviços cadastrados...</div>;
   }
@@ -101,7 +133,7 @@ export function CadastroServicoDespachanteTab() {
       <div>
         <h2 className="text-base font-bold text-slate-800">Cadastro Serviço Despachante</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Defina se cada serviço aparecerá no controle de recebimento de Novos ou Usados. A classificação vale para VW e Audi.
+          Defina a categoria e o departamento padrão de cada serviço. O departamento será preenchido somente nas marcas em que estiver disponível e poderá ser alterado no recebimento.
         </p>
       </div>
 
@@ -124,6 +156,19 @@ export function CadastroServicoDespachanteTab() {
         >
           <option value="novos">Novos</option>
           <option value="usados">Usados</option>
+        </select>
+        <select
+          aria-label="Departamento padrão do serviço"
+          value={departmentId}
+          onChange={event => setDepartmentId(event.target.value)}
+          className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500"
+        >
+          <option value="">Sem departamento padrão</option>
+          {departments.map(department => (
+            <option key={department.id} value={department.id}>
+              {department.name} ({department.brands.map(brand => brand.toUpperCase()).join(', ')})
+            </option>
+          ))}
         </select>
         <button
           type="submit"
@@ -156,6 +201,23 @@ export function CadastroServicoDespachanteTab() {
                   >
                     <option value="novos">Novos</option>
                     <option value="usados">Usados</option>
+                  </select>
+                  <select
+                    aria-label={`Departamento padrão de ${service.name}`}
+                    value={service.departmentId ?? ''}
+                    disabled={saving}
+                    onChange={event => void updateServiceDepartment(service.id, event.target.value)}
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs disabled:opacity-50"
+                  >
+                    <option value="">Sem departamento padrão</option>
+                    {service.departmentId && !departments.some(department => department.id === service.departmentId) && (
+                      <option value={service.departmentId}>Departamento removido do cadastro</option>
+                    )}
+                    {departments.map(department => (
+                      <option key={department.id} value={department.id}>
+                        {department.name} ({department.brands.map(brand => brand.toUpperCase()).join(', ')})
+                      </option>
+                    ))}
                   </select>
                   <button
                     type="button"

@@ -117,7 +117,7 @@ export function CadastroDepartamentoTab() {
       <div>
         <h2 className="text-base font-bold text-slate-800">Cadastro Departamento</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Cadastre departamentos e selecione em quais marcas estarão disponíveis. O uso no Controle de Recebimento será definido posteriormente.
+          Cadastre departamentos e selecione em quais marcas estarão disponíveis no Controle de Recebimento.
         </p>
       </div>
 
