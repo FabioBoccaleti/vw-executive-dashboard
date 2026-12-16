@@ -100,7 +100,7 @@ async function downloadedWorkbook() {
 }
 
 describe('Excel de movimentação do estoque de peças', () => {
-  it('separa notas de compras e transferências e lista somente itens com diferença', async () => {
+  it('totaliza cada planilha sem incluir a linha de total nos filtros', async () => {
     const result = buildCompraVenda(estoqueAnterior, estoqueAtual, movements, {
       startDate: '2026-12-01',
       endDate: '2026-12-15',
@@ -138,6 +138,32 @@ describe('Excel de movimentação do estoque de peças', () => {
     expect(giro.getCell('A6').value).toBe('P1');
     expect(giro.getCell('L6').value).toBe('Sem saída estimada');
     expect(giro.autoFilter).toBe('A4:L6');
+    expect(giro.getCell('A7').value).toBe('Total');
+    expect(giro.getCell('C7').value).toBe(10);
+    expect(giro.getCell('D7').value).toBe(7);
+    expect(giro.getCell('E7').value).toBe(700);
+    expect(giro.getCell('G7').value).toBe(17);
+    expect(giro.getCell('H7').value).toBe(1);
+    expect(giro.getCell('I7').value).toBeCloseTo(1 / 17);
+    expect(giro.getCell('I7').numFmt).toBe('0.0%');
+    expect(giro.getCell('J7').value).toBe(16);
+    expect(giro.getCell('K7').value).toBe(1600);
+
+    const comparativo = workbook.getWorksheet('Comprado x Estoque')!;
+    expect(comparativo.autoFilter).toBe('A4:Q8');
+    expect(comparativo.getCell('A9').value).toBe('Total');
+    expect([3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+      .map(column => comparativo.getRow(9).getCell(column).value))
+      .toEqual([2, 23, 2300, 7, 700, 1, 100, 1, 100, 31, 3100, -1, -100]);
+    expect(comparativo.getCell('D9').value).toBeNull();
+
+    const estoque = workbook.getWorksheet('Estoque atual')!;
+    expect(estoque.autoFilter).toBe('A4:P8');
+    expect(estoque.getCell('A9').value).toBe('Total');
+    expect([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+      .map(column => estoque.getRow(9).getCell(column).value))
+      .toEqual([23, 2300, 7, 700, 1, 100, 1, 100, 31, 3100, -1, -100, 2]);
+    expect(estoque.getCell('P9').value).toBeNull();
 
     const fornecedores = workbook.getWorksheet('Resumo por Fornecedor')!;
     expect(fornecedores.getCell('A5').value).toBe('Fornecedor');
@@ -155,20 +181,65 @@ describe('Excel de movimentação do estoque de peças', () => {
     expect(compras.getCell('B5').value).toBe('NF-C');
     expect(compras.getCell('E5').value).toBe('P1');
     expect(compras.getCell('B6').value).toBe('NF-P2');
-    expect(compras.rowCount).toBe(6);
+    expect(compras.rowCount).toBe(7);
+    expect(compras.autoFilter).toBe('A4:K6');
+    expect(compras.getCell('A7').value).toBe('Total');
+    expect(compras.getCell('H7').value).toBe(7);
+    expect(compras.getCell('I7').value).toBeNull();
+    expect(compras.getCell('J7').value).toBe(700);
+    expect(compras.getCell('K7').value).toBe(700);
 
     const transferencias = workbook.getWorksheet('Transferências')!;
     expect(transferencias.getCell('B5').value).toBe('NF-T');
     expect(transferencias.getCell('D5').value).toBe('Transferência');
     expect(transferencias.getCell('E5').value).toBe('T1');
-    expect(transferencias.rowCount).toBe(5);
+    expect(transferencias.rowCount).toBe(6);
+    expect(transferencias.autoFilter).toBe('A4:K5');
+    expect(transferencias.getCell('A6').value).toBe('Total');
+    expect(transferencias.getCell('H6').value).toBe(1);
+    expect(transferencias.getCell('I6').value).toBeNull();
+    expect(transferencias.getCell('J6').value).toBe(100);
+    expect(transferencias.getCell('K6').value).toBe(100);
 
     const diferencas = workbook.getWorksheet('Diferenças')!;
-    expect(diferencas.rowCount).toBe(5);
+    expect(diferencas.rowCount).toBe(6);
     expect(diferencas.getCell('A5').value).toBe('D1');
     expect(diferencas.getCell('O5').value).toBe(-1);
     expect(diferencas.getCell('P5').value).toBe(-100);
     expect(diferencas.getCell('Q5').value).toBe('Verificar diferença');
+    expect(diferencas.getCell('A6').value).toBe('Total');
+    expect(diferencas.getCell('O6').value).toBe(-1);
+    expect(diferencas.getCell('P6').value).toBe(-100);
+    expect(diferencas.autoFilter).toBe('A4:Q5');
+  });
+
+  it('mostra totais zerados nas abas vazias e preserva o sinal das transferências', async () => {
+    const emptyInventory = { ...estoqueAtual, rows: [] };
+    const saida = { ...movements[2], quantidade: -1, valorCusto: -100, valorMercadoria: -100 };
+    await exportCompraVendaExcel({
+      marca,
+      month: '2026-12',
+      periodStart: '2026-12-01',
+      periodEnd: '2026-12-15',
+      result: buildCompraVenda(emptyInventory, emptyInventory, [saida]),
+      movements: [saida],
+      limiteGiroPercentual: 20,
+    });
+
+    const workbook = await downloadedWorkbook();
+    const compras = workbook.getWorksheet('Compras NFs')!;
+    expect(compras.getCell('A5').value).toBe('Total');
+    expect(compras.getCell('H5').value).toBe(0);
+    expect(compras.getCell('J5').value).toBe(0);
+    expect(compras.autoFilter).toBeUndefined();
+    const giro = workbook.getWorksheet('Giro das Compras')!;
+    expect(giro.getCell('A5').value).toBe('Total');
+    expect(giro.getCell('G5').value).toBe(0);
+    expect(giro.getCell('I5').value).toBe(0);
+    const transferencias = workbook.getWorksheet('Transferências')!;
+    expect(transferencias.getCell('H6').value).toBe(-1);
+    expect(transferencias.getCell('J6').value).toBe(-100);
+    expect(transferencias.getCell('K6').value).toBe(-100);
   });
 
   it('deixa a participação vazia quando o custo líquido total é zero', async () => {

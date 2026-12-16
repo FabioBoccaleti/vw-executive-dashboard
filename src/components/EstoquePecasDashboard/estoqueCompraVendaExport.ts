@@ -76,6 +76,23 @@ function setNumericFormats(row: ExcelJS.Row, currencyColumns: number[], quantity
   }
 }
 
+function addTotals(ws: ExcelJS.Worksheet, currencyColumns: number[], quantityColumns: number[]): ExcelJS.Row {
+  const columns = [...currencyColumns, ...quantityColumns];
+  const totals = new Map(columns.map(column => [column, 0]));
+  for (let rowNumber = 5; rowNumber <= ws.rowCount; rowNumber += 1) {
+    const row = ws.getRow(rowNumber);
+    for (const column of columns) {
+      const value = row.getCell(column).value;
+      if (typeof value === 'number') totals.set(column, (totals.get(column) ?? 0) + value);
+    }
+  }
+  const totalRow = ws.addRow(['Total']);
+  for (const [column, value] of totals) totalRow.getCell(column).value = value;
+  setNumericFormats(totalRow, currencyColumns, quantityColumns);
+  styleTotal(totalRow);
+  return totalRow;
+}
+
 function dateValue(value: string | undefined): Date | string {
   if (!value) return '';
   const [year, month, day] = value.split('-').map(Number);
@@ -243,6 +260,7 @@ function buildStockComparisonSheet(
 
   const lastRow = ws.rowCount;
   if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 17);
+  addTotals(ws, [6, 8, 10, 12, 14, 16], [3, 5, 7, 9, 11, 13, 15]);
 }
 
 function buildCurrentStockSheet(
@@ -298,6 +316,7 @@ function buildCurrentStockSheet(
 
   const lastRow = ws.rowCount;
   if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 16);
+  addTotals(ws, [4, 6, 8, 10, 12, 14], [3, 5, 7, 9, 11, 13, 15]);
 }
 
 function buildPurchaseTurnoverSheet(
@@ -350,6 +369,15 @@ function buildPurchaseTurnoverSheet(
 
   const lastRow = ws.rowCount;
   if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 12);
+  const totalRow = addTotals(ws, [5, 11], [3, 4, 6, 7, 8, 10]);
+  const available = totalRow.getCell(7).value;
+  const exits = totalRow.getCell(8).value;
+  totalRow.getCell(9).value = typeof available === 'number' && available > 0 && typeof exits === 'number'
+    ? exits / available
+    : 0;
+  totalRow.getCell(9).numFmt = '0.0%';
+  totalRow.getCell(9).alignment = { horizontal: 'right' };
+  styleTotal(totalRow);
 }
 
 function buildMovementSheet(
@@ -392,4 +420,5 @@ function buildMovementSheet(
 
   const lastRow = ws.rowCount;
   if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 11);
+  addTotals(ws, [10, 11], [8]);
 }
