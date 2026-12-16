@@ -113,21 +113,43 @@ export async function exportCompraVendaExcel({
   workbook.creator = 'Sorana Executive Dashboard';
   workbook.created = new Date();
 
-  buildBoughtVsStockSheet(workbook, result, periodStart, periodEnd);
+  buildStockComparisonSheet(
+    workbook,
+    'Comprado x Estoque',
+    `Comprado x Estoque — ${periodStart} a ${periodEnd}`,
+    result.itens,
+  );
   buildCurrentStockSheet(workbook, result, periodStart, periodEnd);
-  buildInvoiceSheet(workbook, movements, periodStart, periodEnd);
+  buildStockComparisonSheet(
+    workbook,
+    'Diferenças',
+    `Itens com diferença — ${periodStart} a ${periodEnd}`,
+    result.itens.filter((item) => status(item) === 'Verificar diferença'),
+  );
+  buildMovementSheet(
+    workbook,
+    'Compras NFs',
+    `Notas fiscais de compras — ${periodStart} a ${periodEnd}`,
+    movements.filter((movement) => movement.tipoMovimento !== 'transferencia'),
+  );
+  buildMovementSheet(
+    workbook,
+    'Transferências',
+    `Notas fiscais de transferências — ${periodStart} a ${periodEnd}`,
+    movements.filter((movement) => movement.tipoMovimento === 'transferencia'),
+  );
 
   const safeBrand = marca.name.replace(/[^\w-]+/g, '_');
   await download(workbook, `Estoque_x_Compras_${safeBrand}_${month}.xlsx`);
 }
 
-function buildBoughtVsStockSheet(
+function buildStockComparisonSheet(
   workbook: ExcelJS.Workbook,
-  result: CompraVendaResult,
-  periodStart: string,
-  periodEnd: string,
+  sheetName: string,
+  title: string,
+  items: CompraVendaResult['itens'],
 ) {
-  const ws = workbook.addWorksheet('Comprado x Estoque', { properties: { tabColor: { argb: HEADER_COLOR } } });
+  const ws = workbook.addWorksheet(sheetName, { properties: { tabColor: { argb: HEADER_COLOR } } });
   ws.columns = [
     { width: 20 }, { width: 38 }, { width: 12 }, { width: 14 },
     { width: 15 }, { width: 17 }, { width: 14 }, { width: 15 },
@@ -135,7 +157,7 @@ function buildBoughtVsStockSheet(
     { width: 15 }, { width: 17 }, { width: 15 }, { width: 17 }, { width: 25 },
   ];
 
-  styleTitle(ws, `Comprado x Estoque — ${periodStart} a ${periodEnd}`, 17);
+  styleTitle(ws, title, 17);
   ws.addRow([]);
   const header = ws.addRow([
     'Código', 'Descrição', 'Linhas NF', 'Última entrada',
@@ -148,7 +170,7 @@ function buildBoughtVsStockSheet(
   ]);
   styleHeader(header);
 
-  for (const item of result.itens) {
+  for (const item of items) {
     const row = ws.addRow([
       item.codigo,
       item.descricao,
@@ -232,18 +254,18 @@ function buildCurrentStockSheet(
   if (lastRow >= 5) setFilterAndFreeze(ws, lastRow, 16);
 }
 
-function buildInvoiceSheet(
+function buildMovementSheet(
   workbook: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
   movements: CompraEstoqueItem[],
-  periodStart: string,
-  periodEnd: string,
 ) {
-  const ws = workbook.addWorksheet('Compras NFs', { properties: { tabColor: { argb: HEADER_COLOR } } });
+  const ws = workbook.addWorksheet(sheetName, { properties: { tabColor: { argb: HEADER_COLOR } } });
   ws.columns = [
     { width: 14 }, { width: 14 }, { width: 40 }, { width: 18 }, { width: 38 },
     { width: 32 }, { width: 14 }, { width: 17 }, { width: 18 }, { width: 18 }, { width: 22 },
   ];
-  styleTitle(ws, `Compras e transferências — ${periodStart} a ${periodEnd}`, 11);
+  styleTitle(ws, title, 11);
   ws.addRow([]);
   const header = ws.addRow([
     'Entrada', 'NF', 'Fornecedor', 'Movimento', 'Código', 'Operação',
