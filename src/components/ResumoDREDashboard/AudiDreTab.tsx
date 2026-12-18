@@ -210,9 +210,20 @@ interface AudiDreTabProps {
   readOnly?: boolean;
   overlay?: (row: DreAudiRow, year: number, month: number) => Promise<DreAudiRow>;
   ajustada?: boolean;
+  sourceRows?: (year: number) => Promise<(DreAudiRow | null)[]>;
+  dataSourceLabel?: string;
 }
 
-export function AudiDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada }: AudiDreTabProps) {
+export function AudiDreTab({
+  year,
+  month,
+  hideAjustes,
+  readOnly,
+  overlay,
+  ajustada,
+  sourceRows,
+  dataSourceLabel,
+}: AudiDreTabProps) {
   const [data, setData]       = useState<DreAudiRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving]   = useState(false);
@@ -229,6 +240,83 @@ export function AudiDreTab({ year, month, hideAjustes, readOnly, overlay, ajusta
   useEffect(() => {
     setLoading(true);
     setDirty(false);
+
+    if (sourceRows) {
+      const loadRows = sourceRows;
+      let active = true;
+      async function loadSourceRows() {
+        try {
+          const loadedRows = await loadRows(year);
+          if (!active) return;
+          const rowForMonth = (monthNumber: number) =>
+            loadedRows[monthNumber - 1] ?? createEmptyDreAudiRow(year, monthNumber);
+          const overlayForMonth = (monthNumber: number) => {
+            const row = loadedRows[monthNumber - 1];
+            return overlay && row
+              ? overlay(row, year, monthNumber)
+              : Promise.resolve(row ?? createEmptyDreAudiRow(year, monthNumber));
+          };
+
+          if (month === 0) {
+            const rawMonthRows = Array.from({ length: 12 }, (_, index) => rowForMonth(index + 1));
+            const monthRows = overlay
+              ? await Promise.all(rawMonthRows.map((_, index) => overlayForMonth(index + 1)))
+              : rawMonthRows;
+            if (!active) return;
+            setAllMonthRows(monthRows);
+            const summed = createEmptyDreAudiRow(year, 0);
+            for (const row of monthRows) {
+              for (const department of DEPTS) {
+                for (const field of DEPT_FIELDS) {
+                  const total = parseVal(summed[department.key][field]) + parseVal(row[department.key][field]);
+                  if (total !== 0) summed[department.key][field] = total.toString();
+                }
+              }
+              for (const adjustment of row.ajustes) {
+                const existing = summed.ajustes.find(item => item.id === adjustment.id);
+                if (existing) {
+                  for (const department of DEPTS) {
+                    const total = parseVal(existing.values[department.key]) + parseVal(adjustment.values[department.key]);
+                    if (total !== 0) existing.values[department.key] = total.toString();
+                  }
+                } else {
+                  summed.ajustes.push({ ...adjustment, values: { ...adjustment.values } });
+                }
+              }
+            }
+            setData(summed);
+            setPrevData([]);
+          } else {
+            const previousPeriods = getYtdPeriods(year, month);
+            const currentRow = rowForMonth(month);
+            const previousRows = previousPeriods.map(period => rowForMonth(period.month));
+            if (overlay) {
+              const [adjustedCurrent, adjustedPrevious] = await Promise.all([
+                overlayForMonth(month),
+                Promise.all(previousRows.map((_, index) => overlayForMonth(previousPeriods[index].month))),
+              ]);
+              if (!active) return;
+              setData(adjustedCurrent);
+              setPrevData(adjustedPrevious);
+            } else {
+              setData(currentRow);
+              setPrevData(previousRows);
+            }
+          }
+        } catch (error) {
+          if (!active) return;
+          console.error('Erro ao carregar a DRE do Ebitda Simulado da Audi:', error);
+          toast.error('Erro ao carregar dados da Simulação do Gerencial.');
+          setData(null);
+          setPrevData([]);
+        } finally {
+          if (active) setLoading(false);
+        }
+      }
+
+      void loadSourceRows();
+      return () => { active = false; };
+    }
 
     // ── MODO ANUAL ────────────────────────────────────────────────────────────
     if (month === 0) {
@@ -345,7 +433,7 @@ export function AudiDreTab({ year, month, hideAjustes, readOnly, overlay, ajusta
       }
       setLoading(false);
     });
-  }, [year, month, overlay]);
+  }, [year, month, overlay, sourceRows]);
 
   // ── Save ─────────────────────────────────────────────────────────────────────────
   const handleSave = useCallback(async () => {
@@ -486,7 +574,7 @@ export function AudiDreTab({ year, month, hideAjustes, readOnly, overlay, ajusta
         {/* Badge de sincronização */}
         <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[0.65rem] font-medium mr-2">
           <RefreshCw className="w-3 h-3" />
-          Sincronizado com Dashboard Executivo
+          {dataSourceLabel ?? 'Sincronizado com Dashboard Executivo'}
         </div>
 
         {/* Botão Imprimir PDF */}

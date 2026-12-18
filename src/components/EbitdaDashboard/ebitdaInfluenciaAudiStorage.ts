@@ -50,9 +50,28 @@ const DEPTO_TO_DRE: { depto: DeptoTab; dre: DreDeptKey }[] = [
 // ─── Persistência ──────────────────────────────────────────────────────────
 
 const RULE_KEY = 'ebitda:audi:influencia_df';
+const SIMULATION_RULE_KEY = 'ebitda:simulacao_audi:influencia_df';
+const SIMULATION_INITIALIZED_KEY = 'ebitda:simulacao_audi:config_initialized';
 
-export async function loadInfluenciaAudiDF(): Promise<InfluenciaDFRule> {
-  const saved = await kvGet<InfluenciaDFRule>(RULE_KEY);
+export type InfluenciaAudiRuleScope = 'audi' | 'simulacao';
+
+export async function initializeInfluenciaAudiSimulation(): Promise<void> {
+  if (await kvGet<boolean>(SIMULATION_INITIALIZED_KEY, { throwOnError: true })) return;
+
+  const savedRule = await kvGet<InfluenciaDFRule>(RULE_KEY, { throwOnError: true });
+  if (savedRule !== null && !await kvSet(SIMULATION_RULE_KEY, savedRule)) {
+    throw new Error('Não foi possível copiar a configuração do Ebitda Audi para a Simulação.');
+  }
+  if (!await kvSet(SIMULATION_INITIALIZED_KEY, true)) {
+    throw new Error('Não foi possível concluir a cópia inicial das configurações do Ebitda Simulado.');
+  }
+}
+
+export async function loadInfluenciaAudiDF(
+  scope: InfluenciaAudiRuleScope = 'audi',
+): Promise<InfluenciaDFRule> {
+  const key = scope === 'simulacao' ? SIMULATION_RULE_KEY : RULE_KEY;
+  const saved = await kvGet<InfluenciaDFRule>(key);
   if (!saved) return { ...DEFAULT_INFLUENCIA_RULE };
   return {
     targetField: saved.targetField ?? '',
@@ -62,8 +81,15 @@ export async function loadInfluenciaAudiDF(): Promise<InfluenciaDFRule> {
   };
 }
 
-export async function saveInfluenciaAudiDF(rule: InfluenciaDFRule): Promise<void> {
-  await kvSet(RULE_KEY, rule);
+export async function saveInfluenciaAudiDF(
+  rule: InfluenciaDFRule,
+  scope: InfluenciaAudiRuleScope = 'audi',
+): Promise<void> {
+  const key = scope === 'simulacao' ? SIMULATION_RULE_KEY : RULE_KEY;
+  const saved = await kvSet(key, rule);
+  if (scope === 'simulacao' && !saved) {
+    throw new Error('Não foi possível salvar a regra de influência do Ebitda Simulado Audi.');
+  }
 }
 
 /** Lista (ordenada) das contas classificadas como Despesas Financeiras (Audi). */
@@ -105,6 +131,12 @@ export async function computeFinanceirasPorDreDeptoAudi(
 
   return result;
 }
+
+export type InfluenciaAudiFinanceCalculator = (
+  year: number,
+  month: number,
+  selectedContas?: string[],
+) => Promise<Record<DreDeptKey, number>>;
 
 // ─── Overlay ──────────────────────────────────────────────────────────────────
 
@@ -152,6 +184,7 @@ function applyToDept(dept: DreAudiDept, financeiras: number, rule: InfluenciaDFR
 
 export function makeInfluenciaAudiOverlay(
   rule: InfluenciaDFRule,
+  calculateFinanceiras: InfluenciaAudiFinanceCalculator = computeFinanceirasPorDreDeptoAudi,
 ): (row: DreAudiRow, year: number, month: number) => Promise<DreAudiRow> {
   return async (row, year, month) => {
     const hasZero = (rule.zeroedLines?.length ?? 0) > 0;
@@ -162,7 +195,7 @@ export function makeInfluenciaAudiOverlay(
       novos: 0, usados: 0, pecas: 0, oficina: 0, funilaria: 0, adm: 0,
     };
     if (hasInflu && month >= 1 && month <= 12) {
-      fin = await computeFinanceirasPorDreDeptoAudi(year, month, rule.selectedContas);
+      fin = await calculateFinanceiras(year, month, rule.selectedContas);
     }
 
     const next: DreAudiRow = { ...row };

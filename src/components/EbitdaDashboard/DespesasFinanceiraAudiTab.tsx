@@ -89,6 +89,7 @@ export function DespesasFinanceiraAudiTab() {
         loadRule={loadInfluenciaAudiDF}
         saveRule={saveInfluenciaAudiDF}
         loadContas={loadFinanceirasContasAudi}
+        ebitdaLabel="Ebitda Audi"
       />
 
       {/* Sub-abas por departamento */}

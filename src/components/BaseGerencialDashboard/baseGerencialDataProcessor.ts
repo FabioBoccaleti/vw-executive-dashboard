@@ -664,6 +664,16 @@ function _mergeDepartamentoData(a: DepartamentoData, b: DepartamentoData): Depar
   return { grupos, total: Object.values(grupos).reduce((s, g) => s + g.subtotal, 0) };
 }
 
+export async function processDepartamentoDataRaw(
+  marca: Marca,
+  depto: DeptoClassificacao,
+  year: number,
+  mes: number,
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<DepartamentoData> {
+  return _processDepartamentoDataRaw(marca, depto, year, mes, scope);
+}
+
 export async function processDepartamentoData(
   marca: Marca,
   depto: DeptoClassificacao,

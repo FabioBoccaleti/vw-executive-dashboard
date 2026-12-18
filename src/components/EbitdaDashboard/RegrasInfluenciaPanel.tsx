@@ -24,12 +24,14 @@ interface RegrasInfluenciaPanelProps {
   saveRule?: (rule: InfluenciaDFRule) => Promise<void>;
   /** Lista as contas de Despesas Financeiras. Padrão: Ebitda VW. */
   loadContas?: () => Promise<string[]>;
+  ebitdaLabel?: string;
 }
 
 export function RegrasInfluenciaPanel({
   loadRule = loadInfluenciaDF,
   saveRule = saveInfluenciaDF,
   loadContas = loadFinanceirasContas,
+  ebitdaLabel = 'Ebitda VW',
 }: RegrasInfluenciaPanelProps = {}) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -116,7 +118,7 @@ export function RegrasInfluenciaPanel({
         <div className="px-4 pb-4 pt-1 border-t border-slate-100 flex flex-col gap-3">
           <p className="text-xs text-slate-500">
             Define como o subtotal de <strong>Despesas Financeiras</strong> de cada departamento
-            influencia a DRE (aba DRE deste Ebitda VW). O valor de cada departamento é aplicado na
+            influencia a DRE (aba DRE deste {ebitdaLabel}). O valor de cada departamento é aplicado na
             sua própria coluna; Diretoria é somada em Administração. Os totais são recalculados.
             Não altera o Resumo DRE original.
           </p>

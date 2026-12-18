@@ -14,12 +14,13 @@ import { DespesasFinanceiraTab } from './DespesasFinanceiraTab';
 import { DreTab } from './DreTab';
 import { DespesasFinanceiraAudiTab } from './DespesasFinanceiraAudiTab';
 import { DreAudiTab } from './DreAudiTab';
+import { EbitdaAudiSimuladaDashboard } from './EbitdaAudiSimuladaDashboard';
 
 interface Props {
   onChangeBrand: () => void;
 }
 
-type View = 'selection' | 'ebitda_vw' | 'ebitda_audi';
+type View = 'selection' | 'ebitda_vw' | 'ebitda_audi' | 'ebitda_audi_simulada';
 
 export function EbitdaDashboard({ onChangeBrand }: Props) {
   const { canAccessEbitdaSub } = useAuth();
@@ -29,7 +30,10 @@ export function EbitdaDashboard({ onChangeBrand }: Props) {
   const [view, setView] = useState<View>('selection');
 
   const headerTitle =
-    view === 'ebitda_vw' ? 'Ebitda VW' : view === 'ebitda_audi' ? 'Ebitda Audi' : 'Ebitda';
+    view === 'ebitda_vw' ? 'Ebitda VW'
+      : view === 'ebitda_audi' ? 'Ebitda Audi'
+        : view === 'ebitda_audi_simulada' ? 'Ebitda Simulado Audi'
+          : 'Ebitda';
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col">
@@ -82,6 +86,20 @@ export function EbitdaDashboard({ onChangeBrand }: Props) {
                 </CardContent>
               </Card>
             )}
+            {canAudi && (
+              <Card
+                className="cursor-pointer transition-all duration-200 hover:shadow-lg w-[260px]"
+                style={{ ['--tw-ring-color' as string]: '#059669' }}
+                onClick={() => setView('ebitda_audi_simulada')}
+              >
+                <CardContent className="p-8 flex flex-col items-center justify-center gap-4 text-center min-h-[200px]">
+                  <div className="p-4 rounded-full bg-emerald-100 text-[#059669]">
+                    <Car className="w-11 h-11" />
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-700">Ebitda Simulado Audi</h3>
+                </CardContent>
+              </Card>
+            )}
           </div>
         ) : view === 'ebitda_vw' ? (
           <div className="w-full flex flex-col flex-1 min-h-0">
@@ -101,7 +119,7 @@ export function EbitdaDashboard({ onChangeBrand }: Props) {
               </TabsContent>
             </Tabs>
           </div>
-        ) : (
+        ) : view === 'ebitda_audi' ? (
           <div className="w-full flex flex-col flex-1 min-h-0">
             <h2 className="text-2xl font-bold text-slate-900 mb-4">Ebitda Audi</h2>
             <Tabs defaultValue="dre" className="w-full flex flex-col flex-1 min-h-0">
@@ -119,6 +137,8 @@ export function EbitdaDashboard({ onChangeBrand }: Props) {
               </TabsContent>
             </Tabs>
           </div>
+        ) : (
+          <EbitdaAudiSimuladaDashboard />
         )}
       </main>
     </div>

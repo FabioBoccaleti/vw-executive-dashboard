@@ -1,0 +1,154 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { kvGet, kvKeys, kvSet } from '@/lib/kvClient';
+import {
+  getBaseGerencialMes,
+  loadClassificacoesConta,
+} from '@/components/BaseGerencialDashboard/baseGerencialStorage';
+import {
+  loadBaseGerencialDreSnapshot,
+  processDepartamentoData,
+} from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
+import {
+  initializeInfluenciaAudiSimulation,
+  loadInfluenciaAudiDF,
+  saveInfluenciaAudiDF,
+} from '@/components/EbitdaDashboard/ebitdaInfluenciaAudiStorage';
+import type { InfluenciaDFRule } from '@/components/EbitdaDashboard/ebitdaInfluenciaStorage';
+import {
+  computeSimulatedAudiFinanceByDreDepartment,
+  detectLatestSimulatedAudiDrePeriod,
+  loadSimulatedAudiDreRows,
+  loadSimulatedAudiFinancialAccounts,
+} from '@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage';
+
+vi.mock('@/lib/kvClient', () => ({
+  kvGet: vi.fn(),
+  kvKeys: vi.fn(),
+  kvSet: vi.fn(),
+}));
+
+vi.mock('@/components/BaseGerencialDashboard/baseGerencialStorage', () => ({
+  getBaseGerencialMes: vi.fn(),
+  loadClassificacoesConta: vi.fn(),
+}));
+
+vi.mock('@/components/BaseGerencialDashboard/baseGerencialDataProcessor', () => ({
+  loadBaseGerencialDreSnapshot: vi.fn(),
+  processConsolidadoData: vi.fn(),
+  processDepartamentoData: vi.fn(),
+  processDepartamentoDataRaw: vi.fn(),
+}));
+
+const persisted = new Map<string, unknown>();
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  persisted.clear();
+  vi.mocked(kvGet).mockImplementation(async key => persisted.get(key) ?? null);
+  vi.mocked(kvSet).mockImplementation(async (key, value) => {
+    persisted.set(key, value);
+    return true;
+  });
+  vi.mocked(kvKeys).mockResolvedValue([]);
+  vi.mocked(getBaseGerencialMes).mockImplementation(async (year, month, scope) =>
+    scope === 'simulacao' && year === 2026 && month === 1
+      ? { rows: [], totalRow: null, importedAt: '', fileName: 'simulacao.txt' }
+      : null
+  );
+  vi.mocked(loadBaseGerencialDreSnapshot).mockResolvedValue({
+    months: [{
+      month: 1,
+      values: {
+        volumeVendas: 42,
+        receitaOperacionalLiquida: 100,
+        lucroLiquidoExercicio: 25,
+      },
+    }],
+  });
+  vi.mocked(loadClassificacoesConta).mockResolvedValue({
+    '5.1.1': 'despesas_financeiras',
+    '5.1.2': 'despesas_pessoal',
+  });
+  vi.mocked(processDepartamentoData).mockResolvedValue({
+    grupos: {
+      despesas_financeiras: {
+        contas: [
+          { conta: '5.1.1', valor: 10 },
+          { conta: '5.1.2', valor: 5 },
+        ],
+        subtotal: 15,
+      },
+    },
+    total: 15,
+  } as Awaited<ReturnType<typeof processDepartamentoData>>);
+});
+
+describe('Ebitda Simulado Audi', () => {
+  it('copia a regra do Ebitda Audi uma única vez e salva a regra simulada separadamente', async () => {
+    const audiRule: InfluenciaDFRule = {
+      targetField: 'despPessoal',
+      sign: -1,
+      zeroedLines: [],
+      selectedContas: ['5.1.1'],
+    };
+    persisted.set('ebitda:audi:influencia_df', audiRule);
+
+    await initializeInfluenciaAudiSimulation();
+    expect(persisted.get('ebitda:simulacao_audi:influencia_df')).toEqual(audiRule);
+
+    persisted.set('ebitda:audi:influencia_df', {
+      targetField: 'outrasReceitasFinanceiras',
+      sign: 1,
+      zeroedLines: [],
+    });
+    await initializeInfluenciaAudiSimulation();
+    expect(await loadInfluenciaAudiDF('simulacao')).toEqual(audiRule);
+
+    const editedRule: InfluenciaDFRule = { ...audiRule, targetField: 'despesasNaoOperacionais' };
+    await saveInfluenciaAudiDF(editedRule, 'simulacao');
+    expect(await loadInfluenciaAudiDF('simulacao')).toEqual(editedRule);
+    expect(await loadInfluenciaAudiDF('audi')).toMatchObject({ targetField: 'outrasReceitasFinanceiras' });
+  });
+
+  it('monta a DRE somente a partir dos períodos e configurações da Simulação', async () => {
+    const rows = await loadSimulatedAudiDreRows(2026);
+
+    expect(rows[0]?.novos.quant).toBe('42');
+    expect(rows[0]?.novos.receitaOperacionalLiquida).toBe('100');
+    expect(rows[1]).toBeNull();
+    expect(getBaseGerencialMes).toHaveBeenCalledTimes(12);
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith(
+      'audi',
+      2026,
+      'novos',
+      'simulacao',
+    );
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledTimes(6);
+  });
+
+  it('detecta períodos somente no namespace simulado e filtra contas financeiras simuladas', async () => {
+    vi.mocked(kvKeys).mockResolvedValue([
+      'basege:2026:M12',
+      'basegesim:2026:M01',
+    ]);
+
+    expect(await detectLatestSimulatedAudiDrePeriod()).toEqual({ year: 2026, month: 1 });
+    expect(getBaseGerencialMes).toHaveBeenCalledWith(2026, 1, 'simulacao');
+    expect(await loadSimulatedAudiFinancialAccounts()).toEqual(['5.1.1']);
+  });
+
+  it('calcula despesas por departamento usando a classificação e os dados simulados', async () => {
+    const result = await computeSimulatedAudiFinanceByDreDepartment(2026, 1, ['5.1.1']);
+
+    expect(result).toEqual({
+      novos: 10,
+      usados: 10,
+      pecas: 10,
+      oficina: 10,
+      funilaria: 10,
+      adm: 20,
+    });
+    expect(processDepartamentoData).toHaveBeenCalledTimes(7);
+    expect(vi.mocked(processDepartamentoData).mock.calls.every(call => call[4] === 'simulacao')).toBe(true);
+  });
+});
