@@ -92,6 +92,7 @@ interface DreLineConfig {
   indent?: boolean;
   isNegative?: boolean;
   isPct?: boolean;
+  isGrossProfitPct?: boolean;
   separator?: boolean;
 }
 
@@ -125,6 +126,25 @@ const DRE_LINES: DreLineConfig[] = [
   { label: 'LUCRO LÍQUIDO DO EXERCÍCIO',                 field: 'lucroLiquidoExercicio',          isTotal: true },
   { label: '% LUCRO LÍQUIDO DO EXERCÍCIO',               field: 'lucroLiquidoExercicio',          isPct: true },
 ];
+
+const GROSS_PROFIT_PCT_LINE: DreLineConfig = {
+  label: '% Lucro Bruto',
+  field: 'lucroPrejOperacionalBruto',
+  isPct: true,
+  isGrossProfitPct: true,
+};
+
+function getDreLines(showGrossProfitPct = false): DreLineConfig[] {
+  if (!showGrossProfitPct) return DRE_LINES;
+  const grossProfitIndex = DRE_LINES.findIndex(
+    line => line.field === 'lucroPrejOperacionalBruto' && !line.isPct,
+  );
+  return [
+    ...DRE_LINES.slice(0, grossProfitIndex + 1),
+    GROSS_PROFIT_PCT_LINE,
+    ...DRE_LINES.slice(grossProfitIndex + 1),
+  ];
+}
 
 // ─── Departamentos ─────────────────────────────────────────────────────────────
 
@@ -244,6 +264,7 @@ interface AudiDreTabProps {
   sourceRows?: (year: number) => Promise<(DreAudiRow | null)[]>;
   dataSourceLabel?: string;
   accountDetails?: AudiDreAccountDetailsLoader;
+  showGrossProfitPct?: boolean;
 }
 
 export function AudiDreTab({
@@ -256,6 +277,7 @@ export function AudiDreTab({
   sourceRows,
   dataSourceLabel,
   accountDetails,
+  showGrossProfitPct,
 }: AudiDreTabProps) {
   const [data, setData]       = useState<DreAudiRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -641,7 +663,7 @@ export function AudiDreTab({
 
         {/* RESUMO GERAL */}
         {activeSection === 'resumo' && month !== 0 && (
-          <ResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} accountDetails={accountDetails} />
+          <ResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />
         )}
         {activeSection === 'resumo' && month === 0 && (
           <div className="flex flex-col gap-4">
@@ -657,8 +679,8 @@ export function AudiDreTab({
                 style={annualView === 'mensal' ? { backgroundColor: '#bb0a30', color: 'white' } : { backgroundColor: '#f1f5f9', color: '#64748b' }}
               >Evolução Mensal</button>
             </div>
-            {annualView === 'anual' && <ResumoTable data={data} deptList={deptList} year={year} month={0} ajustada={ajustada} accountDetails={accountDetails} />}
-            {annualView === 'mensal' && <AudiEvolucaoMensalTable allMonthRows={allMonthRows} year={year} ajustada={ajustada} />}
+            {annualView === 'anual' && <ResumoTable data={data} deptList={deptList} year={year} month={0} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />}
+            {annualView === 'mensal' && <AudiEvolucaoMensalTable allMonthRows={allMonthRows} year={year} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />}
           </div>
         )}
 
@@ -666,8 +688,8 @@ export function AudiDreTab({
         {DEPTS.map(d =>
           activeSection === d.key ? (
             month === 0
-              ? <AudiDeptEvolucaoTable key={d.key} deptKey={d.key} deptLabel={d.label} allMonthRows={allMonthRows} year={year} ajustada={ajustada} />
-              : <DeptTable key={d.key} deptKey={d.key} deptLabel={d.label} deptColor={d.color} dept={data[d.key]} prevDepts={prevData.map(row => row[d.key])} prevPeriods={getYtdPeriods(year, month)} year={year} month={month} onChange={(field, value) => handleCellChange(d.key, field, value)} readOnly={readOnly} ajustada={ajustada} />
+              ? <AudiDeptEvolucaoTable key={d.key} deptKey={d.key} deptLabel={d.label} allMonthRows={allMonthRows} year={year} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />
+              : <DeptTable key={d.key} deptKey={d.key} deptLabel={d.label} deptColor={d.color} dept={data[d.key]} prevDepts={prevData.map(row => row[d.key])} prevPeriods={getYtdPeriods(year, month)} year={year} month={month} onChange={(field, value) => handleCellChange(d.key, field, value)} readOnly={readOnly} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />
           ) : null
         )}
 
@@ -695,6 +717,7 @@ export function AudiDreTab({
             year={year}
             month={month}
             ajustada={ajustada}
+            showGrossProfitPct={showGrossProfitPct}
           />,
           document.getElementById('print-root')!
         )
@@ -728,6 +751,7 @@ function ResumoTable({
   month,
   ajustada,
   accountDetails,
+  showGrossProfitPct,
 }: {
   data: DreAudiRow;
   deptList: DreAudiDept[];
@@ -735,6 +759,7 @@ function ResumoTable({
   month: number;
   ajustada?: boolean;
   accountDetails?: AudiDreAccountDetailsLoader;
+  showGrossProfitPct?: boolean;
 }) {
   const [expandedField, setExpandedField] = useState<keyof DreAudiDept | null>(null);
   const [detailsByDept, setDetailsByDept] = useState<Record<DeptKey, AudiDreAccountDetail[]>>({
@@ -845,7 +870,7 @@ function ResumoTable({
             </tr>
           </thead>
           <tbody>
-            {DRE_LINES.map((line, idx) => {
+            {getDreLines(showGrossProfitPct).map((line, idx) => {
               if (line.separator) {
                 return <tr key={idx}><td colSpan={8} className="h-px bg-slate-100" /></tr>;
               }
@@ -855,7 +880,7 @@ function ResumoTable({
                 return (
                   <tr key={idx} className="border-b border-slate-100 bg-slate-50/50 text-slate-500">
                     <td className="px-4 py-0.5 pl-7 text-[0.68rem] italic">{line.label}</td>
-                    {DEPTS.map(d => <td key={d.key} className="px-3 py-0.5 text-center text-[0.68rem] italic">{pctStr(parseVal(data[d.key][line.field]), parseVal(data[d.key].receitaOperacionalLiquida))}</td>)}
+                    {DEPTS.map(d => <td key={d.key} className="px-3 py-0.5 text-center text-[0.68rem] italic">{line.isGrossProfitPct && d.key === 'adm' ? '—' : pctStr(parseVal(data[d.key][line.field]), parseVal(data[d.key].receitaOperacionalLiquida))}</td>)}
                     <td className="px-3 py-0.5 text-center bg-slate-50 text-[0.68rem] italic font-medium">{pctStr(_vT, _rT)}</td>
                   </tr>
                 );
@@ -962,6 +987,7 @@ function DeptTable({
   onChange,
   readOnly,
   ajustada,
+  showGrossProfitPct,
 }: {
   deptKey: DeptKey;
   deptLabel: string;
@@ -974,6 +1000,7 @@ function DeptTable({
   onChange: (field: keyof DreAudiDept, value: string) => void;
   readOnly?: boolean;
   ajustada?: boolean;
+  showGrossProfitPct?: boolean;
 }) {
   const totalCols = 1 + prevPeriods.length + 1 + 1 + 1; // desc + prev + atual + total + %H
   return (
@@ -1001,7 +1028,7 @@ function DeptTable({
             </tr>
           </thead>
           <tbody>
-            {DRE_LINES.map((line, idx) => {
+            {getDreLines(showGrossProfitPct).map((line, idx) => {
               if (line.separator) {
                 return <tr key={idx}><td colSpan={totalCols} className="h-px bg-slate-100" /></tr>;
               }
@@ -1014,8 +1041,8 @@ function DeptTable({
                 return (
                   <tr key={idx} className="border-b border-slate-100 bg-slate-50/50 text-slate-500">
                     <td className="px-4 py-0.5 pl-7 text-[0.68rem] italic">{line.label}</td>
-                    {prevDepts.map((pd, pi) => <td key={pi} className="px-3 py-0.5 text-center text-[0.68rem] italic">{pctStr(parseVal(pd[line.field]), parseVal(pd.receitaOperacionalLiquida))}</td>)}
-                    <td className="px-2 py-0.5 text-center text-[0.68rem] italic">{pctStr(parseVal(dept[line.field]), parseVal(dept.receitaOperacionalLiquida))}</td>
+                    {prevDepts.map((pd, pi) => <td key={pi} className="px-3 py-0.5 text-center text-[0.68rem] italic">{line.isGrossProfitPct && deptKey === 'adm' ? '—' : pctStr(parseVal(pd[line.field]), parseVal(pd.receitaOperacionalLiquida))}</td>)}
+                    <td className="px-2 py-0.5 text-center text-[0.68rem] italic">{line.isGrossProfitPct && deptKey === 'adm' ? '—' : pctStr(parseVal(dept[line.field]), parseVal(dept.receitaOperacionalLiquida))}</td>
                     <td className="px-2 py-0.5 text-center text-[0.68rem] border-l border-slate-200">—</td>
                     <td className="px-3 py-0.5 text-center bg-slate-50 text-[0.68rem] italic font-medium">{pctStr(_val, _rol)}</td>
                   </tr>
@@ -1307,7 +1334,17 @@ function AjustesTable({
 
 // ─── Evolução Mensal (Anual) ─────────────────────────────────────────────────
 
-function AudiEvolucaoMensalTable({ allMonthRows, year, ajustada }: { allMonthRows: DreAudiRow[]; year: number; ajustada?: boolean }) {
+function AudiEvolucaoMensalTable({
+  allMonthRows,
+  year,
+  ajustada,
+  showGrossProfitPct,
+}: {
+  allMonthRows: DreAudiRow[];
+  year: number;
+  ajustada?: boolean;
+  showGrossProfitPct?: boolean;
+}) {
   const monthlyTotals = allMonthRows.map(row =>
     Object.fromEntries(DEPT_FIELDS.map(f => [
       f, DEPTS.reduce((s, d) => s + parseVal(row[d.key][f]), 0)
@@ -1316,6 +1353,10 @@ function AudiEvolucaoMensalTable({ allMonthRows, year, ajustada }: { allMonthRow
   const annualTotal = Object.fromEntries(DEPT_FIELDS.map(f => [
     f, monthlyTotals.reduce((s, mt) => s + (mt[f] ?? 0), 0)
   ])) as Record<keyof DreAudiDept, number>;
+  const sumAcrossRevenueDepartments = (row: DreAudiRow, field: keyof DreAudiDept) =>
+    DEPTS.reduce((sum, department) =>
+      department.key === 'adm' ? sum : sum + parseVal(row[department.key][field]),
+    0);
   const NCOLS = 14;
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
@@ -1333,8 +1374,27 @@ function AudiEvolucaoMensalTable({ allMonthRows, year, ajustada }: { allMonthRow
             </tr>
           </thead>
           <tbody>
-            {DRE_LINES.map((line, idx) => {
+            {getDreLines(showGrossProfitPct).map((line, idx) => {
               if (line.separator) return <tr key={idx}><td colSpan={NCOLS} className="h-px bg-slate-100" /></tr>;
+              if (line.isPct && line.isGrossProfitPct) return (
+                <tr key={idx} className="border-b border-slate-100 bg-slate-50/50 text-slate-500">
+                  <td className="px-4 py-0.5 pl-7 text-[0.68rem] italic">{line.label}</td>
+                  {allMonthRows.map((row, mi) => (
+                    <td key={mi} className="px-2 py-0.5 text-center text-[0.68rem] italic">
+                      {pctStr(
+                        sumAcrossRevenueDepartments(row, 'lucroPrejOperacionalBruto'),
+                        sumAcrossRevenueDepartments(row, 'receitaOperacionalLiquida'),
+                      )}
+                    </td>
+                  ))}
+                  <td className="px-3 py-0.5 text-center bg-slate-50 text-[0.68rem] italic font-medium">
+                    {pctStr(
+                      allMonthRows.reduce((sum, row) => sum + sumAcrossRevenueDepartments(row, 'lucroPrejOperacionalBruto'), 0),
+                      allMonthRows.reduce((sum, row) => sum + sumAcrossRevenueDepartments(row, 'receitaOperacionalLiquida'), 0),
+                    )}
+                  </td>
+                </tr>
+              );
               if (line.isPct) return (
                 <tr key={idx} className="border-b border-slate-100 bg-slate-50/50 text-slate-500">
                   <td className="px-4 py-0.5 pl-7 text-[0.68rem] italic">{line.label}</td>
@@ -1365,8 +1425,8 @@ function AudiEvolucaoMensalTable({ allMonthRows, year, ajustada }: { allMonthRow
   );
 }
 
-function AudiDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada }: {
-  deptKey: DeptKey; deptLabel: string; allMonthRows: DreAudiRow[]; year: number; ajustada?: boolean;
+function AudiDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada, showGrossProfitPct }: {
+  deptKey: DeptKey; deptLabel: string; allMonthRows: DreAudiRow[]; year: number; ajustada?: boolean; showGrossProfitPct?: boolean;
 }) {
   const isAdm = deptKey === 'adm';
   const annualTotals = Object.fromEntries(DEPT_FIELDS.map(f => [
@@ -1390,7 +1450,7 @@ function AudiDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustad
             </tr>
           </thead>
           <tbody>
-            {DRE_LINES.map((line, idx) => {
+            {getDreLines(showGrossProfitPct).map((line, idx) => {
               if (line.separator) return <tr key={idx}><td colSpan={NCOLS} className="h-px bg-slate-100" /></tr>;
               if (line.isPct) return (
                 <tr key={idx} className="border-b border-slate-100 bg-slate-50/50 text-slate-500">
@@ -1438,12 +1498,14 @@ function PrintableReport({
   year,
   month,
   ajustada,
+  showGrossProfitPct,
 }: {
   data: DreAudiRow;
   prevData: DreAudiRow[];
   year: number;
   month: number;
   ajustada?: boolean;
+  showGrossProfitPct?: boolean;
 }) {
   const deptList = DEPTS.map(d => data[d.key]);
   const prevPeriods = getYtdPeriods(year, month);
@@ -1466,7 +1528,7 @@ function PrintableReport({
 
       {/* ── Página 1: Resumo Geral ── */}
       <div className="print-page">
-        <PrintResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} />
+        <PrintResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />
         <PrintFooter label="Resumo Geral" page={1} total={8} />
       </div>
 
@@ -1484,6 +1546,7 @@ function PrintableReport({
               year={year}
               month={month}
               ajustada={ajustada}
+              showGrossProfitPct={showGrossProfitPct}
             />
             <PrintFooter label={d.label} page={i + 2} total={8} />
           </div>
@@ -1520,7 +1583,7 @@ function PrintFooter({ label, page, total }: { label: string; page: number; tota
 }
 
 // ── Tabela Resumo Geral (impressão) ──────────────────────────────────────────
-function PrintResumoTable({ data, deptList, year, month, ajustada }: { data: DreAudiRow; deptList: DreAudiDept[]; year: number; month: number; ajustada?: boolean }) {
+function PrintResumoTable({ data, deptList, year, month, ajustada, showGrossProfitPct }: { data: DreAudiRow; deptList: DreAudiDept[]; year: number; month: number; ajustada?: boolean; showGrossProfitPct?: boolean }) {
   return (
     <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
       <PrintHeader title="AUDI LAPA/PINHEIROS" subtitle={`${MONTHS[month - 1]} de ${year} — Demonstrativo de Resultados`} ajustada={ajustada} />
@@ -1535,7 +1598,7 @@ function PrintResumoTable({ data, deptList, year, month, ajustada }: { data: Dre
           </tr>
         </thead>
         <tbody>
-          {DRE_LINES.map((line, idx) => {
+          {getDreLines(showGrossProfitPct).map((line, idx) => {
             if (line.separator) return <tr key={idx}><td colSpan={8} style={{ height: '2px', backgroundColor: '#f1f5f9' }} /></tr>;
             if (line.isPct) {
               const _rT = DEPTS.reduce((s, d) => d.key === 'adm' ? s : s + parseVal(data[d.key].receitaOperacionalLiquida), 0);
@@ -1543,7 +1606,7 @@ function PrintResumoTable({ data, deptList, year, month, ajustada }: { data: Dre
               return (
                 <tr key={idx} style={{ backgroundColor: '#f8fafc', color: '#64748b', borderBottom: '1px solid #f1f5f9', fontStyle: 'italic' }}>
                   <td style={{ padding: '2px 16px', fontSize: '6.5pt' }}>{line.label}</td>
-                  {DEPTS.map(d => <td key={d.key} style={{ textAlign: 'center', padding: '2px 4px', fontSize: '6.5pt' }}>{pctStr(parseVal(data[d.key][line.field]), parseVal(data[d.key].receitaOperacionalLiquida))}</td>)}
+                  {DEPTS.map(d => <td key={d.key} style={{ textAlign: 'center', padding: '2px 4px', fontSize: '6.5pt' }}>{line.isGrossProfitPct && d.key === 'adm' ? '—' : pctStr(parseVal(data[d.key][line.field]), parseVal(data[d.key].receitaOperacionalLiquida))}</td>)}
                   <td style={{ textAlign: 'center', padding: '2px 6px', fontWeight: 700, backgroundColor: '#f8fafc', color: '#374151', fontSize: '6.5pt' }}>{pctStr(_vT, _rT)}</td>
                 </tr>
               );
@@ -1591,7 +1654,7 @@ function PrintResumoTable({ data, deptList, year, month, ajustada }: { data: Dre
 
 // ── Tabela por Departamento (impressão) ──────────────────────────────────────
 function PrintDeptTable({
-  deptLabel, deptKey, dept, prevDepts, prevPeriods, year, month, ajustada,
+  deptLabel, deptKey, dept, prevDepts, prevPeriods, year, month, ajustada, showGrossProfitPct,
 }: {
   deptLabel: string;
   deptKey: DeptKey;
@@ -1601,6 +1664,7 @@ function PrintDeptTable({
   year: number;
   month: number;
   ajustada?: boolean;
+  showGrossProfitPct?: boolean;
 }) {
   const totalCols = 1 + prevPeriods.length + 1 + 1 + 1;
   const nMonths = prevPeriods.length + 1;
@@ -1624,7 +1688,7 @@ function PrintDeptTable({
           </tr>
         </thead>
         <tbody>
-          {DRE_LINES.map((line, idx) => {
+          {getDreLines(showGrossProfitPct).map((line, idx) => {
             if (line.separator) return <tr key={idx}><td colSpan={totalCols} style={{ height: '2px', backgroundColor: '#f1f5f9' }} /></tr>;
             if (line.isPct) {
               const _isAdm = deptKey === 'adm';

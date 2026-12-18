@@ -110,6 +110,7 @@ export function DreAudiSimuladaTab() {
           ajustada={!!rule}
           sourceRows={sourceRows}
           accountDetails={rule ? accountDetails : undefined}
+          showGrossProfitPct
           dataSourceLabel="Fonte: Simulação do Gerencial"
         />
       </div>
