@@ -155,6 +155,11 @@ export interface AudiDreAccountDetail {
   value: number;
 }
 
+export interface AudiDreRevendaOption {
+  id: string;
+  name: string;
+}
+
 export type AudiDreAccountDetailsLoader = (
   year: number,
   month: number,
@@ -265,6 +270,10 @@ interface AudiDreTabProps {
   dataSourceLabel?: string;
   accountDetails?: AudiDreAccountDetailsLoader;
   showGrossProfitPct?: boolean;
+  revendas?: AudiDreRevendaOption[];
+  excludedRevendas?: string[];
+  onExcludedRevendaChange?: (revendaId: string, excluded: boolean) => void;
+  savingExcludedRevendas?: boolean;
 }
 
 export function AudiDreTab({
@@ -278,6 +287,10 @@ export function AudiDreTab({
   dataSourceLabel,
   accountDetails,
   showGrossProfitPct,
+  revendas,
+  excludedRevendas = [],
+  onExcludedRevendaChange,
+  savingExcludedRevendas = false,
 }: AudiDreTabProps) {
   const [data, setData]       = useState<DreAudiRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -657,6 +670,36 @@ export function AudiDreTab({
         </button>
         )}
       </div>
+
+      {onExcludedRevendaChange && (
+        <fieldset
+          disabled={savingExcludedRevendas}
+          className="border-b border-slate-200 bg-slate-50 px-6 py-3"
+        >
+          <legend className="text-xs font-semibold text-slate-700">
+            Desconsiderar revendas
+          </legend>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {revendas && revendas.length > 0
+              ? revendas.map(revenda => (
+                  <label key={revenda.id} className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={excludedRevendas.includes(revenda.id)}
+                      onChange={event => onExcludedRevendaChange(revenda.id, event.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
+                    />
+                    <span>{revenda.id} — {revenda.name}</span>
+                  </label>
+                ))
+              : <span className="text-xs text-slate-500">Nenhuma revenda Audi classificada na Simulação.</span>}
+            {savingExcludedRevendas && <span role="status" className="text-xs text-slate-500">Salvando...</span>}
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500">
+            A seleção vale para todos os períodos. O volume e os ajustes manuais permanecem como cadastrados.
+          </p>
+        </fieldset>
+      )}
 
       {/* ── Conteúdo ────────────────────────────────────────────────────── */}
       <div ref={scrollContainerRef} className="flex-1 overflow-auto p-6 min-h-0">

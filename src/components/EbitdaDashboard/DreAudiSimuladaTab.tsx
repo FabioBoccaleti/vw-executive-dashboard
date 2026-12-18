@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import {
   AudiDreTab,
   type AudiDreAccountDetailsLoader,
+  type AudiDreRevendaOption,
 } from '@/components/ResumoDREDashboard/AudiDreTab';
 import {
   loadInfluenciaAudiDF,
@@ -11,8 +12,11 @@ import {
 import {
   computeSimulatedAudiFinanceByDreDepartment,
   detectLatestSimulatedAudiDrePeriod,
+  loadSimulatedAudiExcludedRevendas,
   loadSimulatedAudiDreAccountDetails,
   loadSimulatedAudiDreRows,
+  loadSimulatedAudiRevendas,
+  saveSimulatedAudiExcludedRevendas,
 } from './ebitdaSimulacaoAudiStorage';
 import type { InfluenciaDFRule } from './ebitdaInfluenciaStorage';
 
@@ -30,17 +34,24 @@ export function DreAudiSimuladaTab() {
   const [month, setMonth] = useState(CURRENT_MONTH);
   const [rule, setRule] = useState<InfluenciaDFRule | null>(null);
   const [hasImportedPeriod, setHasImportedPeriod] = useState(true);
+  const [revendas, setRevendas] = useState<AudiDreRevendaOption[]>([]);
+  const [excludedRevendas, setExcludedRevendas] = useState<string[]>([]);
+  const [savingExcludedRevendas, setSavingExcludedRevendas] = useState(false);
 
   useEffect(() => {
     let active = true;
     Promise.all([
       loadInfluenciaAudiDF('simulacao'),
       detectLatestSimulatedAudiDrePeriod(),
+      loadSimulatedAudiRevendas(),
+      loadSimulatedAudiExcludedRevendas(),
     ])
-      .then(([savedRule, period]) => {
+      .then(([savedRule, period, loadedRevendas, excluded]) => {
         if (!active) return;
         setRule(savedRule);
         setHasImportedPeriod(period !== null);
+        setRevendas(loadedRevendas);
+        setExcludedRevendas(excluded);
         if (period) {
           setYear(period.year);
           setMonth(period.month);
@@ -48,12 +59,31 @@ export function DreAudiSimuladaTab() {
       })
       .catch(error => {
         console.error('Erro ao preparar a DRE do Ebitda Simulado da Audi:', error);
-        if (active) toast.error('Não foi possível carregar as configurações ou períodos da Simulação.');
+        if (active) toast.error('Não foi possível carregar as configurações, períodos ou revendas da Simulação.');
       });
     return () => { active = false; };
   }, []);
 
-  const sourceRows = useCallback(loadSimulatedAudiDreRows, []);
+  async function handleExcludedRevendaChange(revendaId: string, excluded: boolean) {
+    const next = excluded
+      ? [...new Set([...excludedRevendas, revendaId])]
+      : excludedRevendas.filter(id => id !== revendaId);
+    setSavingExcludedRevendas(true);
+    try {
+      await saveSimulatedAudiExcludedRevendas(next);
+      setExcludedRevendas(next);
+    } catch (error) {
+      console.error('Erro ao salvar as revendas excluídas do Ebitda Simulado Audi:', error);
+      toast.error('Não foi possível salvar as revendas excluídas.');
+    } finally {
+      setSavingExcludedRevendas(false);
+    }
+  }
+
+  const sourceRows = useCallback(
+    (selectedYear: number) => loadSimulatedAudiDreRows(selectedYear, excludedRevendas),
+    [excludedRevendas],
+  );
   const accountDetails = useCallback<AudiDreAccountDetailsLoader>(
     (detailYear, detailMonth, department, field) =>
       loadSimulatedAudiDreAccountDetails(
@@ -62,14 +92,25 @@ export function DreAudiSimuladaTab() {
         department,
         field,
         rule ?? undefined,
+        excludedRevendas,
       ),
-    [rule],
+    [rule, excludedRevendas],
+  );
+  const calculateFinanceByDepartment = useCallback(
+    (selectedYear: number, selectedMonth: number, selectedAccounts?: string[]) =>
+      computeSimulatedAudiFinanceByDreDepartment(
+        selectedYear,
+        selectedMonth,
+        selectedAccounts,
+        excludedRevendas,
+      ),
+    [excludedRevendas],
   );
   const overlay = useMemo(
     () => rule
-      ? makeInfluenciaAudiOverlay(rule, computeSimulatedAudiFinanceByDreDepartment)
+      ? makeInfluenciaAudiOverlay(rule, calculateFinanceByDepartment)
       : undefined,
-    [rule],
+    [rule, calculateFinanceByDepartment],
   );
 
   return (
@@ -111,6 +152,10 @@ export function DreAudiSimuladaTab() {
           sourceRows={sourceRows}
           accountDetails={rule ? accountDetails : undefined}
           showGrossProfitPct
+          revendas={revendas}
+          excludedRevendas={excludedRevendas}
+          onExcludedRevendaChange={handleExcludedRevendaChange}
+          savingExcludedRevendas={savingExcludedRevendas}
           dataSourceLabel="Fonte: Simulação do Gerencial"
         />
       </div>

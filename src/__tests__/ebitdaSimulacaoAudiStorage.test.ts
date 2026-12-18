@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { kvGet, kvKeys, kvSet } from '@/lib/kvClient';
 import {
+  getAllImportedMesesData,
   getActiveBaseGerencialDreAdjustments,
   getBaseGerencialMes,
   loadClassificacoesConta,
   loadBaseGerencialDreAdjustments,
+  loadClassificacaoRevendas,
   loadRegrasDre,
 } from '@/components/BaseGerencialDashboard/baseGerencialStorage';
 import {
@@ -22,7 +24,10 @@ import {
   detectLatestSimulatedAudiDrePeriod,
   loadSimulatedAudiDreAccountDetails,
   loadSimulatedAudiDreRows,
+  loadSimulatedAudiExcludedRevendas,
   loadSimulatedAudiFinancialAccounts,
+  loadSimulatedAudiRevendas,
+  saveSimulatedAudiExcludedRevendas,
 } from '@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage';
 
 vi.mock('@/lib/kvClient', () => ({
@@ -32,10 +37,12 @@ vi.mock('@/lib/kvClient', () => ({
 }));
 
 vi.mock('@/components/BaseGerencialDashboard/baseGerencialStorage', () => ({
+  getAllImportedMesesData: vi.fn(),
   getActiveBaseGerencialDreAdjustments: vi.fn(),
   getBaseGerencialMes: vi.fn(),
   loadBaseGerencialDreAdjustments: vi.fn(),
   loadClassificacoesConta: vi.fn(),
+  loadClassificacaoRevendas: vi.fn(),
   loadRegrasDre: vi.fn(),
 }));
 
@@ -62,6 +69,8 @@ beforeEach(() => {
       ? { rows: [], totalRow: null, importedAt: '', fileName: 'simulacao.txt' }
       : null
   );
+  vi.mocked(getAllImportedMesesData).mockResolvedValue([]);
+  vi.mocked(loadClassificacaoRevendas).mockResolvedValue({});
   vi.mocked(getActiveBaseGerencialDreAdjustments).mockImplementation((adjustments, marca, department, year, month) =>
     adjustments.filter(adjustment =>
       adjustment.marca === marca &&
@@ -129,7 +138,7 @@ describe('Ebitda Simulado Audi', () => {
   });
 
   it('monta a DRE somente a partir dos períodos e configurações da Simulação', async () => {
-    const rows = await loadSimulatedAudiDreRows(2026);
+    const rows = await loadSimulatedAudiDreRows(2026, ['4']);
 
     expect(rows[0]?.novos.quant).toBe('42');
     expect(rows[0]?.novos.receitaOperacionalLiquida).toBe('100');
@@ -140,6 +149,7 @@ describe('Ebitda Simulado Audi', () => {
       2026,
       'novos',
       'simulacao',
+      new Set(['4']),
     );
     expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledTimes(6);
   });
@@ -229,6 +239,7 @@ describe('Ebitda Simulado Audi', () => {
       2026,
       1,
       'simulacao',
+      new Set(),
     );
   });
 
@@ -254,5 +265,33 @@ describe('Ebitda Simulado Audi', () => {
     expect(zeroed).toEqual([]);
     expect(administrationRevenue).toEqual([]);
     expect(processDepartamentoData).not.toHaveBeenCalled();
+  });
+
+  it('salva as revendas excluídas e lista somente as revendas classificadas como Audi na Simulação', async () => {
+    vi.mocked(loadClassificacaoRevendas).mockResolvedValue({
+      '4': 'audi',
+      '5': 'audi',
+      '1': 'vw',
+    });
+    vi.mocked(getAllImportedMesesData).mockResolvedValue([{
+      rows: [
+        { conta: '4 - SORANA AUDI (Revenda)', isMain: false, saldoAnterior: 0, valDebito: 0, valCredito: 0, saldoPeriodo: 0, saldoAtual: 0 },
+        { conta: '5 - SORANA PINHEIROS FARMA (Revenda)', isMain: false, saldoAnterior: 0, valDebito: 0, valCredito: 0, saldoPeriodo: 0, saldoAtual: 0 },
+        { conta: '1 - SORANA NORTE (Revenda)', isMain: false, saldoAnterior: 0, valDebito: 0, valCredito: 0, saldoPeriodo: 0, saldoAtual: 0 },
+      ],
+      totalRow: null,
+      importedAt: '',
+      fileName: '',
+    }]);
+
+    await saveSimulatedAudiExcludedRevendas(['5', '4', '5']);
+
+    expect(await loadSimulatedAudiExcludedRevendas()).toEqual(['4', '5']);
+    expect(await loadSimulatedAudiRevendas()).toEqual([
+      { id: '4', name: 'SORANA AUDI' },
+      { id: '5', name: 'SORANA PINHEIROS FARMA' },
+    ]);
+    expect(loadClassificacaoRevendas).toHaveBeenCalledWith('simulacao');
+    expect(getAllImportedMesesData).toHaveBeenCalledWith('simulacao');
   });
 });

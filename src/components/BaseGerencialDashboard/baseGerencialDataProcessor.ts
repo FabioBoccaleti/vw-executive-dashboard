@@ -357,6 +357,7 @@ async function _processDepartamentoDataRaw(
   year: number,
   mes: number, // 0 = ano todo, 1-12 = mês específico
   scope: BaseGerencialStorageScope,
+  excludedRevendas?: ReadonlySet<string>,
 ): Promise<DepartamentoData> {
   // Carregar dados necessários
   const [revendasMap, contasMap, regrasMap, contasTipoItemRaw] = await Promise.all([
@@ -427,6 +428,7 @@ async function _processDepartamentoDataRaw(
       if (pr.isMain) continue;
       const ph = extractHierarchy(mesData.rows, i);
       if (!ph || !ph.revenda || !ph.contaPrincipal) continue;
+      if (excludedRevendas?.has(ph.revenda)) continue;
       if (!revendasMap[ph.revenda] || revendasMap[ph.revenda] !== marca) continue;
       const pcNum = (ph.contaPrincipal || ph.conta).match(/^\d+/)?.[0];
       if (!pcNum) continue;
@@ -453,6 +455,7 @@ async function _processDepartamentoDataRaw(
 
       const hierarchy = extractHierarchy(mesData.rows, i);
       if (!hierarchy) continue;
+      if (hierarchy.revenda && excludedRevendas?.has(hierarchy.revenda)) continue;
 
       // Determinar se esta conta usa a regra de Tipo Item
       const contaPrincipalNum = (hierarchy.contaPrincipal || hierarchy.conta).match(/^\d+/)?.[0];
@@ -670,8 +673,9 @@ export async function processDepartamentoDataRaw(
   year: number,
   mes: number,
   scope: BaseGerencialStorageScope = 'base',
+  excludedRevendas?: ReadonlySet<string>,
 ): Promise<DepartamentoData> {
-  return _processDepartamentoDataRaw(marca, depto, year, mes, scope);
+  return _processDepartamentoDataRaw(marca, depto, year, mes, scope, excludedRevendas);
 }
 
 export async function processDepartamentoData(
@@ -680,16 +684,17 @@ export async function processDepartamentoData(
   year: number,
   mes: number,
   scope: BaseGerencialStorageScope = 'base',
+  excludedRevendas?: ReadonlySet<string>,
 ): Promise<DepartamentoData> {
   if (marca === 'audi' && depto === 'venda_direta') return _emptyDepartamentoData();
   if (marca === 'audi' && depto === 'veiculos_novos') {
     const [novos, vd] = await Promise.all([
-      _processDepartamentoDataRaw('audi', 'veiculos_novos', year, mes, scope),
-      _processDepartamentoDataRaw('audi', 'venda_direta', year, mes, scope),
+      _processDepartamentoDataRaw('audi', 'veiculos_novos', year, mes, scope, excludedRevendas),
+      _processDepartamentoDataRaw('audi', 'venda_direta', year, mes, scope, excludedRevendas),
     ]);
     return _mergeDepartamentoData(novos, vd);
   }
-  return _processDepartamentoDataRaw(marca, depto, year, mes, scope);
+  return _processDepartamentoDataRaw(marca, depto, year, mes, scope, excludedRevendas);
 }
 
 // ─── Processar consolidado (soma de todos os departamentos) ─────────────────
@@ -699,6 +704,7 @@ export async function processConsolidadoData(
   year: number,
   mes: number,
   scope: BaseGerencialStorageScope = 'base',
+  excludedRevendas?: ReadonlySet<string>,
 ): Promise<DepartamentoData> {
   const departamentos: DeptoClassificacao[] = [
     'veiculos_novos', 'venda_direta', 'veiculos_usados', 'pecas',
@@ -707,7 +713,7 @@ export async function processConsolidadoData(
 
   // Processar cada departamento
   const deptoDataList = await Promise.all(
-    departamentos.map(d => processDepartamentoData(marca, d, year, mes, scope))
+    departamentos.map(d => processDepartamentoData(marca, d, year, mes, scope, excludedRevendas))
   );
 
   // Consolidar resultados
@@ -796,6 +802,7 @@ export async function loadBaseGerencialDreSnapshot(
   year: number,
   dashboardDepartment: string,
   scope: BaseGerencialStorageScope = 'base',
+  excludedRevendas?: ReadonlySet<string>,
 ): Promise<BaseGerencialDreSnapshot> {
   const storageDepartment = DASHBOARD_DEPARTMENT_TO_STORAGE[dashboardDepartment];
   if (storageDepartment === undefined) return { months: [] };
@@ -811,8 +818,8 @@ export async function loadBaseGerencialDreSnapshot(
     if (!monthData) return null;
     const month = index + 1;
     const data = storageDepartment === null
-      ? await processConsolidadoData(marca, year, month, scope)
-      : await processDepartamentoData(marca, storageDepartment, year, month, scope);
+      ? await processConsolidadoData(marca, year, month, scope, excludedRevendas)
+      : await processDepartamentoData(marca, storageDepartment, year, month, scope, excludedRevendas);
     const departments = storageDepartment ? [storageDepartment] : [
       'veiculos_novos', 'venda_direta', 'veiculos_usados', 'pecas',
       'oficina', 'funilaria', 'administracao', 'diretoria',
@@ -841,7 +848,7 @@ export async function loadBaseGerencialDreSnapshot(
         ? ['veiculos_novos', 'veiculos_usados', 'pecas', 'oficina', 'funilaria', 'diretoria']
         : ['veiculos_novos', 'venda_direta', 'veiculos_usados', 'pecas', 'oficina', 'funilaria', 'diretoria'];
       const revenueData = await Promise.all(
-        revenueDepartments.map(department => processDepartamentoData(marca, department, year, month, scope)),
+        revenueDepartments.map(department => processDepartamentoData(marca, department, year, month, scope, excludedRevendas)),
       );
       values.receitaOperacionalLiquida = revenueData.reduce(
         (sum, departmentData) => sum + sumDreGroups(departmentData, rules.receita_operacional_liquida),

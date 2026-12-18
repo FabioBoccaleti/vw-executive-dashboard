@@ -1,9 +1,11 @@
-import { kvKeys } from '@/lib/kvClient';
+import { kvGet, kvKeys, kvSet } from '@/lib/kvClient';
 import {
   getActiveBaseGerencialDreAdjustments,
+  getAllImportedMesesData,
   getBaseGerencialMes,
   loadBaseGerencialDreAdjustments,
   loadClassificacoesConta,
+  loadClassificacaoRevendas,
   loadRegrasDre,
   type BaseGerencialDreLine,
   type DeptoClassificacao,
@@ -23,6 +25,7 @@ import {
 import type { DreTargetField, InfluenciaDFRule } from './ebitdaInfluenciaStorage';
 
 const SIMULATION_PREFIX = 'basegesim';
+const EXCLUDED_REVENDAS_KEY = 'ebitda:simulacao_audi:excluded_revendas';
 
 const SIMULATED_DRE_DEPARTMENTS = [
   { key: 'novos', dashboardDepartment: 'novos' },
@@ -32,6 +35,50 @@ const SIMULATED_DRE_DEPARTMENTS = [
   { key: 'funilaria', dashboardDepartment: 'funilaria' },
   { key: 'adm', dashboardDepartment: 'administracao' },
 ] as const;
+
+export interface SimulatedAudiRevendaOption {
+  id: string;
+  name: string;
+}
+
+export async function loadSimulatedAudiExcludedRevendas(): Promise<string[]> {
+  const saved = await kvGet<unknown>(EXCLUDED_REVENDAS_KEY, { throwOnError: true });
+  if (saved === null) return [];
+  if (!Array.isArray(saved) || saved.some(id => typeof id !== 'string' || !/^\d+$/.test(id))) {
+    throw new Error('A lista de revendas excluídas do Ebitda Simulado Audi está inválida.');
+  }
+  return [...new Set(saved)];
+}
+
+export async function saveSimulatedAudiExcludedRevendas(revendas: readonly string[]): Promise<void> {
+  const unique = [...new Set(revendas)];
+  if (unique.some(id => !/^\d+$/.test(id))) {
+    throw new Error('Não foi possível salvar uma revenda inválida no Ebitda Simulado Audi.');
+  }
+  unique.sort((a, b) => Number(a) - Number(b));
+  if (!await kvSet(EXCLUDED_REVENDAS_KEY, unique)) {
+    throw new Error('Não foi possível salvar as revendas excluídas do Ebitda Simulado Audi.');
+  }
+}
+
+export async function loadSimulatedAudiRevendas(): Promise<SimulatedAudiRevendaOption[]> {
+  const [classifications, importedMonths] = await Promise.all([
+    loadClassificacaoRevendas('simulacao'),
+    getAllImportedMesesData('simulacao'),
+  ]);
+  const names = new Map<string, string>();
+  for (const month of importedMonths) {
+    for (const row of month.rows) {
+      const match = row.conta.match(/^(\d+)\s*-\s*([^(]+)\s*\(Revenda\)/i);
+      if (match && !names.has(match[1])) names.set(match[1], match[2].trim());
+    }
+  }
+
+  return Object.entries(classifications)
+    .filter(([, brand]) => brand === 'audi')
+    .map(([id]) => ({ id, name: names.get(id) ?? `Revenda ${id}` }))
+    .sort((a, b) => Number(a.id) - Number(b.id));
+}
 
 const SIMULATED_DRE_FIELDS: [keyof DreAudiDept, string][] = [
   ['quant', 'volumeVendas'],
@@ -141,7 +188,11 @@ export async function detectLatestSimulatedAudiDrePeriod(): Promise<{ year: numb
   return null;
 }
 
-export async function loadSimulatedAudiDreRows(year: number): Promise<(DreAudiRow | null)[]> {
+export async function loadSimulatedAudiDreRows(
+  year: number,
+  excludedRevendas: readonly string[] = [],
+): Promise<(DreAudiRow | null)[]> {
+  const excludedRevendaSet = new Set(excludedRevendas);
   const importedMonths = await Promise.all(
     Array.from({ length: 12 }, (_, index) => getBaseGerencialMes(year, index + 1, 'simulacao')),
   );
@@ -155,6 +206,7 @@ export async function loadSimulatedAudiDreRows(year: number): Promise<(DreAudiRo
         year,
         department.dashboardDepartment,
         'simulacao',
+        excludedRevendaSet,
       ),
     })),
   );
@@ -184,11 +236,13 @@ export async function loadSimulatedAudiDreAccountDetails(
   department: SimulatedAudiDreDepartment,
   field: keyof DreAudiDept,
   influenceRule?: InfluenciaDFRule,
+  excludedRevendas: readonly string[] = [],
 ): Promise<SimulatedAudiDreAccountDetail[]> {
   const dreLine = DRE_RULE_BY_FIELD[field];
   const targetRuleField = INFLUENCE_FIELD_BY_DRE_FIELD[field];
   if (!dreLine || (targetRuleField && influenceRule?.zeroedLines?.includes(targetRuleField))) return [];
   if (department === 'adm' && field === 'receitaOperacionalLiquida') return [];
+  const excludedRevendaSet = new Set(excludedRevendas);
 
   const [rules, adjustments] = await Promise.all([
     loadRegrasDre('simulacao'),
@@ -207,6 +261,7 @@ export async function loadSimulatedAudiDreAccountDetails(
     year,
     month,
     'simulacao',
+    excludedRevendaSet,
   );
   const accountValues = new Map<string, number>();
   for (const group of accountGroups) {
@@ -251,7 +306,7 @@ export async function loadSimulatedAudiDreAccountDetails(
       : null;
     const financialData = await Promise.all(
       influenceDepartments.map(sourceDepartment =>
-        processDepartamentoData('audi', sourceDepartment, year, month, 'simulacao')
+        processDepartamentoData('audi', sourceDepartment, year, month, 'simulacao', excludedRevendaSet)
       ),
     );
     for (const sourceData of financialData) {
@@ -280,12 +335,21 @@ export async function computeSimulatedAudiFinanceByDreDepartment(
   year: number,
   month: number,
   selectedAccounts?: string[],
+  excludedRevendas: readonly string[] = [],
 ): Promise<Record<'novos' | 'usados' | 'pecas' | 'oficina' | 'funilaria' | 'adm', number>> {
   const result = { novos: 0, usados: 0, pecas: 0, oficina: 0, funilaria: 0, adm: 0 };
+  const excludedRevendaSet = new Set(excludedRevendas);
   const departments = await Promise.all(
     SIMULATED_FINANCE_DEPARTMENTS.map(async item => ({
       ...item,
-      data: await processDepartamentoData('audi', item.department, year, month, 'simulacao'),
+      data: await processDepartamentoData(
+        'audi',
+        item.department,
+        year,
+        month,
+        'simulacao',
+        excludedRevendaSet,
+      ),
     })),
   );
   const selected = selectedAccounts === undefined ? null : new Set(selectedAccounts);
