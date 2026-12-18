@@ -1,8 +1,9 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
-import { Upload, Trash2, FileText, Tag, AlertCircle, CheckCircle2, Printer } from 'lucide-react';
+import { Upload, Trash2, FileText, Tag, AlertCircle, CheckCircle2, Printer, FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
 import { kvKeys } from '@/lib/kvClient';
 import { printDespesasDeptoVw } from './printDespesasDeptoVw';
+import { exportDespesasDeptoVwExcel } from '../DespesasDashboard/annualExpensesExcel';
 import {
   getDespesasAdmMes,
   setDespesasAdmMes,
@@ -361,6 +362,7 @@ export function DespesasDeptoVwDashboard({ onChangeBrand }: Props) {
   const [importing, setImporting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   async function handlePrint() {
     setPrinting(true);
@@ -370,6 +372,19 @@ export function DespesasDeptoVwDashboard({ onChangeBrand }: Props) {
       toast.error('Erro ao gerar impressão.');
     } finally {
       setPrinting(false);
+    }
+  }
+
+  async function handleExportExcel() {
+    setExportingExcel(true);
+    try {
+      await exportDespesasDeptoVwExcel(admYear);
+      toast.success(`Excel do ano ${admYear} gerado.`);
+    } catch (error) {
+      console.error('Erro ao exportar despesas da Sorana VW para Excel:', error);
+      toast.error(error instanceof Error ? error.message : 'Erro ao gerar o arquivo Excel.');
+    } finally {
+      setExportingExcel(false);
     }
   }
 
@@ -462,6 +477,15 @@ export function DespesasDeptoVwDashboard({ onChangeBrand }: Props) {
           <p className="text-xs text-slate-300 mt-0.5">Demonstrativo de Resultados</p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={handleExportExcel}
+            disabled={exportingExcel}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-white transition-colors disabled:opacity-50"
+            style={{ backgroundColor: exportingExcel ? '#94a3b8' : '#166534' }}
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            {exportingExcel ? 'Gerando Excel...' : 'Exportar Excel'}
+          </button>
           <button
             onClick={handlePrint}
             disabled={printing}
