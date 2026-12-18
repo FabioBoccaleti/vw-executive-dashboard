@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Plus, Trash2, AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import { getAllImportedMesesData, loadContasTipoItem, saveContasTipoItem } from './baseGerencialStorage';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 
 export function ContasTipoItemTab() {
+  const storageScope = useBaseGerencialStorageScope();
   const [loading, setLoading] = useState(true);
   const [contas, setContas] = useState<string[]>([]);
   const [availableContas, setAvailableContas] = useState<string[]>([]);
@@ -11,7 +13,7 @@ export function ContasTipoItemTab() {
   const [migrated, setMigrated] = useState(false);
 
   useEffect(() => {
-    Promise.all([getAllImportedMesesData(), loadContasTipoItem()])
+    Promise.all([getAllImportedMesesData(storageScope), loadContasTipoItem(storageScope)])
       .then(([allData, savedContas]) => {
         const allMainContas = new Set<string>();
         for (const data of allData) {
@@ -28,13 +30,13 @@ export function ContasTipoItemTab() {
             .sort();
           setContas(migrationList);
           setMigrated(true);
-          saveContasTipoItem(migrationList);
+          saveContasTipoItem(migrationList, storageScope);
         } else {
           setContas(savedContas);
         }
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [storageScope]);
 
   async function handleAdd() {
     const value = newConta.trim();
@@ -44,7 +46,7 @@ export function ContasTipoItemTab() {
     setNewConta('');
     setSaving(true);
     try {
-      await saveContasTipoItem(next);
+      await saveContasTipoItem(next, storageScope);
     } finally {
       setSaving(false);
     }
@@ -55,7 +57,7 @@ export function ContasTipoItemTab() {
     setContas(next);
     setSaving(true);
     try {
-      await saveContasTipoItem(next);
+      await saveContasTipoItem(next, storageScope);
     } finally {
       setSaving(false);
     }

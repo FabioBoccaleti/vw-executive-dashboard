@@ -94,7 +94,7 @@ function AppContent() {
     }
   }, [])
   
-  const DEMONSTRATIVO_BRANDS: Brand[] = ['vw', 'audi', 'consolidado', 'resumo_dre', 'analise_projecoes', 'despesas_administracao', 'despesas_depto_audi', 'vw_outros', 'audi_outros', 'comparativo_rede_vw', 'comparativo_rede_audi', 'ebitda']
+  const DEMONSTRATIVO_BRANDS: Brand[] = ['vw', 'audi', 'consolidado', 'resumo_dre', 'analise_projecoes', 'despesas_administracao', 'despesas_depto_audi', 'vw_outros', 'audi_outros', 'comparativo_rede_vw', 'comparativo_rede_audi', 'ebitda', 'simulacao_gerencial']
 
   const handleBrandSelect = async (selectedBrand: Brand) => {
     saveBrand(selectedBrand)
@@ -107,7 +107,7 @@ function AppContent() {
     }
     
     // Inicializa o banco de dados para a nova marca (se em produção)
-    if (isProduction()) {
+    if (isProduction() && selectedBrand !== 'simulacao_gerencial') {
       console.log(`🔄 [APP] Inicializando banco de dados para marca: ${selectedBrand}`);
       try {
         await initializeFromDatabase(selectedBrand);
@@ -345,6 +345,8 @@ function AppContent() {
         <IEODashboard onChangeBrand={handleChangeBrand} />
       ) : brand === 'base_gerencial' ? (
         <BaseGerencialDashboard onChangeBrand={handleChangeBrand} />
+      ) : brand === 'simulacao_gerencial' ? (
+        <BaseGerencialDashboard onChangeBrand={handleChangeBrand} storageScope="simulacao" />
       ) : brand === 'comparativo_rede_vw' ? (
         <ComparativoRedeVwDashboard onChangeBrand={handleChangeBrand} />
       ) : brand === 'comparativo_rede_audi' ? (

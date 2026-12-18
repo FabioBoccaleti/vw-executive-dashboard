@@ -14,6 +14,9 @@ import {
   type TipoContaClassificacao,
   TIPO_CONTA_LABELS,
   TIPOS_CONTA_ORDENADOS,
+  getBaseGerencialStoragePrefix,
+  initializeBaseGerencialSimulation,
+  type BaseGerencialStorageScope,
   loadClassificacoesConta,
   saveClassificacoesConta,
 } from './baseGerencialStorage';
@@ -27,6 +30,7 @@ import { BaseGerencialDreTab } from './BaseGerencialDreTab';
 import { CustoFixoPinheirosTab } from './CustoFixoPinheirosTab';
 import { RegrasDreTab } from './RegrasDreTab';
 import { syncBaseGerencialAfterImport } from './baseGerencialSync';
+import { BaseGerencialStorageScopeProvider, useBaseGerencialStorageScope } from './baseGerencialScope';
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
@@ -107,6 +111,7 @@ function NumCell({ value }: { value: number }) {
 }
 
 function ClassificacaoTipoContaTab() {
+  const storageScope = useBaseGerencialStorageScope();
   const [loading, setLoading] = useState(true);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [classificacoes, setClassificacoes] = useState<Record<string, TipoContaClassificacao>>({});
@@ -114,7 +119,7 @@ function ClassificacaoTipoContaTab() {
   const [filter, setFilter] = useState<'all' | 'pending' | 'classified'>('all');
 
   useEffect(() => {
-    Promise.all([getAllImportedMesesData(), loadClassificacoesConta()])
+    Promise.all([getAllImportedMesesData(storageScope), loadClassificacoesConta(storageScope)])
       .then(([allData, classif]) => {
         // Coleta contas principais com pelo menos um valor não-zero em qualquer mês
         const seen = new Map<string, boolean>();
@@ -133,7 +138,7 @@ function ClassificacaoTipoContaTab() {
         setClassificacoes(classif);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [storageScope]);
 
   async function handleClassify(conta: string, tipo: TipoContaClassificacao | '') {
     const next = { ...classificacoes };
@@ -145,7 +150,7 @@ function ClassificacaoTipoContaTab() {
     setClassificacoes(next);
     setSaving(true);
     try {
-      await saveClassificacoesConta(next);
+      await saveClassificacoesConta(next, storageScope);
     } finally {
       setSaving(false);
     }
@@ -304,7 +309,9 @@ function ClassificacaoTipoContaTab() {
               .classificacao-contas-print th { background: #e2e8f0; }
             }
           `}</style>
-          <h1 style={{ fontSize: '14pt', marginBottom: '4px' }}>Base Gerencial — Contas classificadas</h1>
+          <h1 style={{ fontSize: '14pt', marginBottom: '4px' }}>
+            {storageScope === 'simulacao' ? 'Simulação do Gerencial' : 'Base Gerencial'} — Contas classificadas
+          </h1>
           <p style={{ fontSize: '9pt', marginBottom: '12px' }}>{classified.length} contas classificadas</p>
           <table>
             <thead><tr><th style={{ width: '70%' }}>Conta / Descrição</th><th>Classificação de Conta</th></tr></thead>
@@ -321,6 +328,12 @@ function ClassificacaoTipoContaTab() {
 
 interface Props {
   onChangeBrand: () => void;
+  storageScope?: BaseGerencialStorageScope;
+}
+
+interface DashboardContentProps {
+  onChangeBrand: () => void;
+  storageScope: BaseGerencialStorageScope;
 }
 
 type ActiveTab = 'importar' | 'vw' | 'audi' | 'analise' | 'comparativo';
@@ -386,6 +399,8 @@ function YearMesSelector({ year, mes, onYearChange, onMesChange }: YearMesSelect
 }
 
 function CustoFixoPinheirosView() {
+  const storageScope = useBaseGerencialStorageScope();
+  const storagePrefix = getBaseGerencialStoragePrefix(storageScope);
   const [periodo, setPeriodo] = useState<{ year: number; mes: number } | null>(null);
   const [error, setError] = useState(false);
 
@@ -393,16 +408,16 @@ function CustoFixoPinheirosView() {
     let active = true;
     async function loadLatestPeriod() {
       try {
-        const keys = await kvKeys('basege:*');
+        const keys = await kvKeys(`${storagePrefix}:*`);
         const meses = keys
-          .filter(key => /^basege:\d{4}:M(0[1-9]|1[0-2])$/.test(key))
+          .filter(key => new RegExp(`^${storagePrefix}:\\d{4}:M(0[1-9]|1[0-2])$`).test(key))
           .sort()
           .reverse();
         for (const key of meses) {
           if (!active) return;
           const [, year, month] = key.split(':');
           const periodo = { year: Number(year), mes: Number(month.slice(1)) };
-          const data = await getBaseGerencialMes(periodo.year, periodo.mes);
+          const data = await getBaseGerencialMes(periodo.year, periodo.mes, storageScope);
           if (!active) return;
           if (data && data.rows.length > 0) {
             setPeriodo(periodo);
@@ -422,7 +437,7 @@ function CustoFixoPinheirosView() {
     }
     loadLatestPeriod();
     return () => { active = false; };
-  }, []);
+  }, [storagePrefix, storageScope]);
 
   if (error) {
     return <p role="alert" className="text-center text-slate-500 py-16">Erro ao buscar o mês mais recente com dados. Tente abrir a aba novamente.</p>;
@@ -449,7 +464,77 @@ function CustoFixoPinheirosView() {
   );
 }
 
-export function BaseGerencialDashboard({ onChangeBrand }: Props) {
+export function BaseGerencialDashboard({ onChangeBrand, storageScope = 'base' }: Props) {
+  if (storageScope === 'simulacao') {
+    return <SimulationDashboardBootstrap onChangeBrand={onChangeBrand} />;
+  }
+  return (
+    <BaseGerencialStorageScopeProvider scope={storageScope}>
+      <BaseGerencialDashboardContent onChangeBrand={onChangeBrand} storageScope={storageScope} />
+    </BaseGerencialStorageScopeProvider>
+  );
+}
+
+function SimulationDashboardBootstrap({ onChangeBrand }: { onChangeBrand: () => void }) {
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setReady(false);
+    setError(null);
+    initializeBaseGerencialSimulation()
+      .then(() => { if (active) setReady(true); })
+      .catch(cause => {
+        console.error('Erro ao preparar as configurações da Simulação do Gerencial:', cause);
+        if (active) setError(cause instanceof Error ? cause.message : 'Não foi possível copiar as configurações.');
+      });
+    return () => { active = false; };
+  }, [attempt]);
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
+        <div className="max-w-lg rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm">
+          <h1 className="text-lg font-bold text-slate-800">Não foi possível iniciar a Simulação</h1>
+          <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>
+          <div className="mt-5 flex justify-center gap-3">
+            <button
+              onClick={() => setAttempt(current => current + 1)}
+              className="rounded bg-slate-700 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+            >
+              Tentar novamente
+            </button>
+            <button
+              onClick={onChangeBrand}
+              className="rounded border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Voltar
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!ready) {
+    return (
+      <div role="status" aria-label="Preparando Simulação do Gerencial" className="min-h-screen bg-slate-100 flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-slate-600" />
+      </div>
+    );
+  }
+
+  return (
+    <BaseGerencialStorageScopeProvider scope="simulacao">
+      <BaseGerencialDashboardContent onChangeBrand={onChangeBrand} storageScope="simulacao" />
+    </BaseGerencialStorageScopeProvider>
+  );
+}
+
+function BaseGerencialDashboardContent({ onChangeBrand, storageScope }: DashboardContentProps) {
+  const storagePrefix = getBaseGerencialStoragePrefix(storageScope);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('importar');
   const [importarSubTab, setImportarSubTab] = useState<ImportarSubTab>('dados');
@@ -481,11 +566,12 @@ export function BaseGerencialDashboard({ onChangeBrand }: Props) {
 
   // Detecta último mês com dado importado
   useEffect(() => {
-    kvKeys('basege:*').then(keys => {
-      const mesKeys = keys.filter(k => /^basege:\d{4}:M(0[1-9]|1[0-2])$/.test(k));
+    kvKeys(`${storagePrefix}:*`).then(keys => {
+      const monthPattern = new RegExp(`^${storagePrefix}:(\\d{4}):M(0[1-9]|1[0-2])$`);
+      const mesKeys = keys.filter(k => monthPattern.test(k));
       if (mesKeys.length === 0) return;
       const parsed = mesKeys.map(k => {
-        const [, y, m] = k.split(':'); // basege:2026:M01 → ['basege','2026','M01']
+        const [, y, m] = k.match(monthPattern)!;
         return { year: Number(y), mes: Number(m.replace('M', '')) };
       });
       const last = parsed.reduce((acc, cur) =>
@@ -494,17 +580,17 @@ export function BaseGerencialDashboard({ onChangeBrand }: Props) {
       setSelectedYear(last.year);
       setSelectedMes(last.mes);
     });
-  }, []);
+  }, [storagePrefix]);
 
   const loadMes = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await getBaseGerencialMes(selectedYear, selectedMes);
+      const data = await getBaseGerencialMes(selectedYear, selectedMes, storageScope);
       setMesData(data);
     } finally {
       setLoading(false);
     }
-  }, [selectedYear, selectedMes]);
+  }, [selectedYear, selectedMes, storageScope]);
 
   useEffect(() => {
     loadMes();
@@ -542,10 +628,10 @@ export function BaseGerencialDashboard({ onChangeBrand }: Props) {
         firstRows: data.rows.slice(0, 3).map(r => ({ conta: r.conta, isMain: r.isMain }))
       });
       
-      console.log('[BASEGE IMPORT] Salvando no KV store com key:', `basege:${selectedYear}:M${String(selectedMes).padStart(2, '0')}`);
-      await setBaseGerencialMes(selectedYear, selectedMes, data);
+      console.log('[BASEGE IMPORT] Salvando no KV store com key:', `${storagePrefix}:${selectedYear}:M${String(selectedMes).padStart(2, '0')}`);
+      await setBaseGerencialMes(selectedYear, selectedMes, data, storageScope);
       console.log('[BASEGE IMPORT] Salvo com sucesso! Atualizando estado local...');
-      await syncBaseGerencialAfterImport(selectedYear);
+      if (storageScope === 'base') await syncBaseGerencialAfterImport(selectedYear);
       
       setMesData(data);
       const nonZero = data.rows.filter(r => !isAllZero(r)).length;
@@ -564,7 +650,7 @@ export function BaseGerencialDashboard({ onChangeBrand }: Props) {
     setConfirmDelete(false);
     setLoading(true);
     try {
-      await deleteBaseGerencialMes(selectedYear, selectedMes);
+      await deleteBaseGerencialMes(selectedYear, selectedMes, storageScope);
       setMesData(null);
       toast.success('Dados removidos com sucesso.');
     } catch {
@@ -581,10 +667,12 @@ export function BaseGerencialDashboard({ onChangeBrand }: Props) {
       {/* Header */}
       <header
         className="px-6 py-3 flex items-center justify-between shadow-md shrink-0"
-        style={{ backgroundColor: '#10b981' }}
+        style={{ backgroundColor: storageScope === 'simulacao' ? '#475569' : '#10b981' }}
       >
         <div>
-          <h1 className="text-sm font-bold text-white leading-tight">Base Gerencial</h1>
+          <h1 className="text-sm font-bold text-white leading-tight">
+            {storageScope === 'simulacao' ? 'Simulação do Gerencial' : 'Base Gerencial'}
+          </h1>
           <p className="text-xs text-slate-100 mt-0.5">Demonstrativo de Resultados</p>
         </div>
         <div className="flex items-center gap-2">

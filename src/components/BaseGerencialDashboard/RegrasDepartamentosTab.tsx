@@ -10,6 +10,7 @@ import {
   DEPTO_CLASSIFICACAO_LABELS,
   DEPTO_CLASSIFICACOES_ORDENADAS,
 } from './baseGerencialStorage';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 
 interface Departamento {
   prefix: string; // Ex: "101 -"
@@ -18,6 +19,7 @@ interface Departamento {
 }
 
 export function RegrasDepartamentosTab() {
+  const storageScope = useBaseGerencialStorageScope();
   const [loading, setLoading] = useState(true);
   const [deptos, setDeptos] = useState<Departamento[]>([]);
   const [regras, setRegras] = useState<Record<string, RegraDepto>>({});
@@ -25,7 +27,11 @@ export function RegrasDepartamentosTab() {
   const [filter, setFilter] = useState<'all' | 'pending' | 'classified'>('all');
 
   useEffect(() => {
-    Promise.all([getAllImportedMesesData(), loadRegrasDeptos(), loadContasTipoItem()])
+    Promise.all([
+      getAllImportedMesesData(storageScope),
+      loadRegrasDeptos(storageScope),
+      loadContasTipoItem(storageScope),
+    ])
       .then(([allData, savedRegras, contasTipoItemRaw]) => {
         // null = nunca configurado → usa fallback legado (prefixo 3 ou 4)
         const contasTipoItemNums: Set<string> | null = contasTipoItemRaw !== null
@@ -85,7 +91,7 @@ export function RegrasDepartamentosTab() {
         setRegras(savedRegras);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [storageScope]);
 
   async function handleClassifyDefault(prefix: string, classificacao: DeptoClassificacao | '') {
     const next = { ...regras };
@@ -104,7 +110,7 @@ export function RegrasDepartamentosTab() {
     setRegras(next);
     setSaving(true);
     try {
-      await saveRegrasDeptos(next);
+      await saveRegrasDeptos(next, storageScope);
     } finally {
       setSaving(false);
     }
@@ -131,7 +137,7 @@ export function RegrasDepartamentosTab() {
     setRegras(next);
     setSaving(true);
     try {
-      await saveRegrasDeptos(next);
+      await saveRegrasDeptos(next, storageScope);
     } finally {
       setSaving(false);
     }

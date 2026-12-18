@@ -6,8 +6,9 @@ import { Building2, Car, ChevronRight, ChevronDown, Layers, CheckCircle, DollarS
 import { PasswordDialog } from '@/components/PasswordDialog';
 import { useAuth } from '@/contexts/useAuth';
 import { BaseDateBadge } from '@/components/BaseDateBadge';
+import type { BrandId } from '@/lib/authTypes';
 
-const DEMONSTRATIVO_BRANDS: Brand[] = ['vw', 'audi', 'consolidado', 'resumo_dre', 'analise_projecoes', 'despesas_administracao', 'despesas_depto_audi', 'despesas_depto_vw', 'ieo', 'base_gerencial', 'comparativo_rede_vw', 'comparativo_rede_audi', 'ebitda', 'vw_outros', 'audi_outros'];
+const DEMONSTRATIVO_BRANDS: Brand[] = ['vw', 'audi', 'consolidado', 'resumo_dre', 'analise_projecoes', 'despesas_administracao', 'despesas_depto_audi', 'despesas_depto_vw', 'ieo', 'base_gerencial', 'simulacao_gerencial', 'comparativo_rede_vw', 'comparativo_rede_audi', 'ebitda', 'vw_outros', 'audi_outros'];
 const DIRECT_BRANDS: Brand[] = ['aprovacao_despesas', 'fluxo_caixa', 'vendas_bonificacoes', 'folha_pagamento', 'custos_alugueis', 'analise_evolutiva_despesas', 'numeros_estoque_usados', 'controle_veiculos_floorplan', 'analise_estoque_pecas', 'analise_financeira', 'controle_pagamentos_evora'];
 const PROTECTED_BRANDS: Brand[] = ['vw_outros', 'audi_outros', 'aprovacao_despesas'];
 
@@ -34,7 +35,9 @@ export function BrandSelector({ onSelectBrand, currentBrand, onAdminClick, onLog
   const showControlePagamentosEvora = canAccessModule('controle_pagamentos_evora');
   const showControleVeiculosFloorplan = canAccessModule('controle_veiculos_floorplan');
 
-  const allowedDemoBrands = DEMONSTRATIVO_BRANDS.filter(b => canAccessBrand(b as any));
+  const allowedDemoBrands = DEMONSTRATIVO_BRANDS.filter(b =>
+    canAccessBrand((b === 'simulacao_gerencial' ? 'base_gerencial' : b) as BrandId)
+  );
   const allowedDirectBrands = DIRECT_BRANDS.filter(b => {
     if (b === 'aprovacao_despesas')          return showDespesas;
     if (b === 'fluxo_caixa')                  return showFluxoCaixa;
@@ -106,6 +109,7 @@ export function BrandSelector({ onSelectBrand, currentBrand, onAdminClick, onLog
     if (brand === 'analise_projecoes')             return <BarChart2 className={size} />;
     if (brand === 'ieo')                             return <Target className={size} />;
     if (brand === 'base_gerencial')                  return <Layers className={size} />;
+    if (brand === 'simulacao_gerencial')             return <Layers className={size} />;
     if (brand === 'comparativo_rede_vw')             return <Layers className={size} />;
     if (brand === 'comparativo_rede_audi')           return <Layers className={size} />;
     if (brand === 'ebitda')                          return <TrendingUp className={size} />;

@@ -9,6 +9,7 @@ import {
   DEPTO_CLASSIFICACAO_LABELS,
   DEPTO_CLASSIFICACOES_ORDENADAS,
 } from './baseGerencialStorage';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 import {
   processDepartamentoData,
   processConsolidadoData,
@@ -323,6 +324,7 @@ function GrupoContas({ tipo, periodos, dataMap }: GrupoContasProps) {
 // ─── Componente Principal ─────────────────────────────────────────────────────
 
 export function ComparativoTab() {
+  const storageScope = useBaseGerencialStorageScope();
   const [mainTab, setMainTab] = useState<'vw' | 'audi'>('vw');
   const [depto, setDepto] = useState<DeptoFiltro>('consolidado');
   const [periodos, setPeriodos] = useState<Periodo[]>(DEFAULT_PERIODOS);
@@ -358,15 +360,15 @@ export function ComparativoTab() {
         const key = periodoKey(p);
         const data =
           depto === 'consolidado'
-            ? await processConsolidadoData(marca, p.year, p.mes)
-            : await processDepartamentoData(marca, depto, p.year, p.mes);
+            ? await processConsolidadoData(marca, p.year, p.mes, storageScope)
+            : await processDepartamentoData(marca, depto, p.year, p.mes, storageScope);
         return [key, data] as const;
       }),
     ).then(entries => {
       setDataMap(Object.fromEntries(entries));
       setLoading(false);
     });
-  }, [marca, depto, periodos]);
+  }, [marca, depto, periodos, storageScope]);
 
   // Dados resumidos por período para os cards de totais
   const totaisValues = periodos.map(p => {

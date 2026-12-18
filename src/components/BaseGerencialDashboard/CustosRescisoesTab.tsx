@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Printer } from 'lucide-react';
 import { processDepartamentoData } from './baseGerencialDataProcessor';
 import { getAllImportedMesesData, getBaseGerencialMes, type Marca, type DeptoClassificacao } from './baseGerencialStorage';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 
 const MONTH_NAMES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -53,6 +54,7 @@ function fmt(v: number): string {
 }
 
 export function CustosRescisoesTab({ marca, year }: Props) {
+  const storageScope = useBaseGerencialStorageScope();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<RowData[]>([]);
@@ -67,7 +69,7 @@ export function CustosRescisoesTab({ marca, year }: Props) {
     setLoading(true);
     (async () => {
       const checks = await Promise.all(
-        Array.from({ length: 12 }, (_, i) => getBaseGerencialMes(year, i + 1)),
+        Array.from({ length: 12 }, (_, i) => getBaseGerencialMes(year, i + 1, storageScope)),
       );
       if (!active) return;
       let latest = 0;
@@ -78,7 +80,7 @@ export function CustosRescisoesTab({ marca, year }: Props) {
       setResolvedYear(year);
     })();
     return () => { active = false; };
-  }, [year]);
+  }, [year, storageScope]);
 
   useEffect(() => {
     if (resolvedYear !== year) return; // aguarda resolver o mês default do ano
@@ -94,8 +96,8 @@ export function CustosRescisoesTab({ marca, year }: Props) {
         // qualquer ano) para obter a descrição completa das contas mesmo quando
         // o período selecionado não tem movimento.
         const [results, allMeses] = await Promise.all([
-          Promise.all(DEPTS.map(d => processDepartamentoData(marca, d.key, year, month))),
-          getAllImportedMesesData(),
+          Promise.all(DEPTS.map(d => processDepartamentoData(marca, d.key, year, month, storageScope))),
+          getAllImportedMesesData(storageScope),
         ]);
         if (!active) return;
 
@@ -145,7 +147,7 @@ export function CustosRescisoesTab({ marca, year }: Props) {
     })();
 
     return () => { active = false; };
-  }, [marca, year, month, resolvedYear]);
+  }, [marca, year, month, resolvedYear, storageScope]);
 
   const columnTotals: Record<string, number> = {};
   DEPTS.forEach(d => { columnTotals[d.key] = rows.reduce((s, r) => s + (r.values[d.key] ?? 0), 0); });

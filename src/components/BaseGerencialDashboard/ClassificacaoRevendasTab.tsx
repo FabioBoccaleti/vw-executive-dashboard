@@ -7,8 +7,10 @@ import {
   type Marca,
   MARCA_LABELS,
 } from './baseGerencialStorage';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 
 export function ClassificacaoRevendasTab() {
+  const storageScope = useBaseGerencialStorageScope();
   const [loading, setLoading] = useState(true);
   const [revendas, setRevendas] = useState<{ id: string; nome: string }[]>([]);
   const [classificacoes, setClassificacoes] = useState<Record<string, Marca>>({});
@@ -16,7 +18,7 @@ export function ClassificacaoRevendasTab() {
   const [filter, setFilter] = useState<'all' | 'pending' | 'classified'>('all');
 
   useEffect(() => {
-    Promise.all([getAllImportedMesesData(), loadClassificacaoRevendas()])
+    Promise.all([getAllImportedMesesData(storageScope), loadClassificacaoRevendas(storageScope)])
       .then(([allData, savedClassificacoes]) => {
         const seen = new Map<string, string>(); // id → nome completo (primeira ocorrência)
         
@@ -45,7 +47,7 @@ export function ClassificacaoRevendasTab() {
         setClassificacoes(savedClassificacoes);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [storageScope]);
 
   async function handleClassify(id: string, marca: Marca | '') {
     const next = { ...classificacoes };
@@ -54,7 +56,7 @@ export function ClassificacaoRevendasTab() {
     setClassificacoes(next);
     setSaving(true);
     try {
-      await saveClassificacaoRevendas(next);
+      await saveClassificacaoRevendas(next, storageScope);
     } finally {
       setSaving(false);
     }

@@ -5,6 +5,7 @@ import {
   type CustoFixoPinheirosData,
 } from './baseGerencialDataProcessor';
 import { TIPO_CONTA_LABELS, loadPinheirosContasFixas, savePinheirosContasFixas } from './baseGerencialStorage';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 
 const MESES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -20,6 +21,7 @@ function contaCodigo(conta: string): string {
 }
 
 export function CustoFixoPinheirosTab({ year, mes }: { year: number; mes: number }) {
+  const storageScope = useBaseGerencialStorageScope();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<CustoFixoPinheirosData | null>(null);
   const [selecionadas, setSelecionadas] = useState<string[]>([]);
@@ -32,7 +34,14 @@ export function CustoFixoPinheirosTab({ year, mes }: { year: number; mes: number
     setLoading(true);
     setData(null);
     setEditando(false);
-    Promise.all([processCustoFixoPinheirosData(year, mes), loadPinheirosContasFixas()])
+    Promise.all([
+      storageScope === 'base'
+        ? processCustoFixoPinheirosData(year, mes)
+        : processCustoFixoPinheirosData(year, mes, storageScope),
+      storageScope === 'base'
+        ? loadPinheirosContasFixas()
+        : loadPinheirosContasFixas(storageScope),
+    ])
       .then(([result, contas]) => {
         if (!active) return;
         setSelecionadas(contas);
@@ -48,12 +57,13 @@ export function CustoFixoPinheirosTab({ year, mes }: { year: number; mes: number
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [year, mes]);
+  }, [year, mes, storageScope]);
 
   async function salvarSelecao() {
     setSalvando(true);
     try {
-      await savePinheirosContasFixas(rascunho);
+      if (storageScope === 'base') await savePinheirosContasFixas(rascunho);
+      else await savePinheirosContasFixas(rascunho, storageScope);
       setSelecionadas(rascunho);
       setEditando(false);
       toast.success('Seleção de despesas fixas salva.');

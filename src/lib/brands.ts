@@ -5,7 +5,7 @@
  */
 
 // Tipo para identificar a marca
-export type Brand = 'vw' | 'audi' | 'consolidado' | 'resumo_dre' | 'analise_projecoes' | 'despesas_administracao' | 'despesas_depto_audi' | 'despesas_depto_vw' | 'ieo' | 'base_gerencial' | 'comparativo_rede_vw' | 'comparativo_rede_audi' | 'ebitda' | 'vw_outros' | 'audi_outros' | 'aprovacao_despesas' | 'fluxo_caixa' | 'vendas_bonificacoes' | 'folha_pagamento' | 'custos_alugueis' | 'analise_evolutiva_despesas' | 'numeros_estoque_usados' | 'analise_estoque_pecas' | 'controle_pagamentos_evora' | 'controle_veiculos_floorplan' | 'analise_financeira';
+export type Brand = 'vw' | 'audi' | 'consolidado' | 'resumo_dre' | 'analise_projecoes' | 'despesas_administracao' | 'despesas_depto_audi' | 'despesas_depto_vw' | 'ieo' | 'base_gerencial' | 'simulacao_gerencial' | 'comparativo_rede_vw' | 'comparativo_rede_audi' | 'ebitda' | 'vw_outros' | 'audi_outros' | 'aprovacao_despesas' | 'fluxo_caixa' | 'vendas_bonificacoes' | 'folha_pagamento' | 'custos_alugueis' | 'analise_evolutiva_despesas' | 'numeros_estoque_usados' | 'analise_estoque_pecas' | 'controle_pagamentos_evora' | 'controle_veiculos_floorplan' | 'analise_financeira';
 
 // Interface de configuraÃ§Ã£o visual da marca
 export interface BrandConfig {
@@ -307,6 +307,31 @@ export const BRAND_CONFIGS: Record<Brand, BrandConfig> = {
     cssVariables: {
       '--brand-primary': '#334155',
       '--brand-primary-hover': '#1e293b',
+      '--brand-primary-light': '#f1f5f9',
+      '--brand-secondary': '#64748b',
+      '--brand-accent': '#94a3b8',
+    }
+  },
+  simulacao_gerencial: {
+    id: 'simulacao_gerencial',
+    name: 'Simulação do Gerencial',
+    shortName: 'Simulação do Gerencial',
+    colors: {
+      primary: '#475569',
+      primaryHover: '#334155',
+      primaryLight: '#f1f5f9',
+      secondary: '#64748b',
+      accent: '#94a3b8',
+      headerBg: 'bg-[#475569]',
+      headerText: 'text-white',
+      buttonBg: 'bg-[#475569] hover:bg-[#334155]',
+      buttonText: 'text-white',
+      badgeBg: 'bg-slate-100 dark:bg-slate-900/30',
+      badgeText: 'text-slate-800 dark:text-slate-200',
+    },
+    cssVariables: {
+      '--brand-primary': '#475569',
+      '--brand-primary-hover': '#334155',
       '--brand-primary-light': '#f1f5f9',
       '--brand-secondary': '#64748b',
       '--brand-accent': '#94a3b8',
@@ -691,7 +716,7 @@ export const BRAND_CONFIGS: Record<Brand, BrandConfig> = {
 };
 
 // Lista de marcas disponiveis
-export const AVAILABLE_BRANDS: Brand[] = ['vw', 'audi', 'consolidado', 'vw_outros', 'audi_outros', 'aprovacao_despesas', 'fluxo_caixa', 'vendas_bonificacoes', 'folha_pagamento', 'custos_alugueis', 'analise_evolutiva_despesas', 'numeros_estoque_usados', 'controle_veiculos_floorplan', 'analise_estoque_pecas', 'analise_financeira', 'controle_pagamentos_evora', 'comparativo_rede_vw', 'comparativo_rede_audi'];
+export const AVAILABLE_BRANDS: Brand[] = ['vw', 'audi', 'consolidado', 'base_gerencial', 'simulacao_gerencial', 'vw_outros', 'audi_outros', 'aprovacao_despesas', 'fluxo_caixa', 'vendas_bonificacoes', 'folha_pagamento', 'custos_alugueis', 'analise_evolutiva_despesas', 'numeros_estoque_usados', 'controle_veiculos_floorplan', 'analise_estoque_pecas', 'analise_financeira', 'controle_pagamentos_evora', 'comparativo_rede_vw', 'comparativo_rede_audi'];
 
 // Chave de armazenamento para marca selecionada
 export const SELECTED_BRAND_KEY = 'selected_brand';

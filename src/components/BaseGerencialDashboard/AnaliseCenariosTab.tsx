@@ -14,6 +14,7 @@ import {
   TIPOS_CONTA_ORDENADOS,
   DEPTO_CLASSIFICACAO_LABELS,
   DEPTO_CLASSIFICACOES_ORDENADAS,
+  getBaseGerencialStoragePrefix,
   loadAllDadosOperacionais,
   saveAllDadosOperacionais,
   dadosOpKey,
@@ -26,6 +27,7 @@ import {
   processConsolidadoData,
   type DepartamentoData,
 } from './baseGerencialDataProcessor';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 
 // ─── Tipos e Constantes ───────────────────────────────────────────────────────
 
@@ -812,6 +814,7 @@ function MarcaAnalise({
   marca, cenarios, allDadosOp, periodos, depto, semFin, showDespFin,
   onPeriodosChange, onDeptoChange, onSemFinChange, onEdit, onDelete, onMove, onDuplicate, onNew,
 }: MarcaAnaliseProps) {
+  const storageScope = useBaseGerencialStorageScope();
   const [deptoDataMap, setDeptoDataMap] = useState<Record<string, DepartamentoData | null>>({});
   const [loading, setLoading] = useState(false);
 
@@ -822,15 +825,15 @@ function MarcaAnalise({
         const key = `${p.year}:M${String(p.mes).padStart(2, '0')}`;
         const data =
           depto === 'consolidado'
-            ? await processConsolidadoData(marca, p.year, p.mes)
-            : await processDepartamentoData(marca, depto, p.year, p.mes);
+            ? await processConsolidadoData(marca, p.year, p.mes, storageScope)
+            : await processDepartamentoData(marca, depto, p.year, p.mes, storageScope);
         return [key, data] as const;
       }),
     ).then(entries => {
       setDeptoDataMap(Object.fromEntries(entries));
       setLoading(false);
     });
-  }, [marca, depto, periodos]);
+  }, [marca, depto, periodos, storageScope]);
 
   const cenariosDoDepto = cenarios.filter(c => c.departamento === depto);
   const deptoLabel =
@@ -993,6 +996,7 @@ interface ConfigProps {
 }
 
 function ConfiguracoesCenarios({ cenarios, showDespFin, onShowDespFinChange, onEdit, onDelete, onNew }: ConfigProps) {
+  const storageScope = useBaseGerencialStorageScope();
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [pendingItem, setPendingItem] = useState<{ action: 'edit' | 'delete'; cenario: BaseGerencialCenario } | null>(null);
   const [dadosOpYear, setDadosOpYear] = useState(CURRENT_YEAR);
@@ -1001,8 +1005,8 @@ function ConfiguracoesCenarios({ cenarios, showDespFin, onShowDespFinChange, onE
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    loadAllDadosOperacionais().then(setAllDadosOp);
-  }, []);
+    loadAllDadosOperacionais(storageScope).then(setAllDadosOp);
+  }, [storageScope]);
 
   async function handleDadosOpChange(
     marca: Marca,
@@ -1019,7 +1023,7 @@ function ConfiguracoesCenarios({ cenarios, showDespFin, onShowDespFinChange, onE
     setAllDadosOp(next);
     setSaving(true);
     try {
-      await saveAllDadosOperacionais(next);
+      await saveAllDadosOperacionais(next, storageScope);
     } finally {
       setSaving(false);
     }
@@ -1265,6 +1269,7 @@ interface EditorProps {
 }
 
 function CenarioEditorDialog({ initial, defaultDepto, onSave, onClose }: EditorProps) {
+  const storageScope = useBaseGerencialStorageScope();
   const [nome, setNome] = useState(initial?.nome ?? '');
   const [departamento, setDepartamento] = useState<DeptoClassificacao | 'consolidado'>(
     initial?.departamento ?? defaultDepto ?? 'consolidado',
@@ -1275,10 +1280,10 @@ function CenarioEditorDialog({ initial, defaultDepto, onSave, onClose }: EditorP
   const [contasDisponiveis, setContasDisponiveis] = useState<string[]>([]);
 
   useEffect(() => {
-    loadClassificacoesConta().then(map => {
+    loadClassificacoesConta(storageScope).then(map => {
       setContasDisponiveis(Object.keys(map).sort());
     });
-  }, []);
+  }, [storageScope]);
 
   function addIndicador() {
     setIndicadores(prev => [
@@ -1464,6 +1469,7 @@ function CenarioEditorDialog({ initial, defaultDepto, onSave, onClose }: EditorP
 // ─── AnaliseCenariosTab (Export Principal) ────────────────────────────────────
 
 export function AnaliseCenariosTab() {
+  const storageScope = useBaseGerencialStorageScope();
   const [mainTab, setMainTab] = useState<MainTab>('vw');
   const [cenarios, setCenarios] = useState<BaseGerencialCenario[]>([]);
   const [allDadosOp, setAllDadosOp] = useState<Record<string, DadosOperacionais>>({});
@@ -1472,7 +1478,7 @@ export function AnaliseCenariosTab() {
   const [depto, setDepto] = useState<DeptoFiltro>('consolidado');
   const [semFin, setSemFin] = useState(false);
   const [showDespFin, setShowDespFin] = useState<boolean>(
-    () => localStorage.getItem('basege:desp_fin_visivel') !== 'false',
+    () => localStorage.getItem(`${getBaseGerencialStoragePrefix(storageScope)}:desp_fin_visivel`) !== 'false',
   );
   const [editing, setEditing] = useState<{
     cenario?: BaseGerencialCenario;
@@ -1482,15 +1488,15 @@ export function AnaliseCenariosTab() {
 
   function handleShowDespFinChange(v: boolean) {
     setShowDespFin(v);
-    localStorage.setItem('basege:desp_fin_visivel', String(v));
+    localStorage.setItem(`${getBaseGerencialStoragePrefix(storageScope)}:desp_fin_visivel`, String(v));
   }
 
   useEffect(() => {
-    Promise.all([loadCenarios(), loadAllDadosOperacionais()]).then(([c, op]) => {
+    Promise.all([loadCenarios(storageScope), loadAllDadosOperacionais(storageScope)]).then(([c, op]) => {
       setCenarios(c);
       setAllDadosOp(op);
     });
-  }, []);
+  }, [storageScope]);
 
   async function handleSave(cenario: BaseGerencialCenario) {
     const exists = cenarios.some(c => c.id === cenario.id);
@@ -1498,7 +1504,7 @@ export function AnaliseCenariosTab() {
       ? cenarios.map(c => (c.id === cenario.id ? cenario : c))
       : [...cenarios, cenario];
     setCenarios(next);
-    await saveCenarios(next);
+    await saveCenarios(next, storageScope);
     setEditing(null);
     toast.success(exists ? 'Cenário atualizado.' : 'Cenário criado.');
   }
@@ -1506,7 +1512,7 @@ export function AnaliseCenariosTab() {
   async function handleDelete(id: string) {
     const next = cenarios.filter(c => c.id !== id);
     setCenarios(next);
-    await saveCenarios(next);
+    await saveCenarios(next, storageScope);
     toast.success('Cenário excluído.');
   }
 
@@ -1524,7 +1530,7 @@ export function AnaliseCenariosTab() {
     const idxB = next.findIndex(c => c.id === targetId);
     [next[idxA], next[idxB]] = [next[idxB], next[idxA]];
     setCenarios(next);
-    await saveCenarios(next);
+    await saveCenarios(next, storageScope);
   }
 
   async function handleDuplicate(cenario: BaseGerencialCenario, deptos: Array<DeptoClassificacao | 'consolidado'>) {
@@ -1537,7 +1543,7 @@ export function AnaliseCenariosTab() {
     }));
     const next = [...cenarios, ...novosCenarios];
     setCenarios(next);
-    await saveCenarios(next);
+    await saveCenarios(next, storageScope);
     setDuplicating(null);
     toast.success(`Cenário duplicado para ${deptos.length} departamento${deptos.length > 1 ? 's' : ''}.`);
   }

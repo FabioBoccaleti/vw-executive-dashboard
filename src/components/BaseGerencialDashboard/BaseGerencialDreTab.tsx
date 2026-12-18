@@ -25,6 +25,7 @@ import {
   type DepartamentoData,
 } from './baseGerencialDataProcessor';
 import { CustosRescisoesTab } from './CustosRescisoesTab';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 
 const MONTHS = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
 
@@ -198,6 +199,7 @@ export function BaseGerencialDreTab({
   const [adjustmentReason, setAdjustmentReason] = useState('');
   const [editingAdjustment, setEditingAdjustment] = useState<BaseGerencialDreAdjustment | null>(null);
   const { session, isAdmin } = useAuth();
+  const storageScope = useBaseGerencialStorageScope();
   const isAudiVendaDireta = marca === 'audi' && activeDepartment === 'Venda Direta';
   const storageDepartment = DEPARTMENT_TO_STORAGE[activeDepartment];
 
@@ -206,7 +208,11 @@ export function BaseGerencialDreTab({
     setDreError(null);
     setDependenciesReady(false);
     setLoadingDre(true);
-    Promise.all([loadAllDadosOperacionais(), loadRegrasDre(), loadBaseGerencialDreAdjustments()])
+    Promise.all([
+      loadAllDadosOperacionais(storageScope),
+      loadRegrasDre(storageScope),
+      loadBaseGerencialDreAdjustments(storageScope),
+    ])
       .then(([operationalData, rules, adjustments]) => {
         if (active) {
           setAllDadosOperacionais(operationalData);
@@ -216,7 +222,7 @@ export function BaseGerencialDreTab({
         }
       });
       return () => { active = false; };
-  }, [marca, year]);
+  }, [marca, year, storageScope]);
 
   useEffect(() => {
     let active = true;
@@ -230,7 +236,7 @@ export function BaseGerencialDreTab({
         return;
       }
       const cacheDepartment = storageDepartment ?? 'consolidado';
-      const cached = await getBaseGerencialDreCache(marca, year, cacheDepartment);
+      const cached = await getBaseGerencialDreCache(marca, year, cacheDepartment, storageScope);
       if (cached?.version === 3 && active) {
         setDepartmentValues(cached.values as MonthlyValues);
         setLoadingDre(false);
@@ -238,8 +244,8 @@ export function BaseGerencialDreTab({
       }
       const monthlyData = await Promise.all(
         MONTHS.map((_, index) => storageDepartment === null
-          ? processConsolidadoData(marca, year, index + 1)
-          : processDepartamentoData(marca, storageDepartment, year, index + 1))
+          ? processConsolidadoData(marca, year, index + 1, storageScope)
+          : processDepartamentoData(marca, storageDepartment, year, index + 1, storageScope))
       );
       const adminRevenueByMonth = storageDepartment === 'administracao'
         ? await Promise.all(MONTHS.map((_, index) => {
@@ -247,7 +253,7 @@ export function BaseGerencialDreTab({
               ? ['veiculos_novos', 'veiculos_usados', 'pecas', 'oficina', 'funilaria', 'diretoria']
               : ['veiculos_novos', 'venda_direta', 'veiculos_usados', 'pecas', 'oficina', 'funilaria', 'diretoria'];
             return Promise.all(departments.map(department =>
-              processDepartamentoData(marca, department, year, index + 1)
+              processDepartamentoData(marca, department, year, index + 1, storageScope)
             )).then(departmentData => {
               const baseRevenue = departmentData.reduce(
                 (sum, data) => sum + sumRuleGroups(data, dreRules, 'receitaOperacionalLiquida'),
@@ -290,7 +296,7 @@ export function BaseGerencialDreTab({
       }
       if (active) {
         setDepartmentValues(nextValues);
-        await setBaseGerencialDreCache(marca, year, cacheDepartment, nextValues);
+        await setBaseGerencialDreCache(marca, year, cacheDepartment, nextValues, storageScope);
         setLoadingDre(false);
       }
     };
@@ -302,7 +308,7 @@ export function BaseGerencialDreTab({
       }
     });
     return () => { active = false; };
-  }, [marca, year, storageDepartment, isAudiVendaDireta, dreRules, allDadosOperacionais, dreAdjustments, dependenciesReady]);
+  }, [marca, year, storageDepartment, isAudiVendaDireta, dreRules, allDadosOperacionais, dreAdjustments, dependenciesReady, storageScope]);
 
   function getVolume(department: DeptoClassificacao, month: number): number {
     return Number(allDadosOperacionais[dadosOpKey(year, month + 1, marca, department)]?.volumeVendas ?? 0);
@@ -357,7 +363,7 @@ export function BaseGerencialDreTab({
       month: adjustmentMonth, amount, reason: adjustmentReason.trim(), status: 'active',
       createdAt: now, createdBy: actor, replacesId: editingAdjustment?.id,
     });
-    await saveBaseGerencialDreAdjustments(next);
+    await saveBaseGerencialDreAdjustments(next, storageScope);
     setDreAdjustments(next);
     resetAdjustmentForm();
     toast.success('Ajuste salvo e aplicado à DRE.');
@@ -370,7 +376,7 @@ export function BaseGerencialDreTab({
     const next = dreAdjustments.map(item => item.id === adjustment.id
       ? { ...item, status: 'deleted' as const, updatedAt: now, updatedBy: actor }
       : item);
-    await saveBaseGerencialDreAdjustments(next);
+    await saveBaseGerencialDreAdjustments(next, storageScope);
     setDreAdjustments(next);
     toast.success('Ajuste excluído e registrado no histórico.');
   }
@@ -384,7 +390,7 @@ export function BaseGerencialDreTab({
       [key]: { ...allDadosOperacionais[key], volumeVendas: value },
     };
     setAllDadosOperacionais(next);
-    await saveAllDadosOperacionais(next);
+    await saveAllDadosOperacionais(next, storageScope);
   }
 
   return (

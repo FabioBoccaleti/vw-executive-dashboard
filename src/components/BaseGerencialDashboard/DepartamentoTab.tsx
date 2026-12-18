@@ -12,6 +12,7 @@ import {
   TIPOS_CONTA_ORDENADOS,
   DEPTO_CLASSIFICACAO_LABELS,
 } from './baseGerencialStorage';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 
 const MESES_LABEL = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -38,6 +39,7 @@ function fmtCurrency(n: number): string {
 }
 
 export function DepartamentoTab({ marca, departamento, year, mes }: Props) {
+  const storageScope = useBaseGerencialStorageScope();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<DepartamentoData | null>(null);
 
@@ -47,8 +49,8 @@ export function DepartamentoTab({ marca, departamento, year, mes }: Props) {
       try {
         const result =
           departamento === 'consolidado'
-            ? await processConsolidadoData(marca, year, mes)
-            : await processDepartamentoData(marca, departamento, year, mes);
+            ? await processConsolidadoData(marca, year, mes, storageScope)
+            : await processDepartamentoData(marca, departamento, year, mes, storageScope);
         setData(result);
       } catch (error) {
         console.error('Erro ao carregar dados:', error);
@@ -58,7 +60,7 @@ export function DepartamentoTab({ marca, departamento, year, mes }: Props) {
       }
     };
     load();
-  }, [marca, departamento, year, mes]);
+  }, [marca, departamento, year, mes, storageScope]);
 
   if (loading) {
     return (

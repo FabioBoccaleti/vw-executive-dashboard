@@ -44,12 +44,47 @@ export interface BaseGerencialDreAdjustment {
 }
 
 const KEY_PREFIX = 'basege';
-const DRE_ADJUSTMENTS_KEY = `${KEY_PREFIX}:dre-adjustments`;
-const DRE_CACHE_PATTERN = `${KEY_PREFIX}:dre-cache:*`;
-const PINHEIROS_CONTAS_FIXAS_KEY = `${KEY_PREFIX}:pinheiros:contas-fixas`;
+const SIMULATION_KEY_PREFIX = 'basegesim';
 
-export async function loadPinheirosContasFixas(): Promise<string[]> {
-  const contas = await kvGet<string[]>(PINHEIROS_CONTAS_FIXAS_KEY, { throwOnError: true });
+export type BaseGerencialStorageScope = 'base' | 'simulacao';
+
+export function getBaseGerencialStoragePrefix(scope: BaseGerencialStorageScope = 'base'): string {
+  return scope === 'simulacao' ? SIMULATION_KEY_PREFIX : KEY_PREFIX;
+}
+
+function scopedKey(scope: BaseGerencialStorageScope, suffix: string): string {
+  return `${getBaseGerencialStoragePrefix(scope)}:${suffix}`;
+}
+
+export async function initializeBaseGerencialSimulation(): Promise<void> {
+  const initializedKey = scopedKey('simulacao', 'config-initialized');
+  if (await kvGet<boolean>(initializedKey, { throwOnError: true })) return;
+
+  const suffixes = [
+    'classificacoes_conta',
+    'revendas',
+    'regras_departamentos',
+    'contas_tipo_item',
+    'regras_dre',
+  ];
+  const configs = await Promise.all(
+    suffixes.map(suffix => kvGet<unknown>(scopedKey('base', suffix), { throwOnError: true })),
+  );
+
+  for (let index = 0; index < suffixes.length; index += 1) {
+    const config = configs[index];
+    if (config === null) continue;
+    const saved = await kvSet(scopedKey('simulacao', suffixes[index]), config);
+    if (!saved) throw new Error(`Não foi possível copiar a configuração "${suffixes[index]}" para a Simulação.`);
+  }
+
+  if (!await kvSet(initializedKey, true)) {
+    throw new Error('Não foi possível concluir a cópia inicial das configurações da Simulação.');
+  }
+}
+
+export async function loadPinheirosContasFixas(scope: BaseGerencialStorageScope = 'base'): Promise<string[]> {
+  const contas = await kvGet<string[]>(scopedKey(scope, 'pinheiros:contas-fixas'), { throwOnError: true });
   if (contas === null) return [];
   if (!Array.isArray(contas) || contas.some(conta => typeof conta !== 'string' || !/^\d+$/.test(conta))) {
     throw new Error('Seleção de despesas fixas de Pinheiros inválida.');
@@ -57,8 +92,11 @@ export async function loadPinheirosContasFixas(): Promise<string[]> {
   return contas;
 }
 
-export async function savePinheirosContasFixas(contas: string[]): Promise<void> {
-  if (!await kvSet(PINHEIROS_CONTAS_FIXAS_KEY, [...new Set(contas)])) {
+export async function savePinheirosContasFixas(
+  contas: string[],
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<void> {
+  if (!await kvSet(scopedKey(scope, 'pinheiros:contas-fixas'), [...new Set(contas)])) {
     throw new Error('Não foi possível salvar as despesas fixas de Pinheiros.');
   }
 }
@@ -69,15 +107,16 @@ export interface BaseGerencialDreCache {
   generatedAt: string;
 }
 
-const dreCacheKey = (marca: Marca, year: number, departamento: string) =>
-  `${KEY_PREFIX}:dre-cache:${marca}:${year}:${departamento}`;
+const dreCacheKey = (marca: Marca, year: number, departamento: string, scope: BaseGerencialStorageScope) =>
+  scopedKey(scope, `dre-cache:${marca}:${year}:${departamento}`);
 
 export async function getBaseGerencialDreCache(
   marca: Marca,
   year: number,
   departamento: string,
+  scope: BaseGerencialStorageScope = 'base',
 ): Promise<BaseGerencialDreCache | null> {
-  return kvGet<BaseGerencialDreCache>(dreCacheKey(marca, year, departamento));
+  return kvGet<BaseGerencialDreCache>(dreCacheKey(marca, year, departamento, scope));
 }
 
 export async function setBaseGerencialDreCache(
@@ -85,27 +124,31 @@ export async function setBaseGerencialDreCache(
   year: number,
   departamento: string,
   values: Record<string, number[]>,
+  scope: BaseGerencialStorageScope = 'base',
 ): Promise<void> {
-  await kvSet(dreCacheKey(marca, year, departamento), {
+  await kvSet(dreCacheKey(marca, year, departamento, scope), {
     version: 3,
     values,
     generatedAt: new Date().toISOString(),
   } satisfies BaseGerencialDreCache);
 }
 
-export async function invalidateBaseGerencialDreCache(): Promise<void> {
-  await kvClearPattern(DRE_CACHE_PATTERN);
+export async function invalidateBaseGerencialDreCache(scope: BaseGerencialStorageScope = 'base'): Promise<void> {
+  await kvClearPattern(scopedKey(scope, 'dre-cache:*'));
 }
 
-export async function loadBaseGerencialDreAdjustments(): Promise<BaseGerencialDreAdjustment[]> {
-  return (await kvGet<BaseGerencialDreAdjustment[]>(DRE_ADJUSTMENTS_KEY)) ?? [];
+export async function loadBaseGerencialDreAdjustments(
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<BaseGerencialDreAdjustment[]> {
+  return (await kvGet<BaseGerencialDreAdjustment[]>(scopedKey(scope, 'dre-adjustments'))) ?? [];
 }
 
 export async function saveBaseGerencialDreAdjustments(
   adjustments: BaseGerencialDreAdjustment[],
+  scope: BaseGerencialStorageScope = 'base',
 ): Promise<void> {
-  await kvSet(DRE_ADJUSTMENTS_KEY, adjustments);
-  await invalidateBaseGerencialDreCache();
+  await kvSet(scopedKey(scope, 'dre-adjustments'), adjustments);
+  await invalidateBaseGerencialDreCache(scope);
 }
 
 export function getActiveBaseGerencialDreAdjustments(
@@ -124,34 +167,43 @@ export function getActiveBaseGerencialDreAdjustments(
   );
 }
 
-function makeKey(year: number, mes: number): string {
-  return `${KEY_PREFIX}:${year}:M${String(mes).padStart(2, '0')}`;
+function makeKey(year: number, mes: number, scope: BaseGerencialStorageScope): string {
+  return `${getBaseGerencialStoragePrefix(scope)}:${year}:M${String(mes).padStart(2, '0')}`;
 }
 
 export async function getBaseGerencialMes(
   year: number,
   mes: number,
+  scope: BaseGerencialStorageScope = 'base',
 ): Promise<BaseGerencialMesData | null> {
-  return kvGet<BaseGerencialMesData>(makeKey(year, mes));
+  return kvGet<BaseGerencialMesData>(makeKey(year, mes, scope));
 }
 
 export async function setBaseGerencialMes(
   year: number,
   mes: number,
   data: BaseGerencialMesData,
+  scope: BaseGerencialStorageScope = 'base',
 ): Promise<void> {
-  await kvSet(makeKey(year, mes), data);
-  await invalidateBaseGerencialDreCache();
+  await kvSet(makeKey(year, mes, scope), data);
+  await invalidateBaseGerencialDreCache(scope);
 }
 
-export async function deleteBaseGerencialMes(year: number, mes: number): Promise<void> {
-  await kvSet(makeKey(year, mes), null);
-  await invalidateBaseGerencialDreCache();
+export async function deleteBaseGerencialMes(
+  year: number,
+  mes: number,
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<void> {
+  await kvSet(makeKey(year, mes, scope), null);
+  await invalidateBaseGerencialDreCache(scope);
 }
 
-export async function getAllImportedMesesData(): Promise<BaseGerencialMesData[]> {
-  const keys = await kvKeys(`${KEY_PREFIX}:*`);
-  const dataKeys = keys.filter(k => /^basege:\d{4}:M(0[1-9]|1[0-2])$/.test(k));
+export async function getAllImportedMesesData(
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<BaseGerencialMesData[]> {
+  const prefix = getBaseGerencialStoragePrefix(scope);
+  const keys = await kvKeys(`${prefix}:*`);
+  const dataKeys = keys.filter(k => new RegExp(`^${prefix}:\\d{4}:M(0[1-9]|1[0-2])$`).test(k));
   const results = await Promise.all(dataKeys.map(k => kvGet<BaseGerencialMesData>(k)));
   return results.filter((d): d is BaseGerencialMesData => d !== null);
 }
@@ -165,15 +217,18 @@ export const MARCA_LABELS: Record<Marca, string> = {
   vw: 'VW',
 };
 
-const REVENDAS_KEY = `${KEY_PREFIX}:revendas`;
-
-export async function loadClassificacaoRevendas(): Promise<Record<string, Marca>> {
-  return (await kvGet<Record<string, Marca>>(REVENDAS_KEY)) ?? {};
+export async function loadClassificacaoRevendas(
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<Record<string, Marca>> {
+  return (await kvGet<Record<string, Marca>>(scopedKey(scope, 'revendas'))) ?? {};
 }
 
-export async function saveClassificacaoRevendas(data: Record<string, Marca>): Promise<void> {
-  await kvSet(REVENDAS_KEY, data);
-  await invalidateBaseGerencialDreCache();
+export async function saveClassificacaoRevendas(
+  data: Record<string, Marca>,
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<void> {
+  await kvSet(scopedKey(scope, 'revendas'), data);
+  await invalidateBaseGerencialDreCache(scope);
 }
 
 // ─── Regras de Departamentos ─────────────────────────────────────────────────
@@ -216,15 +271,18 @@ export interface RegraDepto {
   };
 }
 
-const REGRAS_KEY = `${KEY_PREFIX}:regras_departamentos`;
-
-export async function loadRegrasDeptos(): Promise<Record<string, RegraDepto>> {
-  return (await kvGet<Record<string, RegraDepto>>(REGRAS_KEY)) ?? {};
+export async function loadRegrasDeptos(
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<Record<string, RegraDepto>> {
+  return (await kvGet<Record<string, RegraDepto>>(scopedKey(scope, 'regras_departamentos'))) ?? {};
 }
 
-export async function saveRegrasDeptos(data: Record<string, RegraDepto>): Promise<void> {
-  await kvSet(REGRAS_KEY, data);
-  await invalidateBaseGerencialDreCache();
+export async function saveRegrasDeptos(
+  data: Record<string, RegraDepto>,
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<void> {
+  await kvSet(scopedKey(scope, 'regras_departamentos'), data);
+  await invalidateBaseGerencialDreCache(scope);
 }
 
 // ─── Classificação de Tipo de Conta ──────────────────────────────────────────
@@ -294,15 +352,18 @@ export const TIPOS_CONTA_ORDENADOS: TipoContaClassificacao[] = [
   'participacoes',
 ];
 
-const CLASSIFICACOES_CONTA_KEY = `${KEY_PREFIX}:classificacoes_conta`;
-
-export async function loadClassificacoesConta(): Promise<Record<string, TipoContaClassificacao>> {
-  return (await kvGet<Record<string, TipoContaClassificacao>>(CLASSIFICACOES_CONTA_KEY)) ?? {};
+export async function loadClassificacoesConta(
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<Record<string, TipoContaClassificacao>> {
+  return (await kvGet<Record<string, TipoContaClassificacao>>(scopedKey(scope, 'classificacoes_conta'))) ?? {};
 }
 
-export async function saveClassificacoesConta(data: Record<string, TipoContaClassificacao>): Promise<void> {
-  await kvSet(CLASSIFICACOES_CONTA_KEY, data);
-  await invalidateBaseGerencialDreCache();
+export async function saveClassificacoesConta(
+  data: Record<string, TipoContaClassificacao>,
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<void> {
+  await kvSet(scopedKey(scope, 'classificacoes_conta'), data);
+  await invalidateBaseGerencialDreCache(scope);
 }
 
 // ─── Regras de alimentação da DRE ───────────────────────────────────────────
@@ -327,15 +388,18 @@ export type BaseGerencialDreLine =
 
 export type BaseGerencialDreRules = Partial<Record<BaseGerencialDreLine, TipoContaClassificacao[]>>;
 
-const REGRAS_DRE_KEY = `${KEY_PREFIX}:regras_dre`;
-
-export async function loadRegrasDre(): Promise<BaseGerencialDreRules> {
-  return (await kvGet<BaseGerencialDreRules>(REGRAS_DRE_KEY)) ?? {};
+export async function loadRegrasDre(
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<BaseGerencialDreRules> {
+  return (await kvGet<BaseGerencialDreRules>(scopedKey(scope, 'regras_dre'))) ?? {};
 }
 
-export async function saveRegrasDre(data: BaseGerencialDreRules): Promise<void> {
-  await kvSet(REGRAS_DRE_KEY, data);
-  await invalidateBaseGerencialDreCache();
+export async function saveRegrasDre(
+  data: BaseGerencialDreRules,
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<void> {
+  await kvSet(scopedKey(scope, 'regras_dre'), data);
+  await invalidateBaseGerencialDreCache(scope);
 }
 
 // ─── Dados Operacionais por Período e Departamento ───────────────────────────
@@ -344,8 +408,6 @@ export interface DadosOperacionais {
   funcionarios?: number;
   volumeVendas?: number;
 }
-
-const DADOS_OP_KEY = `${KEY_PREFIX}:dados_operacionais`;
 
 export function dadosOpKey(
   year: number,
@@ -356,15 +418,18 @@ export function dadosOpKey(
   return `${year}:M${String(mes).padStart(2, '0')}:${marca}:${departamento}`;
 }
 
-export async function loadAllDadosOperacionais(): Promise<Record<string, DadosOperacionais>> {
-  return (await kvGet<Record<string, DadosOperacionais>>(DADOS_OP_KEY)) ?? {};
+export async function loadAllDadosOperacionais(
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<Record<string, DadosOperacionais>> {
+  return (await kvGet<Record<string, DadosOperacionais>>(scopedKey(scope, 'dados_operacionais'))) ?? {};
 }
 
 export async function saveAllDadosOperacionais(
   data: Record<string, DadosOperacionais>,
+  scope: BaseGerencialStorageScope = 'base',
 ): Promise<void> {
-  await kvSet(DADOS_OP_KEY, data);
-  await invalidateBaseGerencialDreCache();
+  await kvSet(scopedKey(scope, 'dados_operacionais'), data);
+  await invalidateBaseGerencialDreCache(scope);
 }
 
 // ─── Cenários de Análise de Eficiência ───────────────────────────────────────
@@ -405,26 +470,32 @@ export interface BaseGerencialCenario {
   criadoEm: string;
 }
 
-const CENARIOS_KEY = `${KEY_PREFIX}:cenarios`;
-
-export async function loadCenarios(): Promise<BaseGerencialCenario[]> {
-  return (await kvGet<BaseGerencialCenario[]>(CENARIOS_KEY)) ?? [];
+export async function loadCenarios(
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<BaseGerencialCenario[]> {
+  return (await kvGet<BaseGerencialCenario[]>(scopedKey(scope, 'cenarios'))) ?? [];
 }
 
-export async function saveCenarios(cenarios: BaseGerencialCenario[]): Promise<void> {
-  await kvSet(CENARIOS_KEY, cenarios);
+export async function saveCenarios(
+  cenarios: BaseGerencialCenario[],
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<void> {
+  await kvSet(scopedKey(scope, 'cenarios'), cenarios);
 }
 
 // ─── Contas que usam Regra de Tipo Item (P/S/V) ──────────────────────────────
 
-const CONTAS_TIPO_ITEM_KEY = `${KEY_PREFIX}:contas_tipo_item`;
-
 // Retorna null se nunca foi configurado (permite fallback para comportamento legado)
-export async function loadContasTipoItem(): Promise<string[] | null> {
-  return kvGet<string[]>(CONTAS_TIPO_ITEM_KEY);
+export async function loadContasTipoItem(
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<string[] | null> {
+  return kvGet<string[]>(scopedKey(scope, 'contas_tipo_item'));
 }
 
-export async function saveContasTipoItem(contas: string[]): Promise<void> {
-  await kvSet(CONTAS_TIPO_ITEM_KEY, contas);
-  await invalidateBaseGerencialDreCache();
+export async function saveContasTipoItem(
+  contas: string[],
+  scope: BaseGerencialStorageScope = 'base',
+): Promise<void> {
+  await kvSet(scopedKey(scope, 'contas_tipo_item'), contas);
+  await invalidateBaseGerencialDreCache(scope);
 }

@@ -8,6 +8,7 @@ import {
   type BaseGerencialDreRules,
   type TipoContaClassificacao,
 } from './baseGerencialStorage';
+import { useBaseGerencialStorageScope } from './baseGerencialScope';
 
 const DRE_BASE_LINES: Array<{ id: BaseGerencialDreLine; label: string }> = [
   { id: 'receita_operacional_liquida', label: 'Receita Operacional Líquida' },
@@ -29,15 +30,16 @@ const DRE_BASE_LINES: Array<{ id: BaseGerencialDreLine; label: string }> = [
 ];
 
 export function RegrasDreTab() {
+  const storageScope = useBaseGerencialStorageScope();
   const [rules, setRules] = useState<BaseGerencialDreRules>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    loadRegrasDre()
+    loadRegrasDre(storageScope)
       .then(setRules)
       .finally(() => setLoading(false));
-  }, []);
+  }, [storageScope]);
 
   const assignedTo = useMemo(() => {
     const result = new Map<TipoContaClassificacao, BaseGerencialDreLine>();
@@ -57,7 +59,7 @@ export function RegrasDreTab() {
     setRules(next);
     setSaving(true);
     try {
-      await saveRegrasDre(next);
+      await saveRegrasDre(next, storageScope);
     } finally {
       setSaving(false);
     }
