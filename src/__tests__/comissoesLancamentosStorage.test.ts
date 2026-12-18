@@ -90,6 +90,18 @@ describe('comissoesLancamentosStorage', () => {
     });
   });
 
+  it('does not write a newly allocated record when its values are unchanged', async () => {
+    mocks.records.set('comissoes_lancamentos_novos', {
+      '2026-12': { 'Vendedor A': { linhas: {}, pago: false } },
+    });
+
+    await updateLancamento('novos', 2026, 12, 'Vendedor A', current => ({
+      ...(current ?? { linhas: {}, pago: false }),
+    }));
+
+    expect(mocks.kvCompareAndSet).not.toHaveBeenCalled();
+  });
+
   it('propagates read failures rather than treating them as an empty map', async () => {
     mocks.state.failReads = true;
 

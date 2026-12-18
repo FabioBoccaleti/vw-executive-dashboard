@@ -121,7 +121,9 @@ export async function updateLancamento(
   return updateLancamentos(tab, currentMap => {
     const current = currentMap[pk]?.[vendedor];
     const next = update(current);
-    if (next === current) return currentMap;
+    if (next === current || JSON.stringify(next ?? null) === JSON.stringify(current ?? null)) {
+      return currentMap;
+    }
     if (!next) return currentMap;
     return {
       ...currentMap,

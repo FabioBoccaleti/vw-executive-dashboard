@@ -1078,6 +1078,18 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
         if (semComissao(r)) linhas[stableRowKey(r, ri)] = { comVenda: 0, comLB: 0 };
       });
 
+      const existingLineKeys = Object.keys(existingLinhas);
+      const calculatedLineKeys = Object.keys(linhas);
+      const sameLines = existingLineKeys.length === calculatedLineKeys.length
+        && calculatedLineKeys.every(key => {
+          const previous = existingLinhas[key];
+          const calculated = linhas[key];
+          return previous !== undefined
+            && previous.comVenda === calculated.comVenda
+            && previous.comLB === calculated.comLB;
+        });
+      if (sameLines) return;
+
       all[pk] = {
         ...(all[pk] ?? {}),
         [vendedor]: {
