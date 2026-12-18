@@ -145,6 +145,10 @@ export function ComissoesVendasView({ tab }: ComissoesVendasViewProps) {
         setAliquotaBonPct(aliquotas.reduce((acc, i) => acc + (parseFloat(i.aliquota) || 0), 0));
         setLancamentosMap(lancs);
       })
+      .catch(error => {
+        const message = error instanceof Error ? error.message : 'Erro inesperado ao carregar as vendas.';
+        toast.error(`Não foi possível carregar os lançamentos de comissão: ${message}`);
+      })
       .finally(() => setLoading(false));
   }, [tab]);
 

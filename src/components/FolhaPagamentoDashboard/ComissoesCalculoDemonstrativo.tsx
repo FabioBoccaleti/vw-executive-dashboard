@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { ArrowLeft, Clock, CheckCircle2, History, Printer, DollarSign, Save, LockOpen, PenLine, CheckCircle, ShieldCheck, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/useAuth';
@@ -7,7 +7,7 @@ import type { VendasResultadoRow } from '@/components/VendasBonificacoesDashboar
 import type { RemuneracaoData } from '@/components/VendasBonificacoesDashboard/vendedoresRemuneracaoStorage';
 import {
   loadLancamentos,
-  saveLancamento,
+  updateLancamento,
   type LancamentoComissao,
   type LinhaComissao,
   type LancamentosMap,
@@ -138,10 +138,9 @@ export function ComissoesCalculoDemonstrativo({
 
   // ── Estado de lançamentos ──────────────────────────────────────────────────
   const [lancamentosMap,    setLancamentosMap]    = useState<LancamentosMap>({});
-  // Ref sempre atualizado para evitar stale closure em handlers async
-  const lancamentosMapRef = useRef(lancamentosMap);
-  useEffect(() => { lancamentosMapRef.current = lancamentosMap; }, [lancamentosMap]);
   const [lancamentosLoaded, setLancamentosLoaded] = useState(false);
+  const [lancamentosLoadError, setLancamentosLoadError] = useState<string | null>(null);
+  const [lancamentosLoadAttempt, setLancamentosLoadAttempt] = useState(0);
   const [showHistorico,     setShowHistorico]     = useState(false);
   const [editMode,          setEditMode]          = useState(false);
   const [editValues,        setEditValues]        = useState<Record<string, { comVenda: string; comLB: string }>>({})
@@ -230,11 +229,20 @@ export function ComissoesCalculoDemonstrativo({
 
   useEffect(() => {
     setLancamentosLoaded(false);
+    setLancamentosLoadError(null);
+    let active = true;
     loadLancamentos(tab).then(data => {
+      if (!active) return;
       setLancamentosMap(data);
       setLancamentosLoaded(true);
+    }).catch(error => {
+      if (!active) return;
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao carregar o demonstrativo.';
+      setLancamentosLoadError(message);
+      toast.error(`Não foi possível carregar o demonstrativo: ${message}`);
     });
-  }, [tab]);
+    return () => { active = false; };
+  }, [tab, lancamentosLoadAttempt]);
 
   // ── Auto-cálculo de comissões (Novos e Usados) ──────────────────────────────
   useEffect(() => {
@@ -353,11 +361,13 @@ export function ComissoesCalculoDemonstrativo({
       snapshotRows:  existing?.snapshotRows,
       assinaturas:   existing?.assinaturas,
     };
-    saveLancamento(tab, year, month, vendedor, newLanc).then(() => {
-      setLancamentosMap(prev => ({
-        ...prev,
-        [pk]: { ...(prev[pk] ?? {}), [vendedor]: newLanc },
-      }));
+    updateLancamento(tab, year, month, vendedor, current => {
+      if (current?.pago) return current;
+      if (JSON.stringify(current ?? null) !== JSON.stringify(existing ?? null)) return current;
+      return newLanc;
+    }).then(setLancamentosMap).catch(error => {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao salvar as comissões.';
+      toast.error(`Não foi possível salvar as comissões: ${message}`);
     });
   // sourceRows contém rows correntes ou snapshot congelado quando pago.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -365,20 +375,24 @@ export function ComissoesCalculoDemonstrativo({
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   async function handleMarcarPago() {
+    if (!lancamentosLoaded) return;
     setSavingPago(true);
     try {
-      const upd: LancamentoComissao = {
-        linhas:        lancamento?.linhas ?? {},
-        pago:          !pago,
-        dataPagamento: !pago ? new Date().toISOString().split('T')[0] : undefined,
-        snapshotRows:  !pago ? rows.map(r => ({ ...r })) : undefined,
-        assinaturas:   lancamento?.assinaturas,
-      };
-      await saveLancamento(tab, year, month, vendedor, upd);
-      setLancamentosMap(prev => ({
-        ...prev,
-        [pk]: { ...(prev[pk] ?? {}), [vendedor]: upd },
-      }));
+      const today = new Date().toISOString().split('T')[0];
+      const saved = await updateLancamento(tab, year, month, vendedor, current => {
+        if (current?.pago) return current;
+        return {
+          linhas: current?.linhas ?? lancamento?.linhas ?? {},
+          pago: true,
+          dataPagamento: today,
+          snapshotRows: rows.map(row => ({ ...row })),
+          assinaturas: current?.assinaturas,
+        };
+      });
+      setLancamentosMap(saved);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao salvar o pagamento.';
+      toast.error(`Não foi possível marcar como pago: ${message}`);
     } finally {
       setSavingPago(false);
     }
@@ -390,8 +404,6 @@ export function ComissoesCalculoDemonstrativo({
     try {
       const pctLB    = parseFloat(String(modal.comissaoLucroBruto ?? '').replace(',', '.'));
       const temPctLB = !isNaN(pctLB) && pctLB > 0;
-      const existing       = lancamentosMap[pk]?.[vendedor];
-      const existingLinhas = existing?.linhas ?? {};
       const linhas: Record<string, LinhaComissao> = {};
 
       if (tab === 'usados') {
@@ -448,19 +460,15 @@ export function ComissoesCalculoDemonstrativo({
         });
       }
 
-      const newLanc: LancamentoComissao = {
-        linhas,
-        pago:          existing?.pago          ?? false,
-        dataPagamento: existing?.dataPagamento,
-        snapshotRows:  existing?.snapshotRows,
-        assinaturas:   existing?.assinaturas,
-      };
-      await saveLancamento(tab, year, month, vendedor, newLanc);
-      setLancamentosMap(prev => ({
-        ...prev,
-        [pk]: { ...(prev[pk] ?? {}), [vendedor]: newLanc },
-      }));
+      const saved = await updateLancamento(tab, year, month, vendedor, current => {
+        if (current?.pago) throw new Error('O demonstrativo foi marcado como pago em outra sessão.');
+        return { ...(current ?? { linhas: {}, pago: false }), linhas };
+      });
+      setLancamentosMap(saved);
       toast.success('Comissões recalculadas com sucesso.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao recalcular as comissões.';
+      toast.error(`Não foi possível recalcular as comissões: ${message}`);
     } finally {
       setRecalculating(false);
     }
@@ -472,19 +480,24 @@ export function ComissoesCalculoDemonstrativo({
       setReopenDialog(prev => prev ? { ...prev, erro: 'Senha incorreta.' } : prev);
       return;
     }
-    const upd: LancamentoComissao = {
-      linhas:        lancamento?.linhas ?? {},
-      pago:          false,
-      dataPagamento: undefined,
-      snapshotRows:  undefined,
-      assinaturas:   {},
-    };
-    await saveLancamento(tab, year, month, vendedor, upd);
-    setLancamentosMap(prev => ({
-      ...prev,
-      [pk]: { ...(prev[pk] ?? {}), [vendedor]: upd },
-    }));
-    setReopenDialog(null);
+    try {
+      const saved = await updateLancamento(tab, year, month, vendedor, current => {
+        if (!current) throw new Error('Demonstrativo não encontrado. Recarregue a página.');
+        return {
+          ...current,
+          pago: false,
+          dataPagamento: undefined,
+          snapshotRows: undefined,
+          assinaturas: {},
+        };
+      });
+      setLancamentosMap(saved);
+      setReopenDialog(null);
+      toast.success('Demonstrativo reaberto.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao reabrir o demonstrativo.';
+      toast.error(`Não foi possível reabrir o demonstrativo: ${message}`);
+    }
   }
 
   function openEdit() {
@@ -518,20 +531,16 @@ export function ComissoesCalculoDemonstrativo({
           linhas[key] = { comVenda: nInput(ev.comVenda), comLB: nInput(ev.comLB) };
         }
       });
-      const upd: LancamentoComissao = {
-        linhas,
-        pago:          lancamento?.pago          ?? false,
-        dataPagamento: lancamento?.dataPagamento,
-        snapshotRows:  lancamento?.snapshotRows,
-        assinaturas:   lancamento?.assinaturas,
-      };
-      await saveLancamento(tab, year, month, vendedor, upd);
-      setLancamentosMap(prev => ({
-        ...prev,
-        [pk]: { ...(prev[pk] ?? {}), [vendedor]: upd },
-      }));
+      const saved = await updateLancamento(tab, year, month, vendedor, current => {
+        if (current?.pago) throw new Error('O demonstrativo foi marcado como pago em outra sessão.');
+        return { ...(current ?? { linhas: {}, pago: false }), linhas };
+      });
+      setLancamentosMap(saved);
       setEditMode(false);
       setEditValues({});
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao salvar as comissões.';
+      toast.error(`Não foi possível salvar as comissões: ${message}`);
     } finally {
       setSavingLanc(false);
     }
@@ -551,31 +560,24 @@ export function ComissoesCalculoDemonstrativo({
         setAssinaDialog(prev => prev ? { ...prev, loading: false, erro: 'Senha incorreta. Tente novamente.' } : prev);
         return;
       }
-      // Usa o lancamento mais recente (via ref) para evitar stale closure
-      // durante a espera do apiLogin, caso outro save tenha ocorrido
-      const lancamentoAtual = lancamentosMapRef.current[pk]?.[vendedor];
-      if (!lancamentoAtual) {
-        setAssinaDialog(prev => prev ? { ...prev, loading: false, erro: 'Demonstrativo não encontrado. Recarregue a página.' } : prev);
-        return;
-      }
       const assinatura: AssinaturaDigital = {
         username: session.username,
         name:     (result.session.name ?? '') || undefined,
         dataHora: new Date().toISOString(),
       };
-      const upd: LancamentoComissao = {
-        ...lancamentoAtual,
-        assinaturas: { ...(lancamentoAtual.assinaturas ?? {}), [assinaDialog.campo]: assinatura },
-      };
-      await saveLancamento(tab, year, month, vendedor, upd);
-      setLancamentosMap(prev => ({
-        ...prev,
-        [pk]: { ...(prev[pk] ?? {}), [vendedor]: upd },
-      }));
+      const saved = await updateLancamento(tab, year, month, vendedor, current => {
+        if (!current) throw new Error('Demonstrativo não encontrado. Recarregue a página.');
+        return {
+          ...current,
+          assinaturas: { ...(current.assinaturas ?? {}), [assinaDialog.campo]: assinatura },
+        };
+      });
+      setLancamentosMap(saved);
       toast.success(`Assinatura de ${CAMPO_LABELS[assinaDialog.campo]} registrada com sucesso!`);
       setAssinaDialog(null);
-    } catch {
-      setAssinaDialog(prev => prev ? { ...prev, loading: false, erro: 'Erro ao salvar. Verifique sua conexão e tente novamente.' } : prev);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao salvar a assinatura.';
+      setAssinaDialog(prev => prev ? { ...prev, loading: false, erro: `Erro ao salvar: ${message}` } : prev);
     }
   }
 
@@ -650,6 +652,29 @@ export function ComissoesCalculoDemonstrativo({
   const thLB   = 'bg-teal-700 text-white px-3 py-2.5 text-xs font-semibold whitespace-nowrap border-r border-teal-600 text-right sticky top-0';
   const thComm = 'bg-violet-700 text-white px-3 py-2.5 text-xs font-semibold whitespace-nowrap border-r border-violet-600 text-right sticky top-0';
   const tdBase = 'border-b border-slate-100 align-middle px-2 py-1.5 text-xs';
+
+  if (!lancamentosLoaded) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-sm text-slate-600">
+          {lancamentosLoadError
+            ? `Não foi possível carregar o demonstrativo: ${lancamentosLoadError}`
+            : 'Carregando demonstrativo...'}
+        </p>
+        {lancamentosLoadError && (
+          <button
+            onClick={() => setLancamentosLoadAttempt(attempt => attempt + 1)}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50"
+          >
+            Tentar novamente
+          </button>
+        )}
+        <button onClick={onBack} className="text-xs text-slate-500 hover:text-slate-700">
+          Voltar à lista
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden" style={{ minHeight: 0 }}>

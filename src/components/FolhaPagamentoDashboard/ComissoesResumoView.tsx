@@ -1,5 +1,6 @@
 import { Fragment, useState, useEffect, useMemo, useCallback } from 'react';
 import { ChevronDown, ChevronRight, Trash2, Printer, AlertCircle } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   loadLancamentos,
   deleteLancamento,
@@ -184,6 +185,9 @@ export function ComissoesResumoView() {
         setYear(ly);
         setMonth(lm);
       }
+    }).catch(error => {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao carregar o resumo.';
+      toast.error(`Não foi possível carregar os lançamentos de comissão: ${message}`);
     }).finally(() => setLoading(false));
   }, []);
 
@@ -310,34 +314,21 @@ export function ComissoesResumoView() {
     }
     if (!deleteTarget) return;
 
-    // Atualiza estado local
-    const pk = `${year}-${month}`;
-    setNovosMap(prev => {
-      const upd = { ...prev };
-      if (upd[pk]) {
-        const { [deleteTarget]: _r, ...rest } = upd[pk];
-        upd[pk] = rest;
-      }
-      return upd;
-    });
-    setUsadosMap(prev => {
-      const upd = { ...prev };
-      if (upd[pk]) {
-        const { [deleteTarget]: _r, ...rest } = upd[pk];
-        upd[pk] = rest;
-      }
-      return upd;
-    });
-
-    // Persiste nos dois tabs
-    await Promise.all([
-      deleteLancamento('novos',  year, month, deleteTarget),
-      deleteLancamento('usados', year, month, deleteTarget),
-    ]);
-
-    setDeleteTarget(null);
-    setDeletePassword('');
-    setDeleteError('');
+    try {
+      const [novos, usados] = await Promise.all([
+        deleteLancamento('novos',  year, month, deleteTarget),
+        deleteLancamento('usados', year, month, deleteTarget),
+      ]);
+      setNovosMap(novos);
+      setUsadosMap(usados);
+      setDeleteTarget(null);
+      setDeletePassword('');
+      setDeleteError('');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao excluir os lançamentos.';
+      setDeleteError(`Não foi possível excluir os lançamentos: ${message}`);
+      toast.error(`Não foi possível excluir os lançamentos: ${message}`);
+    }
   }
 
   // ── Print ─────────────────────────────────────────────────────────────────

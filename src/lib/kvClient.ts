@@ -134,9 +134,9 @@ export async function kvKeys(pattern: string = '*', options?: { throwOnError?: b
   }
 }
 
-export async function kvCompareAndSet(
+export async function kvCompareAndSet<T extends { version: string }>(
   key: string,
-  value: { version: string },
+  value: T,
   expectedVersion: string | null,
 ): Promise<void> {
   const conflict = 'Este registro já foi salvo ou alterado em outra operação. Atualize as vendas antes de tentar novamente.';

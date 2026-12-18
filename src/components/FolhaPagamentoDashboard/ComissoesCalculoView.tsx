@@ -21,7 +21,7 @@ import {
 } from './comissoesCalculoPeriodoStorage';
 import {
   loadLancamentos,
-  bulkSaveLancamentos,
+  updateLancamentos,
   type LancamentoComissao,
   type LancamentosMap,
   type CampoAssinaturaComissao,
@@ -435,6 +435,9 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
       setPeriodoMap(periodos);
       setLancamentosMap(lancs);
       setGerentes(cadastrosGestao);
+    }).catch(error => {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao carregar a folha de comissões.';
+      toast.error(`Não foi possível carregar os lançamentos de comissão: ${message}`);
     }).finally(() => setLoading(false));
   }, [tab]);
 
@@ -547,7 +550,9 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
         setPrintingAll(false);
       };
       window.print();
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao gerar os demonstrativos.';
+      toast.error(`Não foi possível gerar os demonstrativos: ${message}`);
       setPrintingAll(false);
     }
   }
@@ -558,28 +563,30 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
     try {
       const pk    = `${filterYear}-${filterMonth}`;
       const today = new Date().toISOString().split('T')[0];
-      const all   = { ...lancamentosMap };
       let changed = false;
-      vendedoresMap.forEach(([vendedor, vRows]) => {
-        const existing = all[pk]?.[vendedor];
-        if (existing?.pago) return;
-        changed = true;
-        all[pk] = {
-          ...(all[pk] ?? {}),
-          [vendedor]: existing
+      const saved = await updateLancamentos(tab, current => {
+        const all = { ...current };
+        changed = false;
+        const period = { ...(current[pk] ?? {}) };
+        vendedoresMap.forEach(([vendedor, vRows]) => {
+          const existing = period[vendedor];
+          if (existing?.pago) return;
+          changed = true;
+          period[vendedor] = existing
             ? {
                 ...existing,
                 pago: true,
                 dataPagamento: existing.dataPagamento ?? today,
                 snapshotRows: existing.snapshotRows ?? vRows.map(r => ({ ...r })),
               }
-            : { linhas: {}, pago: true, dataPagamento: today, snapshotRows: vRows.map(r => ({ ...r })) },
-        };
+            : { linhas: {}, pago: true, dataPagamento: today, snapshotRows: vRows.map(r => ({ ...r })) };
+        });
+        return changed ? { ...all, [pk]: period } : current;
       });
-      if (changed) {
-        await bulkSaveLancamentos(tab, all);
-        setLancamentosMap(all);
-      }
+      if (changed) setLancamentosMap(saved);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao salvar os pagamentos.';
+      toast.error(`Não foi possível marcar os demonstrativos como pagos: ${message}`);
     } finally {
       setMarkingAllPaid(false);
     }
@@ -591,24 +598,29 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
     setReopeningAll(true);
     try {
       const pk  = `${filterYear}-${filterMonth}`;
-      const all = { ...lancamentosMap };
       let changed = false;
-      vendedoresMap.forEach(([vendedor]) => {
-        const existing = all[pk]?.[vendedor];
-        if (!existing || !existing.pago) return;
-        changed = true;
-        const { dataPagamento: _, snapshotRows: __, ...rest } = existing;
-        void _;
-        void __;
-        all[pk] = { ...(all[pk] ?? {}), [vendedor]: { ...rest, pago: false } };
+      const saved = await updateLancamentos(tab, current => {
+        const all = { ...current };
+        changed = false;
+        const period = { ...(current[pk] ?? {}) };
+        vendedoresMap.forEach(([vendedor]) => {
+          const existing = period[vendedor];
+          if (!existing?.pago) return;
+          changed = true;
+          const { dataPagamento: _, snapshotRows: __, ...rest } = existing;
+          void _;
+          void __;
+          period[vendedor] = { ...rest, pago: false };
+        });
+        return changed ? { ...all, [pk]: period } : current;
       });
-      if (changed) {
-        await bulkSaveLancamentos(tab, all);
-        setLancamentosMap(all);
-      }
+      if (changed) setLancamentosMap(saved);
       setShowReopenInput(false);
       setReopenPass('');
       setReopenError(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao reabrir os demonstrativos.';
+      setReopenError(`Não foi possível reabrir os demonstrativos: ${message}`);
     } finally {
       setReopeningAll(false);
     }
@@ -628,27 +640,30 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
       dataHora: new Date().toISOString(),
     };
     const pk  = `${filterYear}-${filterMonth}`;
-    const all = { ...lancamentosMap };
     let count = 0;
-    vendedoresMap.forEach(([vendedor]) => {
-      const existing = all[pk]?.[vendedor];
-      if (!existing) return;
-      if (existing.assinaturas?.[assinaTodasDialog.campo]) return;
-      count++;
-      all[pk] = {
-        ...(all[pk] ?? {}),
-        [vendedor]: {
-          ...existing,
-          assinaturas: { ...(existing.assinaturas ?? {}), [assinaTodasDialog.campo]: assinatura },
-        },
-      };
-    });
-    if (count > 0) {
-      await bulkSaveLancamentos(tab, all);
-      setLancamentosMap(all);
+    try {
+      const saved = await updateLancamentos(tab, current => {
+        const all = { ...current };
+        count = 0;
+        const period = { ...(current[pk] ?? {}) };
+        vendedoresMap.forEach(([vendedor]) => {
+          const existing = period[vendedor];
+          if (!existing || existing.assinaturas?.[assinaTodasDialog.campo]) return;
+          count++;
+          period[vendedor] = {
+            ...existing,
+            assinaturas: { ...(existing.assinaturas ?? {}), [assinaTodasDialog.campo]: assinatura },
+          };
+        });
+        return count > 0 ? { ...all, [pk]: period } : current;
+      });
+      if (count > 0) setLancamentosMap(saved);
+      toast.success(`Assinatura de ${CAMPO_LABELS[assinaTodasDialog.campo]} aplicada em ${count} demonstrativo${count !== 1 ? 's' : ''}!`);
+      setAssinaTodasDialog(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao salvar as assinaturas.';
+      setAssinaTodasDialog(prev => prev ? { ...prev, loading: false, erro: `Erro ao salvar: ${message}` } : prev);
     }
-    toast.success(`Assinatura de ${CAMPO_LABELS[assinaTodasDialog.campo]} aplicada em ${count} demonstrativo${count !== 1 ? 's' : ''}!`);
-    setAssinaTodasDialog(null);
   }
 
   const hasPeriodo = (year: number, month: number) => {
@@ -962,11 +977,14 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
     if (tab === 'usados' && !temPctLB && !temFaixas) return;
     if (tab === 'novos'  && !temPctLB && !temPctVenda) return;
 
-    const all = { ...lancamentosMap };
-    let changed = false;
     const semComissao = (r: VendasResultadoRow) => isComissaoBloqueada(gerentes, r.vendedor, tab, r.dataVenda);
 
-    vendedoresMap.forEach(([vendedor, vRows]) => {
+    let changed = false;
+    void updateLancamentos(tab, currentMap => {
+      const all = { ...currentMap };
+      changed = false;
+
+      vendedoresMap.forEach(([vendedor, vRows]) => {
       const existing       = all[pk]?.[vendedor];
       // Demonstrativo pago: nunca sobrescrever — preserva linhas, assinaturas e pago
       if (existing?.pago) return;
@@ -1071,32 +1089,37 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
         },
       };
       changed = true;
-    });
-
-    // Lançamentos já existentes (não pagos) que não foram recalculados acima.
-    if (gerentes.length > 0) {
-      vendedoresMap.forEach(([vendedor, vRows]) => {
-        const lanc = all[pk]?.[vendedor];
-        if (!lanc || lanc.pago) return;
-        let linhas = lanc.linhas ?? {};
-        let touched = false;
-        vRows.forEach((r, ri) => {
-          if (!semComissao(r)) return;
-          const key = [stableRowKey(r, ri), legacyRowKey(r, ri)].find(k => linhas[k]);
-          if (!key) return;
-          const linha = linhas[key];
-          if ((linha.comVenda ?? 0) === 0 && (linha.comLB ?? 0) === 0) return;
-          if (!touched) { linhas = { ...linhas }; touched = true; }
-          linhas[key] = { comVenda: 0, comLB: 0 };
-        });
-        if (!touched) return;
-        all[pk] = { ...all[pk], [vendedor]: { ...lanc, linhas } };
-        changed = true;
       });
-    }
 
-    if (!changed) return;
-    bulkSaveLancamentos(tab, all).then(() => setLancamentosMap(all));
+      // Lançamentos já existentes (não pagos) que não foram recalculados acima.
+      if (gerentes.length > 0) {
+        vendedoresMap.forEach(([vendedor, vRows]) => {
+          const lanc = all[pk]?.[vendedor];
+          if (!lanc || lanc.pago) return;
+          let linhas = lanc.linhas ?? {};
+          let touched = false;
+          vRows.forEach((r, ri) => {
+            if (!semComissao(r)) return;
+            const key = [stableRowKey(r, ri), legacyRowKey(r, ri)].find(k => linhas[k]);
+            if (!key) return;
+            const linha = linhas[key];
+            if ((linha.comVenda ?? 0) === 0 && (linha.comLB ?? 0) === 0) return;
+            if (!touched) { linhas = { ...linhas }; touched = true; }
+            linhas[key] = { comVenda: 0, comLB: 0 };
+          });
+          if (!touched) return;
+          all[pk] = { ...all[pk], [vendedor]: { ...lanc, linhas } };
+          changed = true;
+        });
+      }
+
+      return changed ? all : currentMap;
+    }).then(saved => {
+      if (changed) setLancamentosMap(saved);
+    }).catch(error => {
+      const message = error instanceof Error ? error.message : 'Erro inesperado ao calcular as comissões.';
+      toast.error(`Não foi possível salvar os cálculos de comissão: ${message}`);
+    });
     // lancamentosMap intencionalmente fora das deps para evitar loop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, remuneracao, tab, filterYear, filterMonth, vendedoresMap, savedPeriodo, gerentes]);
@@ -1114,9 +1137,15 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
         year={filterYear}
         month={filterMonth}
         isInativo={inativosSet.has(selectedVendedor)}
-        onBack={() => {
-          setSelectedVendedor(null);
-          loadLancamentos(tab).then(setLancamentosMap);
+        onBack={async () => {
+          try {
+            const latest = await loadLancamentos(tab);
+            setLancamentosMap(latest);
+            setSelectedVendedor(null);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'Erro inesperado ao recarregar os lançamentos.';
+            toast.error(`Não foi possível recarregar os lançamentos: ${message}`);
+          }
         }}
       />
     );
