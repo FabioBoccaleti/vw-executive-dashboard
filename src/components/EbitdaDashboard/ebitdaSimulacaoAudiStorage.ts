@@ -1,7 +1,11 @@
 import { kvKeys } from '@/lib/kvClient';
 import {
+  getActiveBaseGerencialDreAdjustments,
   getBaseGerencialMes,
+  loadBaseGerencialDreAdjustments,
   loadClassificacoesConta,
+  loadRegrasDre,
+  type BaseGerencialDreLine,
   type DeptoClassificacao,
 } from '@/components/BaseGerencialDashboard/baseGerencialStorage';
 import {
@@ -16,6 +20,7 @@ import {
   type DreAudiDept,
   type DreAudiRow,
 } from '@/components/ResumoDREDashboard/dreAudiStorage';
+import type { DreTargetField, InfluenciaDFRule } from './ebitdaInfluenciaStorage';
 
 const SIMULATION_PREFIX = 'basegesim';
 
@@ -52,6 +57,60 @@ const SIMULATED_DRE_FIELDS: [keyof DreAudiDept, string][] = [
   ['participacoes', 'participacoes'],
   ['lucroLiquidoExercicio', 'lucroLiquidoExercicio'],
 ];
+
+const DRE_RULE_BY_FIELD: Partial<Record<keyof DreAudiDept, BaseGerencialDreLine>> = {
+  receitaOperacionalLiquida: 'receita_operacional_liquida',
+  custoOperacionalReceita: 'custo_operacional_receita',
+  outrasReceitasOperacionais: 'outras_receitas_operacionais',
+  outrasDespesasOperacionais: 'outras_despesas_operacionais',
+  despPessoal: 'despesas_pessoal',
+  despServTerceiros: 'despesas_servicos_terceiros',
+  despOcupacao: 'despesas_ocupacao',
+  despFuncionamento: 'despesas_funcionamento',
+  despVendas: 'despesas_vendas',
+  amortizacoesDepreciacoes: 'amortizacoes_depreciacoes',
+  outrasReceitasFinanceiras: 'outras_receitas_financeiras',
+  despFinanceirasNaoOperacional: 'despesas_financeiras_nao_operacional',
+  despesasNaoOperacionais: 'despesas_nao_operacionais',
+  outrasRendasNaoOperacionais: 'outras_rendas_nao_operacionais',
+  provisoesIrpjCs: 'provisoes_irpj_cs',
+  participacoes: 'participacoes',
+};
+
+const INFLUENCE_FIELD_BY_DRE_FIELD: Partial<Record<keyof DreAudiDept, DreTargetField>> = {
+  receitaOperacionalLiquida: 'receitaOperacionalLiquida',
+  custoOperacionalReceita: 'custoOperacionalReceita',
+  outrasReceitasOperacionais: 'outrasReceitasOperacionais',
+  outrasDespesasOperacionais: 'outrasDespesasOperacionais',
+  despPessoal: 'despPessoal',
+  despServTerceiros: 'despServTerceiros',
+  despOcupacao: 'despOcupacao',
+  despFuncionamento: 'despFuncionamento',
+  despVendas: 'despVendas',
+  amortizacoesDepreciacoes: 'amortizacoesDepreciacoes',
+  outrasReceitasFinanceiras: 'outrasReceitasFinanceiras',
+  despFinanceirasNaoOperacional: 'despFinanceirasNaoOperacional',
+  despesasNaoOperacionais: 'despesasNaoOperacionais',
+  outrasRendasNaoOperacionais: 'outrasRendasNaoOperacionais',
+  provisoesIrpjCs: 'provisoesIrpjCs',
+  participacoes: 'participacoes',
+};
+
+export type SimulatedAudiDreDepartment = 'novos' | 'usados' | 'pecas' | 'oficina' | 'funilaria' | 'adm';
+
+export interface SimulatedAudiDreAccountDetail {
+  account: string;
+  value: number;
+}
+
+const DEPARTMENT_TO_STORAGE: Record<SimulatedAudiDreDepartment, DeptoClassificacao> = {
+  novos: 'veiculos_novos',
+  usados: 'veiculos_usados',
+  pecas: 'pecas',
+  oficina: 'oficina',
+  funilaria: 'funilaria',
+  adm: 'administracao',
+};
 
 const SIMULATED_FINANCE_DEPARTMENTS: { department: DeptoClassificacao; target: 'novos' | 'usados' | 'pecas' | 'oficina' | 'funilaria' | 'adm' }[] = [
   { department: 'veiculos_novos', target: 'novos' },
@@ -117,6 +176,96 @@ export async function loadSimulatedAudiDreRows(year: number): Promise<(DreAudiRo
 
     return row;
   });
+}
+
+export async function loadSimulatedAudiDreAccountDetails(
+  year: number,
+  month: number,
+  department: SimulatedAudiDreDepartment,
+  field: keyof DreAudiDept,
+  influenceRule?: InfluenciaDFRule,
+): Promise<SimulatedAudiDreAccountDetail[]> {
+  const dreLine = DRE_RULE_BY_FIELD[field];
+  const targetRuleField = INFLUENCE_FIELD_BY_DRE_FIELD[field];
+  if (!dreLine || (targetRuleField && influenceRule?.zeroedLines?.includes(targetRuleField))) return [];
+  if (department === 'adm' && field === 'receitaOperacionalLiquida') return [];
+
+  const [rules, adjustments] = await Promise.all([
+    loadRegrasDre('simulacao'),
+    loadBaseGerencialDreAdjustments('simulacao'),
+  ]);
+  const accountGroups = rules[dreLine] ?? [];
+  const hasDreAdjustment = field === 'receitaOperacionalLiquida' || field === 'outrasReceitasOperacionais';
+  const adjustmentDepartments = !hasDreAdjustment
+    ? []
+    : department === 'adm' && field === 'outrasReceitasOperacionais'
+    ? ['administracao', 'veiculos_novos', 'veiculos_usados', 'pecas', 'oficina', 'funilaria', 'diretoria'] as DeptoClassificacao[]
+    : [DEPARTMENT_TO_STORAGE[department]];
+  const data = await processDepartamentoData(
+    'audi',
+    DEPARTMENT_TO_STORAGE[department],
+    year,
+    month,
+    'simulacao',
+  );
+  const accountValues = new Map<string, number>();
+  for (const group of accountGroups) {
+    for (const account of data.grupos[group].contas) {
+      accountValues.set(account.conta, (accountValues.get(account.conta) ?? 0) + account.valor);
+    }
+  }
+
+  const details: SimulatedAudiDreAccountDetail[] = [...accountValues]
+    .map(([account, value]) => ({ account, value }));
+  const adjustmentMonths = month === 0
+    ? Array.from({ length: 12 }, (_, index) => index + 1)
+    : [month];
+  const adjustmentAmount = adjustmentDepartments
+    .flatMap(adjustmentDepartment =>
+      adjustmentMonths.flatMap(adjustmentMonth =>
+        getActiveBaseGerencialDreAdjustments(
+          adjustments,
+          'audi',
+          adjustmentDepartment,
+          year,
+          adjustmentMonth,
+        )
+      )
+    )
+    .reduce((sum, adjustment) => sum + adjustment.amount, 0);
+  if (adjustmentAmount !== 0) {
+    const sign = field === 'outrasReceitasOperacionais' ? -1 : 1;
+    details.push({ account: 'Ajustes da Simulação', value: sign * adjustmentAmount });
+  }
+
+  if (
+    targetRuleField &&
+    influenceRule?.targetField === targetRuleField &&
+    (influenceRule.selectedContas === undefined || influenceRule.selectedContas.length > 0)
+  ) {
+    const influenceDepartments = department === 'adm'
+      ? ['administracao', 'diretoria'] as DeptoClassificacao[]
+      : [DEPARTMENT_TO_STORAGE[department]];
+    const selectedAccounts = influenceRule.selectedContas
+      ? new Set(influenceRule.selectedContas)
+      : null;
+    const financialData = await Promise.all(
+      influenceDepartments.map(sourceDepartment =>
+        processDepartamentoData('audi', sourceDepartment, year, month, 'simulacao')
+      ),
+    );
+    for (const sourceData of financialData) {
+      for (const account of sourceData.grupos.despesas_financeiras.contas) {
+        if (selectedAccounts && !selectedAccounts.has(account.conta)) continue;
+        details.push({
+          account: account.conta,
+          value: influenceRule.sign * account.valor,
+        });
+      }
+    }
+  }
+
+  return details;
 }
 
 export async function loadSimulatedAudiFinancialAccounts(): Promise<string[]> {

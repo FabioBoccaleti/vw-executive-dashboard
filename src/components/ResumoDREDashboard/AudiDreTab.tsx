@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Save, Loader2, RefreshCw, Trash2, Plus, Printer } from 'lucide-react';
+import { ChevronDown, ChevronRight, Save, Loader2, RefreshCw, Trash2, Plus, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { ScrollProgressBar } from './ScrollProgressBar';
 import { printWithAutoFit } from './printAutoFit';
@@ -130,6 +130,18 @@ const DRE_LINES: DreLineConfig[] = [
 
 type DeptKey = 'novos' | 'usados' | 'pecas' | 'oficina' | 'funilaria' | 'adm';
 
+export interface AudiDreAccountDetail {
+  account: string;
+  value: number;
+}
+
+export type AudiDreAccountDetailsLoader = (
+  year: number,
+  month: number,
+  department: DeptKey,
+  field: keyof DreAudiDept,
+) => Promise<AudiDreAccountDetail[]>;
+
 const DEPTS: { key: DeptKey; label: string; color: string }[] = [
   { key: 'novos',    label: 'Veículos Novos',      color: '#1d4ed8' },
   { key: 'usados',   label: 'Veículos Usados',     color: '#7c3aed' },
@@ -138,6 +150,25 @@ const DEPTS: { key: DeptKey; label: string; color: string }[] = [
   { key: 'funilaria',label: 'Funilaria',            color: '#db2777' },
   { key: 'adm',      label: 'Administração',        color: '#64748b' },
 ];
+
+const ACCOUNT_BACKED_FIELDS = new Set<keyof DreAudiDept>([
+  'receitaOperacionalLiquida',
+  'custoOperacionalReceita',
+  'outrasReceitasOperacionais',
+  'outrasDespesasOperacionais',
+  'despPessoal',
+  'despServTerceiros',
+  'despOcupacao',
+  'despFuncionamento',
+  'despVendas',
+  'amortizacoesDepreciacoes',
+  'outrasReceitasFinanceiras',
+  'despFinanceirasNaoOperacional',
+  'despesasNaoOperacionais',
+  'outrasRendasNaoOperacionais',
+  'provisoesIrpjCs',
+  'participacoes',
+]);
 
 // Mapeamento DeptKey → Department do Dashboard Executivo
 const DEPT_KEY_TO_DEPT: Record<DeptKey, Department> = {
@@ -212,6 +243,7 @@ interface AudiDreTabProps {
   ajustada?: boolean;
   sourceRows?: (year: number) => Promise<(DreAudiRow | null)[]>;
   dataSourceLabel?: string;
+  accountDetails?: AudiDreAccountDetailsLoader;
 }
 
 export function AudiDreTab({
@@ -223,6 +255,7 @@ export function AudiDreTab({
   ajustada,
   sourceRows,
   dataSourceLabel,
+  accountDetails,
 }: AudiDreTabProps) {
   const [data, setData]       = useState<DreAudiRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -608,7 +641,7 @@ export function AudiDreTab({
 
         {/* RESUMO GERAL */}
         {activeSection === 'resumo' && month !== 0 && (
-          <ResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} />
+          <ResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} accountDetails={accountDetails} />
         )}
         {activeSection === 'resumo' && month === 0 && (
           <div className="flex flex-col gap-4">
@@ -624,7 +657,7 @@ export function AudiDreTab({
                 style={annualView === 'mensal' ? { backgroundColor: '#bb0a30', color: 'white' } : { backgroundColor: '#f1f5f9', color: '#64748b' }}
               >Evolução Mensal</button>
             </div>
-            {annualView === 'anual' && <ResumoTable data={data} deptList={deptList} year={year} month={0} ajustada={ajustada} />}
+            {annualView === 'anual' && <ResumoTable data={data} deptList={deptList} year={year} month={0} ajustada={ajustada} accountDetails={accountDetails} />}
             {annualView === 'mensal' && <AudiEvolucaoMensalTable allMonthRows={allMonthRows} year={year} ajustada={ajustada} />}
           </div>
         )}
@@ -694,13 +727,102 @@ function ResumoTable({
   year,
   month,
   ajustada,
+  accountDetails,
 }: {
   data: DreAudiRow;
   deptList: DreAudiDept[];
   year: number;
   month: number;
   ajustada?: boolean;
+  accountDetails?: AudiDreAccountDetailsLoader;
 }) {
+  const [expandedField, setExpandedField] = useState<keyof DreAudiDept | null>(null);
+  const [detailsByDept, setDetailsByDept] = useState<Record<DeptKey, AudiDreAccountDetail[]>>({
+    novos: [],
+    usados: [],
+    pecas: [],
+    oficina: [],
+    funilaria: [],
+    adm: [],
+  });
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState(false);
+  const detailsRequest = useRef(0);
+
+  useEffect(() => {
+    detailsRequest.current += 1;
+    setExpandedField(null);
+    setDetailsByDept({ novos: [], usados: [], pecas: [], oficina: [], funilaria: [], adm: [] });
+    setDetailsLoading(false);
+    setDetailsError(false);
+  }, [year, month, accountDetails]);
+
+  async function toggleDetails(field: keyof DreAudiDept) {
+    if (expandedField === field) {
+      detailsRequest.current += 1;
+      setExpandedField(null);
+      setDetailsLoading(false);
+      return;
+    }
+
+    if (!accountDetails) return;
+    const requestId = ++detailsRequest.current;
+    setExpandedField(field);
+    setDetailsLoading(true);
+    setDetailsError(false);
+    try {
+      const results = await Promise.all(
+        DEPTS.map(async department => ({
+          department: department.key,
+          details: await accountDetails(year, month, department.key, field),
+        })),
+      );
+      if (requestId !== detailsRequest.current) return;
+      const nextDetails: Record<DeptKey, AudiDreAccountDetail[]> = {
+        novos: [],
+        usados: [],
+        pecas: [],
+        oficina: [],
+        funilaria: [],
+        adm: [],
+      };
+      for (const result of results) nextDetails[result.department] = result.details;
+      setDetailsByDept(nextDetails);
+    } catch (error) {
+      console.error('Erro ao carregar contas do detalhamento da DRE:', error);
+      if (requestId === detailsRequest.current) {
+        setDetailsError(true);
+        toast.error('Não foi possível carregar o detalhamento das contas.');
+      }
+    } finally {
+      if (requestId === detailsRequest.current) setDetailsLoading(false);
+    }
+  }
+
+  function renderDetails(details: AudiDreAccountDetail[]) {
+    if (detailsLoading) return <span className="text-slate-500">Carregando contas...</span>;
+    if (detailsError) return <span className="text-rose-700">Falha ao carregar.</span>;
+    if (details.length === 0) return <span className="text-slate-500">Sem contas associadas.</span>;
+    return (
+      <div className="max-h-44 min-w-[9rem] space-y-1 overflow-y-auto">
+        {details.map((detail, index) => (
+          <div key={`${detail.account}-${index}`} className="flex items-start justify-between gap-2 text-left">
+            <span className="break-all text-slate-700">{detail.account}</span>
+            <span className="shrink-0 font-medium text-slate-800">{formatDreAmount(detail.value)}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  const totalDetails = new Map<string, number>();
+  for (const department of DEPTS) {
+    for (const detail of detailsByDept[department.key]) {
+      totalDetails.set(detail.account, (totalDetails.get(detail.account) ?? 0) + detail.value);
+    }
+  }
+  const mergedDetails = [...totalDetails].map(([account, value]) => ({ account, value }));
+
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
       {/* Cabeçalho */}
@@ -739,6 +861,11 @@ function ResumoTable({
                 );
               }
               const isQuant = line.field === 'quant' && idx === 0;
+              const canExpand = !!accountDetails
+                && ACCOUNT_BACKED_FIELDS.has(line.field)
+                && !line.isTotal
+                && !line.isSubtotal
+                && !line.isPct;
               const rowClass = line.isTotal
                 ? 'text-black font-bold'
                 : line.isSubtotal
@@ -746,41 +873,72 @@ function ResumoTable({
                 : 'hover:bg-slate-50 text-black';
 
               return (
-                <tr key={idx} className={`border-b border-slate-100 ${rowClass}`} style={line.isTotal ? {backgroundColor:'#bb0a30'} : undefined}>
-                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>
-                    {line.label}
-                  </td>
-                  {DEPTS.map((d) => {
-                    const isAdmROL = d.key === 'adm' && line.field === 'receitaOperacionalLiquida';
-                    const val = data[d.key][line.field];
-                    const display = isAdmROL
-                      ? '0,00'
-                      : isQuant
-                      ? ((parseInt(String(val)) || 0) > 0 ? String(parseInt(String(val))) : '—')
-                      : (parseVal(val) !== 0 ? formatDreAmount(parseVal(val)) : '—');
-                    return (
-                      <td key={d.key} className="px-3 py-1.5 text-center">
-                        {display}
-                      </td>
-                    );
-                  })}
-                  {/* Total */}
-                  <td className={`px-3 py-1.5 text-center font-semibold ${line.isTotal ? 'text-black' : 'bg-slate-50 text-black'}`} style={line.isTotal ? {backgroundColor:'#9a0827'} : undefined}>
-                    {isQuant
-                      ? (() => {
-                          const t = deptList.reduce((s, dep) => s + (parseInt(dep.quant) || 0), 0);
-                          return t > 0 ? t.toString() : '—';
-                        })()
-                      : (() => {
-                          const t = DEPTS.reduce((s, d) => {
-                            if (d.key === 'adm' && line.field === 'receitaOperacionalLiquida') return s;
-                            return s + parseVal(data[d.key][line.field]);
-                          }, 0);
+                <Fragment key={idx}>
+                  <tr className={`border-b border-slate-100 ${rowClass}`} style={line.isTotal ? {backgroundColor:'#bb0a30'} : undefined}>
+                    <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>
+                      <div className="flex items-center gap-1">
+                        {canExpand && (
+                          <button
+                            type="button"
+                            onClick={() => void toggleDetails(line.field)}
+                            aria-expanded={expandedField === line.field}
+                            aria-label={`${expandedField === line.field ? 'Recolher' : 'Expandir'} contas de ${line.label}`}
+                            className="rounded p-0.5 text-slate-600 hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                          >
+                            {expandedField === line.field
+                              ? <ChevronDown size={14} aria-hidden="true" />
+                              : <ChevronRight size={14} aria-hidden="true" />}
+                          </button>
+                        )}
+                        <span>{line.label}</span>
+                      </div>
+                    </td>
+                    {DEPTS.map((d) => {
+                      const isAdmROL = d.key === 'adm' && line.field === 'receitaOperacionalLiquida';
+                      const val = data[d.key][line.field];
+                      const display = isAdmROL
+                        ? '0,00'
+                        : isQuant
+                        ? ((parseInt(String(val)) || 0) > 0 ? String(parseInt(String(val))) : '—')
+                        : (parseVal(val) !== 0 ? formatDreAmount(parseVal(val)) : '—');
+                      return (
+                        <td key={d.key} className="px-3 py-1.5 text-center">
+                          {display}
+                        </td>
+                      );
+                    })}
+                    <td className={`px-3 py-1.5 text-center font-semibold ${line.isTotal ? 'text-black' : 'bg-slate-50 text-black'}`} style={line.isTotal ? {backgroundColor:'#9a0827'} : undefined}>
+                      {isQuant
+                        ? (() => {
+                            const t = deptList.reduce((s, dep) => s + (parseInt(dep.quant) || 0), 0);
+                            return t > 0 ? t.toString() : '—';
+                          })()
+                        : (() => {
+                            const t = DEPTS.reduce((s, d) => {
+                              if (d.key === 'adm' && line.field === 'receitaOperacionalLiquida') return s;
+                              return s + parseVal(data[d.key][line.field]);
+                            }, 0);
                             return t !== 0 ? formatDreAmount(t) : '—';
-                        })()
-                    }
-                  </td>
-                </tr>
+                          })()
+                      }
+                    </td>
+                  </tr>
+                  {canExpand && expandedField === line.field && (
+                    <tr className="border-b border-slate-200 bg-slate-50">
+                      <td className="px-4 py-2 align-top text-left font-semibold text-slate-600">
+                        Contas que compõem a linha
+                      </td>
+                      {DEPTS.map(department => (
+                        <td key={department.key} className="px-3 py-2 align-top text-center">
+                          {renderDetails(detailsByDept[department.key])}
+                        </td>
+                      ))}
+                      <td className="bg-slate-100 px-3 py-2 align-top text-center">
+                        {renderDetails(mergedDetails)}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>

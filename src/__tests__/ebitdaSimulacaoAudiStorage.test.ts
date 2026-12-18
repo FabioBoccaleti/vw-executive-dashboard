@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { kvGet, kvKeys, kvSet } from '@/lib/kvClient';
 import {
+  getActiveBaseGerencialDreAdjustments,
   getBaseGerencialMes,
   loadClassificacoesConta,
+  loadBaseGerencialDreAdjustments,
+  loadRegrasDre,
 } from '@/components/BaseGerencialDashboard/baseGerencialStorage';
 import {
   loadBaseGerencialDreSnapshot,
@@ -17,6 +20,7 @@ import type { InfluenciaDFRule } from '@/components/EbitdaDashboard/ebitdaInflue
 import {
   computeSimulatedAudiFinanceByDreDepartment,
   detectLatestSimulatedAudiDrePeriod,
+  loadSimulatedAudiDreAccountDetails,
   loadSimulatedAudiDreRows,
   loadSimulatedAudiFinancialAccounts,
 } from '@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage';
@@ -28,8 +32,11 @@ vi.mock('@/lib/kvClient', () => ({
 }));
 
 vi.mock('@/components/BaseGerencialDashboard/baseGerencialStorage', () => ({
+  getActiveBaseGerencialDreAdjustments: vi.fn(),
   getBaseGerencialMes: vi.fn(),
+  loadBaseGerencialDreAdjustments: vi.fn(),
   loadClassificacoesConta: vi.fn(),
+  loadRegrasDre: vi.fn(),
 }));
 
 vi.mock('@/components/BaseGerencialDashboard/baseGerencialDataProcessor', () => ({
@@ -55,6 +62,17 @@ beforeEach(() => {
       ? { rows: [], totalRow: null, importedAt: '', fileName: 'simulacao.txt' }
       : null
   );
+  vi.mocked(getActiveBaseGerencialDreAdjustments).mockImplementation((adjustments, marca, department, year, month) =>
+    adjustments.filter(adjustment =>
+      adjustment.marca === marca &&
+      adjustment.departamento === department &&
+      adjustment.year === year &&
+      adjustment.month === month &&
+      adjustment.status === 'active'
+    )
+  );
+  vi.mocked(loadBaseGerencialDreAdjustments).mockResolvedValue([]);
+  vi.mocked(loadRegrasDre).mockResolvedValue({});
   vi.mocked(loadBaseGerencialDreSnapshot).mockResolvedValue({
     months: [{
       month: 1,
@@ -150,5 +168,91 @@ describe('Ebitda Simulado Audi', () => {
     });
     expect(processDepartamentoData).toHaveBeenCalledTimes(7);
     expect(vi.mocked(processDepartamentoData).mock.calls.every(call => call[4] === 'simulacao')).toBe(true);
+  });
+
+  it('detalha contas da regra simulada e inclui ajustes e influência selecionada', async () => {
+    vi.mocked(loadRegrasDre).mockResolvedValue({
+      outras_receitas_operacionais: ['despesas_pessoal'],
+    });
+    vi.mocked(loadBaseGerencialDreAdjustments).mockResolvedValue([{
+      id: 'adjustment-1',
+      marca: 'audi',
+      departamento: 'veiculos_novos',
+      year: 2026,
+      month: 1,
+      amount: 2,
+      reason: 'Ajuste de teste',
+      status: 'active',
+      createdAt: '',
+      createdBy: '',
+    }]);
+    vi.mocked(processDepartamentoData).mockResolvedValue({
+      grupos: {
+        despesas_financeiras: {
+          contas: [
+            { conta: '5.1.1', valor: 10 },
+            { conta: '5.1.3', valor: 4 },
+          ],
+          subtotal: 14,
+        },
+        despesas_pessoal: {
+          contas: [{ conta: '5.1.2', valor: 5 }],
+          subtotal: 5,
+        },
+      },
+      total: 19,
+    } as Awaited<ReturnType<typeof processDepartamentoData>>);
+
+    const details = await loadSimulatedAudiDreAccountDetails(
+      2026,
+      1,
+      'novos',
+      'outrasReceitasOperacionais',
+      {
+        targetField: 'outrasReceitasOperacionais',
+        sign: -1,
+        zeroedLines: [],
+        selectedContas: ['5.1.1'],
+      },
+    );
+
+    expect(details).toEqual([
+      { account: '5.1.2', value: 5 },
+      { account: 'Ajustes da Simulação', value: -2 },
+      { account: '5.1.1', value: -10 },
+    ]);
+    expect(loadRegrasDre).toHaveBeenCalledWith('simulacao');
+    expect(loadBaseGerencialDreAdjustments).toHaveBeenCalledWith('simulacao');
+    expect(processDepartamentoData).toHaveBeenCalledWith(
+      'audi',
+      'veiculos_novos',
+      2026,
+      1,
+      'simulacao',
+    );
+  });
+
+  it('não mostra contas em linhas zeradas nem na ROL da Administração', async () => {
+    const zeroed = await loadSimulatedAudiDreAccountDetails(
+      2026,
+      1,
+      'novos',
+      'despFinanceirasNaoOperacional',
+      {
+        targetField: 'despPessoal',
+        sign: -1,
+        zeroedLines: ['despFinanceirasNaoOperacional'],
+      },
+    );
+    const administrationRevenue = await loadSimulatedAudiDreAccountDetails(
+      2026,
+      1,
+      'adm',
+      'receitaOperacionalLiquida',
+    );
+
+    expect(zeroed).toEqual([]);
+    expect(administrationRevenue).toEqual([]);
+    expect(processDepartamentoData).not.toHaveBeenCalled();
   });
 });

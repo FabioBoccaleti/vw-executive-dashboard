@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { AudiDreTab } from '@/components/ResumoDREDashboard/AudiDreTab';
+import {
+  AudiDreTab,
+  type AudiDreAccountDetailsLoader,
+} from '@/components/ResumoDREDashboard/AudiDreTab';
 import {
   loadInfluenciaAudiDF,
   makeInfluenciaAudiOverlay,
@@ -8,6 +11,7 @@ import {
 import {
   computeSimulatedAudiFinanceByDreDepartment,
   detectLatestSimulatedAudiDrePeriod,
+  loadSimulatedAudiDreAccountDetails,
   loadSimulatedAudiDreRows,
 } from './ebitdaSimulacaoAudiStorage';
 import type { InfluenciaDFRule } from './ebitdaInfluenciaStorage';
@@ -50,6 +54,17 @@ export function DreAudiSimuladaTab() {
   }, []);
 
   const sourceRows = useCallback(loadSimulatedAudiDreRows, []);
+  const accountDetails = useCallback<AudiDreAccountDetailsLoader>(
+    (detailYear, detailMonth, department, field) =>
+      loadSimulatedAudiDreAccountDetails(
+        detailYear,
+        detailMonth,
+        department,
+        field,
+        rule ?? undefined,
+      ),
+    [rule],
+  );
   const overlay = useMemo(
     () => rule
       ? makeInfluenciaAudiOverlay(rule, computeSimulatedAudiFinanceByDreDepartment)
@@ -94,6 +109,7 @@ export function DreAudiSimuladaTab() {
           overlay={overlay}
           ajustada={!!rule}
           sourceRows={sourceRows}
+          accountDetails={rule ? accountDetails : undefined}
           dataSourceLabel="Fonte: Simulação do Gerencial"
         />
       </div>
