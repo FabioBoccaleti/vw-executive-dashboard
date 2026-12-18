@@ -3,12 +3,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { initializeBaseGerencialSimulation } from '@/components/BaseGerencialDashboard/baseGerencialStorage';
 import { DespesasFinanceiraAudiSimuladaTab } from './DespesasFinanceiraAudiSimuladaTab';
 import { DreAudiSimuladaTab } from './DreAudiSimuladaTab';
+import { ContasSimulacaoAudiTab } from './ContasSimulacaoAudiTab';
 import { initializeInfluenciaAudiSimulation } from './ebitdaInfluenciaAudiStorage';
 
 export function EbitdaAudiSimuladaDashboard() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [accountsVersion, setAccountsVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -58,12 +60,16 @@ export function EbitdaAudiSimuladaDashboard() {
         <TabsList>
           <TabsTrigger value="despesas_financeira">Despesas Financeira</TabsTrigger>
           <TabsTrigger value="dre">DRE</TabsTrigger>
+          <TabsTrigger value="contas">Contas da Simulação</TabsTrigger>
         </TabsList>
         <TabsContent value="despesas_financeira" className="flex flex-col flex-1 min-h-0">
           <DespesasFinanceiraAudiSimuladaTab />
         </TabsContent>
         <TabsContent value="dre" className="flex flex-col flex-1 min-h-0">
-          <DreAudiSimuladaTab />
+          <DreAudiSimuladaTab key={accountsVersion} />
+        </TabsContent>
+        <TabsContent value="contas" className="flex flex-col flex-1 min-h-0">
+          <ContasSimulacaoAudiTab onSaved={() => setAccountsVersion(current => current + 1)} />
         </TabsContent>
       </Tabs>
     </div>

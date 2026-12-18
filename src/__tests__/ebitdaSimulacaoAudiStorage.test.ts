@@ -24,10 +24,13 @@ import {
   detectLatestSimulatedAudiDrePeriod,
   loadSimulatedAudiDreAccountDetails,
   loadSimulatedAudiDreRows,
+  loadSimulatedAudiAccountGroups,
+  loadSimulatedAudiExcludedAccounts,
   loadSimulatedAudiExcludedRevendas,
   loadSimulatedAudiFinancialAccounts,
   loadSimulatedAudiRevendas,
   saveSimulatedAudiExcludedRevendas,
+  saveSimulatedAudiExcludedAccounts,
 } from '@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage';
 
 vi.mock('@/lib/kvClient', () => ({
@@ -47,6 +50,7 @@ vi.mock('@/components/BaseGerencialDashboard/baseGerencialStorage', () => ({
 }));
 
 vi.mock('@/components/BaseGerencialDashboard/baseGerencialDataProcessor', () => ({
+  getBaseGerencialAccountId: (account: string) => account.split(' - ')[0],
   loadBaseGerencialDreSnapshot: vi.fn(),
   processConsolidadoData: vi.fn(),
   processDepartamentoData: vi.fn(),
@@ -150,6 +154,7 @@ describe('Ebitda Simulado Audi', () => {
       'novos',
       'simulacao',
       new Set(['4']),
+      new Set(),
     );
     expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledTimes(6);
   });
@@ -293,5 +298,30 @@ describe('Ebitda Simulado Audi', () => {
     ]);
     expect(loadClassificacaoRevendas).toHaveBeenCalledWith('simulacao');
     expect(getAllImportedMesesData).toHaveBeenCalledWith('simulacao');
+  });
+
+  it('salva contas excluídas separadamente e lista contas por linha incluindo influência financeira', async () => {
+    vi.mocked(loadRegrasDre).mockResolvedValue({ despesas_pessoal: ['despesas_pessoal'] });
+    await saveSimulatedAudiExcludedAccounts(['5.1.1', '5.1.2', '5.1.1']);
+    expect(await loadSimulatedAudiExcludedAccounts()).toEqual(['5.1.1', '5.1.2']);
+    const groups = await loadSimulatedAudiAccountGroups({
+      targetField: 'despPessoal',
+      sign: -1,
+      selectedContas: ['5.1.1'],
+    });
+    expect(groups.find(group => group.label.includes('Pessoal'))?.accounts).toEqual(['5.1.1', '5.1.2']);
+  });
+
+  it('exclui contas também da influência financeira e do detalhamento', async () => {
+    vi.mocked(loadRegrasDre).mockResolvedValue({ despesas_pessoal: ['despesas_financeiras'] });
+    const rule: InfluenciaDFRule = { targetField: 'despPessoal', sign: -1 };
+    const details = await loadSimulatedAudiDreAccountDetails(2026, 1, 'novos', 'despPessoal', rule, [], ['5.1.1']);
+    expect(details).toEqual([
+      { account: '5.1.2', value: 5 },
+      { account: '5.1.2', value: -5 },
+    ]);
+    const finance = await computeSimulatedAudiFinanceByDreDepartment(2026, 1, undefined, [], ['5.1.1']);
+    expect(finance.novos).toBe(5);
+    expect(finance.adm).toBe(10);
   });
 });

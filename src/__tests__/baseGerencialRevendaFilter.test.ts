@@ -5,8 +5,12 @@ import {
   loadClassificacoesConta,
   loadContasTipoItem,
   loadRegrasDeptos,
+  loadRegrasDre,
+  loadAllDadosOperacionais,
+  loadBaseGerencialDreAdjustments,
+  getActiveBaseGerencialDreAdjustments,
 } from '@/components/BaseGerencialDashboard/baseGerencialStorage';
-import { processDepartamentoData } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
+import { loadBaseGerencialDreSnapshot, processDepartamentoData } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
 
 vi.mock('@/components/BaseGerencialDashboard/baseGerencialStorage', () => ({
   DEPTO_CLASSIFICACAO_LABELS: {},
@@ -83,5 +87,33 @@ describe('Filtro de revendas na DRE simulada', () => {
     expect(allRevendas.grupos.receitas_operacionais.subtotal).toBe(300);
     expect(excludingRevenda4.grupos.receitas_operacionais.subtotal).toBe(200);
     expect(excludingBoth.grupos.receitas_operacionais.subtotal).toBe(0);
+  });
+
+  it('exclui contas da linha e dos totais sem afetar volume nem outros cálculos', async () => {
+    const data = await getBaseGerencialMes(2026, 1, 'simulacao');
+    if (!data) throw new Error('Dados de teste ausentes');
+    data.rows.push(
+      row('5.1.2 - Outra receita', true),
+      row('4 - SORANA AUDI (Revenda)', false),
+      row('101 - VEÍCULOS NOVOS (CCusto)', false),
+      row('5.1.2 - Outra receita', false, 50),
+    );
+    vi.mocked(loadClassificacoesConta).mockResolvedValue({
+      '5.1.1 - Receita': 'receitas_operacionais',
+      '5.1.2 - Outra receita': 'receitas_operacionais',
+    });
+    vi.mocked(loadRegrasDre).mockResolvedValue({ receita_operacional_liquida: ['receitas_operacionais'] });
+    vi.mocked(loadAllDadosOperacionais).mockResolvedValue({});
+    vi.mocked(loadBaseGerencialDreAdjustments).mockResolvedValue([]);
+    vi.mocked(getActiveBaseGerencialDreAdjustments).mockReturnValue([]);
+    const original = await loadBaseGerencialDreSnapshot('audi', 2026, 'novos', 'simulacao');
+    const filtered = await loadBaseGerencialDreSnapshot(
+      'audi', 2026, 'novos', 'simulacao', new Set(), new Set(['5.1.1 - Receita renomeada']),
+    );
+    expect(original.months[0].values.receitaOperacionalLiquida).toBe(350);
+    expect(original.months[0].values.lucroLiquidoExercicio).toBe(350);
+    expect(filtered.months[0].values.receitaOperacionalLiquida).toBe(50);
+    expect(filtered.months[0].values.lucroLiquidoExercicio).toBe(50);
+    expect(filtered.months[0].values.volumeVendas).toBe(original.months[0].values.volumeVendas);
   });
 });

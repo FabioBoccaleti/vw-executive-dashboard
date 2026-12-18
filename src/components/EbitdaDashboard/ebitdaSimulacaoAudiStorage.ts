@@ -12,6 +12,7 @@ import {
 } from '@/components/BaseGerencialDashboard/baseGerencialStorage';
 import {
   loadBaseGerencialDreSnapshot,
+  getBaseGerencialAccountId,
   processConsolidadoData,
   processDepartamentoData,
   processDepartamentoDataRaw,
@@ -22,10 +23,11 @@ import {
   type DreAudiDept,
   type DreAudiRow,
 } from '@/components/ResumoDREDashboard/dreAudiStorage';
-import type { DreTargetField, InfluenciaDFRule } from './ebitdaInfluenciaStorage';
+import { DRE_TARGET_LINES, type DreTargetField, type InfluenciaDFRule } from './ebitdaInfluenciaStorage';
 
 const SIMULATION_PREFIX = 'basegesim';
 const EXCLUDED_REVENDAS_KEY = 'ebitda:simulacao_audi:excluded_revendas';
+const EXCLUDED_ACCOUNTS_KEY = 'ebitda:simulacao_audi:excluded_accounts';
 
 const SIMULATED_DRE_DEPARTMENTS = [
   { key: 'novos', dashboardDepartment: 'novos' },
@@ -58,6 +60,25 @@ export async function saveSimulatedAudiExcludedRevendas(revendas: readonly strin
   unique.sort((a, b) => Number(a) - Number(b));
   if (!await kvSet(EXCLUDED_REVENDAS_KEY, unique)) {
     throw new Error('Não foi possível salvar as revendas excluídas do Ebitda Simulado Audi.');
+  }
+}
+
+export async function loadSimulatedAudiExcludedAccounts(): Promise<string[]> {
+  const saved = await kvGet<unknown>(EXCLUDED_ACCOUNTS_KEY, { throwOnError: true });
+  if (saved === null) return [];
+  if (!Array.isArray(saved) || saved.some(account => typeof account !== 'string' || !account.trim())) {
+    throw new Error('A lista de contas excluídas do Ebitda Simulado Audi está inválida.');
+  }
+  return [...new Set(saved)];
+}
+
+export async function saveSimulatedAudiExcludedAccounts(accounts: readonly string[]): Promise<void> {
+  if (accounts.some(account => typeof account !== 'string' || !account.trim())) {
+    throw new Error('Não é possível salvar uma conta inválida.');
+  }
+  const unique = [...new Set(accounts)].sort((a, b) => a.localeCompare(b));
+  if (!await kvSet(EXCLUDED_ACCOUNTS_KEY, unique)) {
+    throw new Error('Não foi possível salvar as contas excluídas.');
   }
 }
 
@@ -143,6 +164,26 @@ const INFLUENCE_FIELD_BY_DRE_FIELD: Partial<Record<keyof DreAudiDept, DreTargetF
   participacoes: 'participacoes',
 };
 
+export async function loadSimulatedAudiAccountGroups(rule: InfluenciaDFRule | null): Promise<{ label: string; accounts: string[] }[]> {
+  const [classifications, rules] = await Promise.all([
+    loadClassificacoesConta('simulacao', { throwOnError: true }),
+    loadRegrasDre('simulacao', { throwOnError: true }),
+  ]);
+  return DRE_TARGET_LINES.map(({ field, label }) => {
+    const line = DRE_RULE_BY_FIELD[field];
+    const groups = line ? rules[line] ?? [] : [];
+    const accounts = Object.entries(classifications)
+      .filter(([account, group]) =>
+        groups.includes(group)
+        || (rule?.targetField === field
+          && group === 'despesas_financeiras'
+          && (rule.selectedContas === undefined || rule.selectedContas.includes(account))))
+      .map(([account]) => account)
+      .sort((a, b) => a.localeCompare(b));
+    return { label, accounts };
+  });
+}
+
 export type SimulatedAudiDreDepartment = 'novos' | 'usados' | 'pecas' | 'oficina' | 'funilaria' | 'adm';
 
 export interface SimulatedAudiDreAccountDetail {
@@ -191,8 +232,10 @@ export async function detectLatestSimulatedAudiDrePeriod(): Promise<{ year: numb
 export async function loadSimulatedAudiDreRows(
   year: number,
   excludedRevendas: readonly string[] = [],
+  excludedAccounts: readonly string[] = [],
 ): Promise<(DreAudiRow | null)[]> {
   const excludedRevendaSet = new Set(excludedRevendas);
+  const excludedAccountSet = new Set(excludedAccounts.map(getBaseGerencialAccountId));
   const importedMonths = await Promise.all(
     Array.from({ length: 12 }, (_, index) => getBaseGerencialMes(year, index + 1, 'simulacao')),
   );
@@ -207,6 +250,7 @@ export async function loadSimulatedAudiDreRows(
         department.dashboardDepartment,
         'simulacao',
         excludedRevendaSet,
+        excludedAccountSet,
       ),
     })),
   );
@@ -237,12 +281,14 @@ export async function loadSimulatedAudiDreAccountDetails(
   field: keyof DreAudiDept,
   influenceRule?: InfluenciaDFRule,
   excludedRevendas: readonly string[] = [],
+  excludedAccounts: readonly string[] = [],
 ): Promise<SimulatedAudiDreAccountDetail[]> {
   const dreLine = DRE_RULE_BY_FIELD[field];
   const targetRuleField = INFLUENCE_FIELD_BY_DRE_FIELD[field];
   if (!dreLine || (targetRuleField && influenceRule?.zeroedLines?.includes(targetRuleField))) return [];
   if (department === 'adm' && field === 'receitaOperacionalLiquida') return [];
   const excludedRevendaSet = new Set(excludedRevendas);
+  const excludedAccountSet = new Set(excludedAccounts.map(getBaseGerencialAccountId));
 
   const [rules, adjustments] = await Promise.all([
     loadRegrasDre('simulacao'),
@@ -266,6 +312,7 @@ export async function loadSimulatedAudiDreAccountDetails(
   const accountValues = new Map<string, number>();
   for (const group of accountGroups) {
     for (const account of data.grupos[group].contas) {
+      if (excludedAccountSet.has(getBaseGerencialAccountId(account.conta))) continue;
       accountValues.set(account.conta, (accountValues.get(account.conta) ?? 0) + account.valor);
     }
   }
@@ -311,6 +358,7 @@ export async function loadSimulatedAudiDreAccountDetails(
     );
     for (const sourceData of financialData) {
       for (const account of sourceData.grupos.despesas_financeiras.contas) {
+        if (excludedAccountSet.has(getBaseGerencialAccountId(account.conta))) continue;
         if (selectedAccounts && !selectedAccounts.has(account.conta)) continue;
         details.push({
           account: account.conta,
@@ -336,6 +384,7 @@ export async function computeSimulatedAudiFinanceByDreDepartment(
   month: number,
   selectedAccounts?: string[],
   excludedRevendas: readonly string[] = [],
+  excludedAccounts: readonly string[] = [],
 ): Promise<Record<'novos' | 'usados' | 'pecas' | 'oficina' | 'funilaria' | 'adm', number>> {
   const result = { novos: 0, usados: 0, pecas: 0, oficina: 0, funilaria: 0, adm: 0 };
   const excludedRevendaSet = new Set(excludedRevendas);
@@ -353,11 +402,12 @@ export async function computeSimulatedAudiFinanceByDreDepartment(
     })),
   );
   const selected = selectedAccounts === undefined ? null : new Set(selectedAccounts);
+  const excluded = new Set(excludedAccounts.map(getBaseGerencialAccountId));
 
   for (const department of departments) {
     const accounts = department.data.grupos.despesas_financeiras.contas;
     result[department.target] += accounts.reduce(
-      (sum, account) => sum + (selected && !selected.has(account.conta) ? 0 : account.valor),
+      (sum, account) => sum + (excluded.has(getBaseGerencialAccountId(account.conta)) || (selected && !selected.has(account.conta)) ? 0 : account.valor),
       0,
     );
   }

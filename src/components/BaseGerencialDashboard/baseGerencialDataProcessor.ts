@@ -50,6 +50,10 @@ export interface ContaDetail {
   valor: number;
 }
 
+export function getBaseGerencialAccountId(account: string): string {
+  return account.match(/^\s*(\d+(?:\.\d+)*)/)?.[1] ?? account;
+}
+
 export interface DespesaPinheiros {
   conta: string;
   valor: number;
@@ -740,9 +744,17 @@ export async function processConsolidadoData(
   return { grupos, total };
 }
 
-function sumDreGroups(data: DepartamentoData, groups: string[] | undefined): number {
+function sumDreGroups(data: DepartamentoData, groups: string[] | undefined, excludedAccounts?: ReadonlySet<string>): number {
   return (groups ?? []).reduce(
-    (sum, group) => sum + (data.grupos[group as TipoContaClassificacao]?.subtotal ?? 0),
+    (sum, group) => {
+      const entry = data.grupos[group as TipoContaClassificacao];
+      if (!entry) return sum;
+      if (!excludedAccounts?.size) return sum + entry.subtotal;
+      return sum + entry.contas.reduce(
+        (total, account) => total + (excludedAccounts.has(getBaseGerencialAccountId(account.conta)) ? 0 : account.valor),
+        0,
+      );
+    },
     0,
   );
 }
@@ -753,25 +765,26 @@ function buildDreMonthValues(
   volumeVendas: number,
   revenueInformativeOnly = false,
   adjustments: BaseGerencialDreAdjustment[] = [],
+  excludedAccounts?: ReadonlySet<string>,
 ): Record<string, number> {
   const values: Record<string, number> = {
     volumeVendas,
-    receitaOperacionalLiquida: sumDreGroups(data, rules.receita_operacional_liquida),
-    custoOperacionalReceita: sumDreGroups(data, rules.custo_operacional_receita),
-    outrasReceitasOperacionais: sumDreGroups(data, rules.outras_receitas_operacionais),
-    outrasDespesasOperacionais: sumDreGroups(data, rules.outras_despesas_operacionais),
-    despesasPessoal: sumDreGroups(data, rules.despesas_pessoal),
-    despesasServTerceiros: sumDreGroups(data, rules.despesas_servicos_terceiros),
-    despesasOcupacao: sumDreGroups(data, rules.despesas_ocupacao),
-    despesasFuncionamento: sumDreGroups(data, rules.despesas_funcionamento),
-    despesasVendas: sumDreGroups(data, rules.despesas_vendas),
-    amortizacoesDepreciacoes: sumDreGroups(data, rules.amortizacoes_depreciacoes),
-    outrasReceitasFinanceiras: sumDreGroups(data, rules.outras_receitas_financeiras),
-    despesasFinanceirasNaoOperacional: sumDreGroups(data, rules.despesas_financeiras_nao_operacional),
-    despesasNaoOperacionais: sumDreGroups(data, rules.despesas_nao_operacionais),
-    outrasRendasNaoOperacionais: sumDreGroups(data, rules.outras_rendas_nao_operacionais),
-    provisoesIrpjCs: sumDreGroups(data, rules.provisoes_irpj_cs),
-    participacoes: sumDreGroups(data, rules.participacoes),
+    receitaOperacionalLiquida: sumDreGroups(data, rules.receita_operacional_liquida, excludedAccounts),
+    custoOperacionalReceita: sumDreGroups(data, rules.custo_operacional_receita, excludedAccounts),
+    outrasReceitasOperacionais: sumDreGroups(data, rules.outras_receitas_operacionais, excludedAccounts),
+    outrasDespesasOperacionais: sumDreGroups(data, rules.outras_despesas_operacionais, excludedAccounts),
+    despesasPessoal: sumDreGroups(data, rules.despesas_pessoal, excludedAccounts),
+    despesasServTerceiros: sumDreGroups(data, rules.despesas_servicos_terceiros, excludedAccounts),
+    despesasOcupacao: sumDreGroups(data, rules.despesas_ocupacao, excludedAccounts),
+    despesasFuncionamento: sumDreGroups(data, rules.despesas_funcionamento, excludedAccounts),
+    despesasVendas: sumDreGroups(data, rules.despesas_vendas, excludedAccounts),
+    amortizacoesDepreciacoes: sumDreGroups(data, rules.amortizacoes_depreciacoes, excludedAccounts),
+    outrasReceitasFinanceiras: sumDreGroups(data, rules.outras_receitas_financeiras, excludedAccounts),
+    despesasFinanceirasNaoOperacional: sumDreGroups(data, rules.despesas_financeiras_nao_operacional, excludedAccounts),
+    despesasNaoOperacionais: sumDreGroups(data, rules.despesas_nao_operacionais, excludedAccounts),
+    outrasRendasNaoOperacionais: sumDreGroups(data, rules.outras_rendas_nao_operacionais, excludedAccounts),
+    provisoesIrpjCs: sumDreGroups(data, rules.provisoes_irpj_cs, excludedAccounts),
+    participacoes: sumDreGroups(data, rules.participacoes, excludedAccounts),
   };
 
   values.lucroOperacionalBruto = revenueInformativeOnly
@@ -803,9 +816,13 @@ export async function loadBaseGerencialDreSnapshot(
   dashboardDepartment: string,
   scope: BaseGerencialStorageScope = 'base',
   excludedRevendas?: ReadonlySet<string>,
+  excludedAccounts?: ReadonlySet<string>,
 ): Promise<BaseGerencialDreSnapshot> {
   const storageDepartment = DASHBOARD_DEPARTMENT_TO_STORAGE[dashboardDepartment];
   if (storageDepartment === undefined) return { months: [] };
+  const excludedAccountIds = excludedAccounts
+    ? new Set([...excludedAccounts].map(getBaseGerencialAccountId))
+    : undefined;
 
   const [rules, operationalData, importedMonths, adjustments] = await Promise.all([
     loadRegrasDre(scope),
@@ -842,6 +859,7 @@ export async function loadBaseGerencialDreSnapshot(
       volumeVendas,
       storageDepartment === 'administracao',
       monthAdjustments,
+      excludedAccountIds,
     );
     if (storageDepartment === 'administracao') {
       const revenueDepartments: DeptoClassificacao[] = marca === 'audi'
@@ -851,7 +869,7 @@ export async function loadBaseGerencialDreSnapshot(
         revenueDepartments.map(department => processDepartamentoData(marca, department, year, month, scope, excludedRevendas)),
       );
       values.receitaOperacionalLiquida = revenueData.reduce(
-        (sum, departmentData) => sum + sumDreGroups(departmentData, rules.receita_operacional_liquida),
+        (sum, departmentData) => sum + sumDreGroups(departmentData, rules.receita_operacional_liquida, excludedAccountIds),
         0,
       );
       const adjustmentAmount = revenueDepartments

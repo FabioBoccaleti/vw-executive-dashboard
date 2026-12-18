@@ -69,9 +69,10 @@ export async function initializeInfluenciaAudiSimulation(): Promise<void> {
 
 export async function loadInfluenciaAudiDF(
   scope: InfluenciaAudiRuleScope = 'audi',
+  options?: { throwOnError?: boolean },
 ): Promise<InfluenciaDFRule> {
   const key = scope === 'simulacao' ? SIMULATION_RULE_KEY : RULE_KEY;
-  const saved = await kvGet<InfluenciaDFRule>(key);
+  const saved = await kvGet<InfluenciaDFRule>(key, options);
   if (!saved) return { ...DEFAULT_INFLUENCIA_RULE };
   return {
     targetField: saved.targetField ?? '',

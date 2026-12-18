@@ -12,6 +12,7 @@ import {
 import {
   computeSimulatedAudiFinanceByDreDepartment,
   detectLatestSimulatedAudiDrePeriod,
+  loadSimulatedAudiExcludedAccounts,
   loadSimulatedAudiExcludedRevendas,
   loadSimulatedAudiDreAccountDetails,
   loadSimulatedAudiDreRows,
@@ -36,42 +37,68 @@ export function DreAudiSimuladaTab() {
   const [hasImportedPeriod, setHasImportedPeriod] = useState(true);
   const [revendas, setRevendas] = useState<AudiDreRevendaOption[]>([]);
   const [excludedRevendas, setExcludedRevendas] = useState<string[]>([]);
+  const [excludedAccounts, setExcludedAccounts] = useState<string[]>([]);
+  const [draftExcludedRevendas, setDraftExcludedRevendas] = useState<string[]>([]);
   const [savingExcludedRevendas, setSavingExcludedRevendas] = useState(false);
+  const [settingsReady, setSettingsReady] = useState(false);
+  const [settingsError, setSettingsError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setSettingsReady(false);
+    setSettingsError(false);
     Promise.all([
-      loadInfluenciaAudiDF('simulacao'),
+      loadInfluenciaAudiDF('simulacao', { throwOnError: true }),
       detectLatestSimulatedAudiDrePeriod(),
       loadSimulatedAudiRevendas(),
       loadSimulatedAudiExcludedRevendas(),
+      loadSimulatedAudiExcludedAccounts(),
     ])
-      .then(([savedRule, period, loadedRevendas, excluded]) => {
+      .then(([savedRule, period, loadedRevendas, excluded, accounts]) => {
         if (!active) return;
         setRule(savedRule);
         setHasImportedPeriod(period !== null);
         setRevendas(loadedRevendas);
         setExcludedRevendas(excluded);
+        setExcludedAccounts(accounts);
+        setDraftExcludedRevendas(excluded);
         if (period) {
           setYear(period.year);
           setMonth(period.month);
         }
+        setSettingsReady(true);
       })
       .catch(error => {
         console.error('Erro ao preparar a DRE do Ebitda Simulado da Audi:', error);
-        if (active) toast.error('Não foi possível carregar as configurações, períodos ou revendas da Simulação.');
+        if (active) {
+          setSettingsError(true);
+          toast.error('Não foi possível carregar as configurações, períodos ou revendas da Simulação.');
+        }
       });
     return () => { active = false; };
-  }, []);
+  }, [loadAttempt]);
 
-  async function handleExcludedRevendaChange(revendaId: string, excluded: boolean) {
-    const next = excluded
-      ? [...new Set([...excludedRevendas, revendaId])]
-      : excludedRevendas.filter(id => id !== revendaId);
+  function handleExcludedRevendaChange(revendaId: string, excluded: boolean) {
+    setDraftExcludedRevendas(current => excluded
+      ? [...new Set([...current, revendaId])]
+      : current.filter(id => id !== revendaId));
+  }
+
+  async function handleSaveExcludedRevendas() {
+    if (savingExcludedRevendas) return;
+    const next = [...new Set(draftExcludedRevendas)].sort((a, b) => Number(a) - Number(b));
+    const applied = [...excludedRevendas].sort((a, b) => Number(a) - Number(b));
+    const unchanged = next.length === excludedRevendas.length
+      && next.every((id, index) => id === applied[index]);
+    if (unchanged) return;
+
     setSavingExcludedRevendas(true);
     try {
       await saveSimulatedAudiExcludedRevendas(next);
       setExcludedRevendas(next);
+      setDraftExcludedRevendas(next);
+      toast.success('Revendas salvas. Atualizando a DRE.');
     } catch (error) {
       console.error('Erro ao salvar as revendas excluídas do Ebitda Simulado Audi:', error);
       toast.error('Não foi possível salvar as revendas excluídas.');
@@ -81,8 +108,8 @@ export function DreAudiSimuladaTab() {
   }
 
   const sourceRows = useCallback(
-    (selectedYear: number) => loadSimulatedAudiDreRows(selectedYear, excludedRevendas),
-    [excludedRevendas],
+    (selectedYear: number) => loadSimulatedAudiDreRows(selectedYear, excludedRevendas, excludedAccounts),
+    [excludedRevendas, excludedAccounts],
   );
   const accountDetails = useCallback<AudiDreAccountDetailsLoader>(
     (detailYear, detailMonth, department, field) =>
@@ -93,8 +120,9 @@ export function DreAudiSimuladaTab() {
         field,
         rule ?? undefined,
         excludedRevendas,
+        excludedAccounts,
       ),
-    [rule, excludedRevendas],
+    [rule, excludedRevendas, excludedAccounts],
   );
   const calculateFinanceByDepartment = useCallback(
     (selectedYear: number, selectedMonth: number, selectedAccounts?: string[]) =>
@@ -103,8 +131,9 @@ export function DreAudiSimuladaTab() {
         selectedMonth,
         selectedAccounts,
         excludedRevendas,
+        excludedAccounts,
       ),
-    [excludedRevendas],
+    [excludedRevendas, excludedAccounts],
   );
   const overlay = useMemo(
     () => rule
@@ -112,6 +141,17 @@ export function DreAudiSimuladaTab() {
       : undefined,
     [rule, calculateFinanceByDepartment],
   );
+
+  if (!settingsReady) {
+    return settingsError ? (
+      <div role="alert" className="p-4 text-sm text-red-700">
+        Não foi possível carregar as configurações da DRE.
+        <button type="button" onClick={() => setLoadAttempt(current => current + 1)} className="ml-3 underline">
+          Tentar novamente
+        </button>
+      </div>
+    ) : <p role="status" className="p-4 text-sm text-slate-500">Carregando configurações da DRE...</p>;
+  }
 
   return (
     <div className="flex flex-col gap-3 flex-1 min-h-0">
@@ -153,8 +193,13 @@ export function DreAudiSimuladaTab() {
           accountDetails={rule ? accountDetails : undefined}
           showGrossProfitPct
           revendas={revendas}
-          excludedRevendas={excludedRevendas}
+          excludedRevendas={draftExcludedRevendas}
           onExcludedRevendaChange={handleExcludedRevendaChange}
+          onSaveExcludedRevendas={handleSaveExcludedRevendas}
+          hasUnsavedExcludedRevendas={
+            draftExcludedRevendas.length !== excludedRevendas.length
+            || draftExcludedRevendas.some(id => !excludedRevendas.includes(id))
+          }
           savingExcludedRevendas={savingExcludedRevendas}
           dataSourceLabel="Fonte: Simulação do Gerencial"
         />

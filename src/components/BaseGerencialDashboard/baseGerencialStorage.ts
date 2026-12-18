@@ -354,8 +354,9 @@ export const TIPOS_CONTA_ORDENADOS: TipoContaClassificacao[] = [
 
 export async function loadClassificacoesConta(
   scope: BaseGerencialStorageScope = 'base',
+  options?: { throwOnError?: boolean },
 ): Promise<Record<string, TipoContaClassificacao>> {
-  return (await kvGet<Record<string, TipoContaClassificacao>>(scopedKey(scope, 'classificacoes_conta'))) ?? {};
+  return (await kvGet<Record<string, TipoContaClassificacao>>(scopedKey(scope, 'classificacoes_conta'), options)) ?? {};
 }
 
 export async function saveClassificacoesConta(
@@ -390,8 +391,9 @@ export type BaseGerencialDreRules = Partial<Record<BaseGerencialDreLine, TipoCon
 
 export async function loadRegrasDre(
   scope: BaseGerencialStorageScope = 'base',
+  options?: { throwOnError?: boolean },
 ): Promise<BaseGerencialDreRules> {
-  return (await kvGet<BaseGerencialDreRules>(scopedKey(scope, 'regras_dre'))) ?? {};
+  return (await kvGet<BaseGerencialDreRules>(scopedKey(scope, 'regras_dre'), options)) ?? {};
 }
 
 export async function saveRegrasDre(

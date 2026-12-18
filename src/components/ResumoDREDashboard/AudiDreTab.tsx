@@ -273,6 +273,8 @@ interface AudiDreTabProps {
   revendas?: AudiDreRevendaOption[];
   excludedRevendas?: string[];
   onExcludedRevendaChange?: (revendaId: string, excluded: boolean) => void;
+  onSaveExcludedRevendas?: () => void;
+  hasUnsavedExcludedRevendas?: boolean;
   savingExcludedRevendas?: boolean;
 }
 
@@ -290,6 +292,8 @@ export function AudiDreTab({
   revendas,
   excludedRevendas = [],
   onExcludedRevendaChange,
+  onSaveExcludedRevendas,
+  hasUnsavedExcludedRevendas = false,
   savingExcludedRevendas = false,
 }: AudiDreTabProps) {
   const [data, setData]       = useState<DreAudiRow | null>(null);
@@ -695,9 +699,28 @@ export function AudiDreTab({
               : <span className="text-xs text-slate-500">Nenhuma revenda Audi classificada na Simulação.</span>}
             {savingExcludedRevendas && <span role="status" className="text-xs text-slate-500">Salvando...</span>}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">
-            A seleção vale para todos os períodos. O volume e os ajustes manuais permanecem como cadastrados.
-          </p>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[11px] text-slate-500">
+              A seleção vale para todos os períodos. O volume e os ajustes manuais permanecem como cadastrados.
+            </p>
+            {onSaveExcludedRevendas && (
+              <button
+                type="button"
+                disabled={!hasUnsavedExcludedRevendas || savingExcludedRevendas}
+                onClick={onSaveExcludedRevendas}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  hasUnsavedExcludedRevendas
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'bg-slate-100 text-slate-400'
+                }`}
+              >
+                {savingExcludedRevendas
+                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  : <Save className="h-3.5 w-3.5" />}
+                {savingExcludedRevendas ? 'Salvando...' : 'Salvar exclusões'}
+              </button>
+            )}
+          </div>
         </fieldset>
       )}
 
