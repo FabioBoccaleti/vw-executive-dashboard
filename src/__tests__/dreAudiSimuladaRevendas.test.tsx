@@ -66,12 +66,17 @@ it('refreshes and persists only the selected year and month', async () => {
   const { getByRole } = render(<DreAudiSimuladaTab />);
   await waitFor(() => expect(latestAudiDreProps().revendas).toHaveLength(2));
   const sourceRowsVersion = latestAudiDreProps().sourceRowsVersion ?? 0;
+  const footer = latestAudiDreProps().resumoFooter;
 
   fireEvent.click(getByRole('button', { name: 'Atualizar dados' }));
 
   await waitFor(() => expect(mocks.refreshRows).toHaveBeenCalledWith(2026, 11, [], []));
   await waitFor(() => expect(mocks.loadRevendas).toHaveBeenLastCalledWith({ forceRefresh: true }));
   await waitFor(() => expect(latestAudiDreProps().sourceRowsVersion).toBe(sourceRowsVersion + 1));
+  expect(latestAudiDreProps().resumoFooter).toMatchObject({
+    props: { sourceDataVersion: sourceRowsVersion + 1 },
+  });
+  expect(footer).toMatchObject({ props: { sourceDataVersion: sourceRowsVersion } });
 });
 
 type AudiDreProps = Parameters<typeof AudiDreTab>[0];

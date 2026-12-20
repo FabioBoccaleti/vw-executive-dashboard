@@ -4,7 +4,9 @@ import { ContasSimulacaoAudiTab } from '@/components/EbitdaDashboard/ContasSimul
 
 const mocks = vi.hoisted(() => ({
   saved: [] as string[],
+  savedNatures: {} as Record<string, 'fixa' | 'variavel'>,
   save: vi.fn(async (accounts: string[]) => { mocks.saved = [...accounts]; }),
+  saveNatures: vi.fn(async (natures: Record<string, 'fixa' | 'variavel'>) => { mocks.savedNatures = { ...natures }; }),
 }));
 
 vi.mock('@/components/EbitdaDashboard/ebitdaInfluenciaAudiStorage', () => ({
@@ -12,16 +14,41 @@ vi.mock('@/components/EbitdaDashboard/ebitdaInfluenciaAudiStorage', () => ({
 }));
 vi.mock('@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage', () => ({
   loadSimulatedAudiAccountGroups: vi.fn(async () => [
-    { label: 'Receita Operacional Líquida', accounts: ['Conta 1', 'Conta 2'] },
-    { label: 'Despesas com Pessoal', accounts: ['Conta 1'] },
+    { field: 'receitaOperacionalLiquida', label: 'Receita Operacional Líquida', accounts: ['Conta 1', 'Conta 2'] },
+    { field: 'despPessoal', label: 'Despesas com Pessoal', accounts: ['Conta 1'] },
   ]),
+  loadSimulatedAudiAccountNatures: vi.fn(async () => ({ ...mocks.savedNatures })),
   loadSimulatedAudiExcludedAccounts: vi.fn(async () => [...mocks.saved]),
+  saveSimulatedAudiAccountNatures: mocks.saveNatures,
   saveSimulatedAudiExcludedAccounts: mocks.save,
+  SIMULATED_AUDI_BREAK_EVEN_EXPENSE_FIELDS: [
+    'custoOperacionalReceita',
+    'outrasDespesasOperacionais',
+    'despPessoal',
+    'despServTerceiros',
+    'despOcupacao',
+    'despFuncionamento',
+    'despVendas',
+  ],
 }));
 
 beforeEach(() => {
   mocks.saved = [];
+  mocks.savedNatures = {};
   mocks.save.mockClear();
+  mocks.saveNatures.mockClear();
+});
+
+it('permite classificar custos operacionais como fixos ou variáveis e salva por conta', async () => {
+  render(<ContasSimulacaoAudiTab />);
+  await screen.findByText(/Receita Operacional Líquida/);
+
+  expect(screen.queryByRole('combobox', { name: 'Natureza de Conta 2' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText(/Despesas com Pessoal/));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Natureza de Conta 1' }), { target: { value: 'fixa' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar classificações' }));
+
+  await waitFor(() => expect(mocks.saveNatures).toHaveBeenCalledWith({ 'Conta 1': 'fixa' }));
 });
 afterEach(cleanup);
 

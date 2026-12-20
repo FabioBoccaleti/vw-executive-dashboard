@@ -10,6 +10,7 @@ import {
   loadInfluenciaAudiDF,
   makeInfluenciaAudiOverlay,
 } from './ebitdaInfluenciaAudiStorage';
+import { PontoEquilibrioAudi } from './PontoEquilibrioAudi';
 import {
   computeSimulatedAudiFinanceByDreDepartment,
   detectLatestSimulatedAudiDrePeriod,
@@ -256,6 +257,16 @@ export function DreAudiSimuladaTab() {
           }
           savingExcludedRevendas={savingExcludedRevendas}
           dataSourceLabel="Fonte: Simulação do Gerencial"
+          resumoFooter={
+            <PontoEquilibrioAudi
+              year={year}
+              month={month}
+              sourceDataVersion={rowsRefreshVersion}
+              influenceRule={rule}
+              excludedRevendas={excludedRevendas}
+              excludedAccounts={excludedAccounts}
+            />
+          }
         />
       </div>
     </div>

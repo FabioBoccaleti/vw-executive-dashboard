@@ -12,6 +12,8 @@ import {
 import {
   loadBaseGerencialDreSnapshot,
   processDepartamentoData,
+  type DepartamentoData,
+  type GrupoData,
 } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
 import {
   initializeInfluenciaAudiSimulation,
@@ -20,6 +22,7 @@ import {
 } from '@/components/EbitdaDashboard/ebitdaInfluenciaAudiStorage';
 import type { InfluenciaDFRule } from '@/components/EbitdaDashboard/ebitdaInfluenciaStorage';
 import {
+  calculateSimulatedAudiBreakEven,
   computeSimulatedAudiFinanceByDreDepartment,
   detectLatestSimulatedAudiDrePeriod,
   loadSimulatedAudiDreAccountDetails,
@@ -28,10 +31,15 @@ import {
   loadSimulatedAudiExcludedAccounts,
   loadSimulatedAudiExcludedRevendas,
   loadSimulatedAudiFinancialAccounts,
+  loadSimulatedAudiAccountNatures,
+  loadSimulatedAudiAdminAllocation,
+  loadSimulatedAudiBreakEvenInputs,
   loadSimulatedAudiRevendas,
   refreshSimulatedAudiDreRows,
   saveSimulatedAudiExcludedRevendas,
   saveSimulatedAudiExcludedAccounts,
+  saveSimulatedAudiAccountNatures,
+  saveSimulatedAudiAdminAllocation,
 } from '@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage';
 
 vi.mock('@/lib/kvClient', () => ({
@@ -116,6 +124,103 @@ beforeEach(() => {
 });
 
 describe('Ebitda Simulado Audi', () => {
+  it('calcula o ponto de equilíbrio consolidado sem somar os pontos departamentais', () => {
+    const result = calculateSimulatedAudiBreakEven({
+      novos: { revenue: 1000, otherOperatingRevenue: 0, fixedExpenses: -200, variableExpenses: -300 },
+      usados: { revenue: 500, otherOperatingRevenue: 0, fixedExpenses: -100, variableExpenses: -100 },
+      pecas: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      oficina: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      funilaria: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      adm: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: -100, variableExpenses: -50 },
+    }, {
+      novos: 100,
+      usados: 0,
+      pecas: 0,
+      oficina: 0,
+      funilaria: 0,
+    });
+
+    expect(result.departments.novos.ownBreakEven).toBeCloseTo(200 / 0.7);
+    expect(result.departments.novos.allocatedBreakEven).toBeCloseTo(300 / 0.65);
+    expect(result.departments.usados.ownBreakEven).toBeCloseTo(100 / 0.8);
+    expect(result.generalBreakEven).toBeCloseTo(400 / 0.7);
+    expect(result.allocationComplete).toBe(true);
+    expect(result.generalBreakEven).not.toBeCloseTo(
+      (result.departments.novos.ownBreakEven ?? 0) + (result.departments.usados.ownBreakEven ?? 0),
+    );
+  });
+
+  it('persists account nature and global admin allocation, while incomplete allocation remains unusable', async () => {
+    await saveSimulatedAudiAccountNatures({ '5.1.1': 'fixa', '5.1.2': 'variavel' });
+    await saveSimulatedAudiAdminAllocation({ novos: 60, usados: 40 });
+
+    expect(await loadSimulatedAudiAccountNatures()).toEqual({ '5.1.1': 'fixa', '5.1.2': 'variavel' });
+    expect(await loadSimulatedAudiAdminAllocation()).toEqual({ novos: 60, usados: 40 });
+    const incomplete = calculateSimulatedAudiBreakEven({
+      novos: { revenue: 100, otherOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -20 },
+      usados: { revenue: 100, otherOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -20 },
+      pecas: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      oficina: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      funilaria: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      adm: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -5 },
+    }, await loadSimulatedAudiAdminAllocation());
+
+    expect(incomplete.generalBreakEven).not.toBeNull();
+    expect(incomplete.allocationComplete).toBe(false);
+    expect(incomplete.departments.novos.allocatedBreakEven).toBeNull();
+  });
+
+  it('builds break-even inputs from the simulated DRE groups and requires mapped accounts to be classified', async () => {
+    vi.mocked(loadClassificacoesConta).mockResolvedValue({
+      '1.1 - Receita': 'receita_vendas',
+      '5.1.2 - Salários': 'despesas_pessoal',
+    });
+    vi.mocked(loadRegrasDre).mockResolvedValue({
+      receita_operacional_liquida: ['receita_vendas'],
+      despesas_pessoal: ['despesas_pessoal'],
+    });
+    const emptyGroup = (): GrupoData => ({ contas: [], subtotal: 0 });
+    const groups: DepartamentoData['grupos'] = {
+      receita_vendas: { contas: [{ conta: '1.1 - Receita', valor: 100 }], subtotal: 100 },
+      receitas_operacionais: emptyGroup(),
+      receitas_financeiras: emptyGroup(),
+      outras_receitas_financeiras: emptyGroup(),
+      receitas_nao_operacionais: emptyGroup(),
+      custos_operacionais: emptyGroup(),
+      despesas_pessoal: { contas: [{ conta: '5.1.2 - Salários', valor: -10 }], subtotal: -10 },
+      despesas_servicos_terceiros: emptyGroup(),
+      despesas_ocupacao: emptyGroup(),
+      despesas_funcionamento: emptyGroup(),
+      despesas_vendas: emptyGroup(),
+      amortizacoes_depreciacoes: emptyGroup(),
+      despesas_financeiras: emptyGroup(),
+      outras_despesas_operacionais: emptyGroup(),
+      despesas_financeiras_nao_operacional: emptyGroup(),
+      despesas_nao_operacionais: emptyGroup(),
+      outras_rendas_nao_operacionais: emptyGroup(),
+      provisoes_irpj_cs: emptyGroup(),
+      participacoes: emptyGroup(),
+    };
+    vi.mocked(processDepartamentoData).mockResolvedValue({ grupos: groups, total: 90 });
+
+    const result = await loadSimulatedAudiBreakEvenInputs(
+      2026,
+      1,
+      { '5.1.2': 'fixa' },
+      null,
+    );
+
+    expect(result.departments.novos).toEqual({
+      revenue: 100,
+      otherOperatingRevenue: 0,
+      fixedExpenses: -10,
+      variableExpenses: 0,
+    });
+    expect(result.departments.adm.revenue).toBe(0);
+    expect(result.unclassifiedAccounts).toEqual([]);
+    expect(processDepartamentoData).toHaveBeenCalledTimes(6);
+  });
+
   it('copia a regra do Ebitda Audi uma única vez e salva a regra simulada separadamente', async () => {
     const audiRule: InfluenciaDFRule = {
       targetField: 'despPessoal',

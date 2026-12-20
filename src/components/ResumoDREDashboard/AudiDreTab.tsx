@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, Save, Loader2, RefreshCw, Trash2, Plus, Printer } from 'lucide-react';
 import { toast } from 'sonner';
@@ -278,6 +278,7 @@ interface AudiDreTabProps {
   onSaveExcludedRevendas?: () => void;
   hasUnsavedExcludedRevendas?: boolean;
   savingExcludedRevendas?: boolean;
+  resumoFooter?: ReactNode;
 }
 
 export function AudiDreTab({
@@ -298,6 +299,7 @@ export function AudiDreTab({
   onSaveExcludedRevendas,
   hasUnsavedExcludedRevendas = false,
   savingExcludedRevendas = false,
+  resumoFooter,
 }: AudiDreTabProps) {
   const [data, setData]       = useState<DreAudiRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -732,7 +734,10 @@ export function AudiDreTab({
 
         {/* RESUMO GERAL */}
         {activeSection === 'resumo' && month !== 0 && (
-          <ResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />
+          <>
+            <ResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />
+            {resumoFooter}
+          </>
         )}
         {activeSection === 'resumo' && month === 0 && (
           <div className="flex flex-col gap-4">
@@ -748,7 +753,12 @@ export function AudiDreTab({
                 style={annualView === 'mensal' ? { backgroundColor: '#bb0a30', color: 'white' } : { backgroundColor: '#f1f5f9', color: '#64748b' }}
               >Evolução Mensal</button>
             </div>
-            {annualView === 'anual' && <ResumoTable data={data} deptList={deptList} year={year} month={0} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />}
+            {annualView === 'anual' && (
+              <>
+                <ResumoTable data={data} deptList={deptList} year={year} month={0} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />
+                {resumoFooter}
+              </>
+            )}
             {annualView === 'mensal' && <AudiEvolucaoMensalTable allMonthRows={allMonthRows} year={year} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />}
           </div>
         )}
