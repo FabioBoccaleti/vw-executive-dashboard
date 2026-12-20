@@ -59,7 +59,7 @@ export function EbitdaAudiSimuladaDashboard() {
       <Tabs defaultValue="dre" className="w-full flex flex-col flex-1 min-h-0">
         <TabsList>
           <TabsTrigger value="despesas_financeira">Despesas Financeira</TabsTrigger>
-          <TabsTrigger value="dre">DRE</TabsTrigger>
+          <TabsTrigger value="dre">DRE Real</TabsTrigger>
           <TabsTrigger value="contas">Contas da Simulação</TabsTrigger>
         </TabsList>
         <TabsContent value="despesas_financeira" className="flex flex-col flex-1 min-h-0">

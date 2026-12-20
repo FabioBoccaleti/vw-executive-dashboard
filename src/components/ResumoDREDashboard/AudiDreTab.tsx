@@ -30,6 +30,7 @@ const MONTHS_SHORT = [
   'Jan','Fev','Mar','Abr','Mai','Jun',
   'Jul','Ago','Set','Out','Nov','Dez',
 ];
+const MONTH_NUMBERS = Array.from({ length: 12 }, (_, index) => index + 1);
 
 function fmtNum(v: string): string {
   const n = parseFloat(v.replace(/\./g, '').replace(',', '.'));
@@ -756,8 +757,8 @@ export function AudiDreTab({
         {DEPTS.map(d =>
           activeSection === d.key ? (
             month === 0
-              ? <AudiDeptEvolucaoTable key={d.key} deptKey={d.key} deptLabel={d.label} allMonthRows={allMonthRows} year={year} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />
-              : <DeptTable key={d.key} deptKey={d.key} deptLabel={d.label} deptColor={d.color} dept={data[d.key]} prevDepts={prevData.map(row => row[d.key])} prevPeriods={getYtdPeriods(year, month)} year={year} month={month} onChange={(field, value) => handleCellChange(d.key, field, value)} readOnly={readOnly} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />
+            ? <AudiDeptEvolucaoTable key={d.key} deptKey={d.key} deptLabel={d.label} allMonthRows={allMonthRows} year={year} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} accountDetails={accountDetails} />
+            : <DeptTable key={d.key} deptKey={d.key} deptLabel={d.label} deptColor={d.color} dept={data[d.key]} prevDepts={prevData.map(row => row[d.key])} prevPeriods={getYtdPeriods(year, month)} year={year} month={month} onChange={(field, value) => handleCellChange(d.key, field, value)} readOnly={readOnly} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} accountDetails={accountDetails} />
           ) : null
         )}
 
@@ -1056,6 +1057,7 @@ function DeptTable({
   readOnly,
   ajustada,
   showGrossProfitPct,
+  accountDetails,
 }: {
   deptKey: DeptKey;
   deptLabel: string;
@@ -1069,8 +1071,16 @@ function DeptTable({
   readOnly?: boolean;
   ajustada?: boolean;
   showGrossProfitPct?: boolean;
+  accountDetails?: AudiDreAccountDetailsLoader;
 }) {
   const totalCols = 1 + prevPeriods.length + 1 + 1 + 1; // desc + prev + atual + total + %H
+  const [expandedField, setExpandedField] = useState<keyof DreAudiDept | null>(null);
+  const detailMonths = [...prevPeriods.map(period => period.month), month];
+
+  useEffect(() => {
+    setExpandedField(null);
+  }, [year, month, deptKey]);
+
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
       <div className="px-6 py-3 text-black font-bold flex items-center gap-3 bg-[#bb0a30]">
@@ -1118,6 +1128,11 @@ function DeptTable({
               }
               const isQuant = line.field === 'quant' && idx === 0;
               const isAdmROL = deptKey === 'adm' && line.field === 'receitaOperacionalLiquida';
+              const canExpand = !!accountDetails
+                && ACCOUNT_BACKED_FIELDS.has(line.field)
+                && !line.isTotal
+                && !line.isSubtotal
+                && !line.isPct;
               const rowClass = line.isTotal
                 ? 'text-black font-bold'
                 : line.isSubtotal
@@ -1161,8 +1176,26 @@ function DeptTable({
               }
 
               return (
-                <tr key={idx} className={`border-b border-slate-100 ${rowClass}`} style={line.isTotal ? {backgroundColor:'#bb0a30'} : undefined}>
-                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>{line.label}</td>
+                <Fragment key={idx}>
+                  <tr className={`border-b border-slate-100 ${rowClass}`} style={line.isTotal ? {backgroundColor:'#bb0a30'} : undefined}>
+                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      {canExpand && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedField(current => current === line.field ? null : line.field)}
+                          aria-expanded={expandedField === line.field}
+                          aria-label={`${expandedField === line.field ? 'Recolher' : 'Expandir'} contas de ${line.label}`}
+                          className="rounded p-0.5 text-slate-600 hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                        >
+                          {expandedField === line.field
+                            ? <ChevronDown size={14} aria-hidden="true" />
+                            : <ChevronRight size={14} aria-hidden="true" />}
+                        </button>
+                      )}
+                      <span>{line.label}</span>
+                    </div>
+                  </td>
                   {prevDepts.map((pd, pi) => {
                     const v = pd[line.field];
                     const num = isQuant ? (parseInt(String(v)) || 0) : parseVal(v);
@@ -1196,13 +1229,115 @@ function DeptTable({
                   <td className={`px-3 py-1.5 text-center font-semibold ${line.isTotal ? 'text-black' : 'bg-slate-50 text-black'}`} style={line.isTotal ? {backgroundColor:'#9a0827'} : undefined}>
                     {totalStr}
                   </td>
-                </tr>
+                  </tr>
+                  {canExpand && expandedField === line.field && accountDetails && (
+                    <DepartmentAccountDetailsRows
+                      year={year}
+                      months={detailMonths}
+                      department={deptKey}
+                      field={line.field}
+                      accountDetails={accountDetails}
+                    />
+                  )}
+                </Fragment>
               );
             })}
           </tbody>
         </table>
       </div>
     </div>
+  );
+}
+
+function DepartmentAccountDetailsRows({
+  year,
+  months,
+  department,
+  field,
+  accountDetails,
+}: {
+  year: number;
+  months: number[];
+  department: DeptKey;
+  field: keyof DreAudiDept;
+  accountDetails: AudiDreAccountDetailsLoader;
+}) {
+  const [accounts, setAccounts] = useState<Array<{ account: string; values: number[] }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const monthsKey = months.join(',');
+
+  useEffect(() => {
+    let active = true;
+    const selectedMonths = monthsKey.split(',').map(Number);
+    setAccounts([]);
+    setLoading(true);
+    setError(false);
+
+    Promise.all(selectedMonths.map(selectedMonth =>
+      accountDetails(year, selectedMonth, department, field)
+    ))
+      .then(monthDetails => {
+        if (!active) return;
+        const valuesByAccount = new Map<string, number[]>();
+        monthDetails.forEach((details, monthIndex) => {
+          for (const detail of details) {
+            const values = valuesByAccount.get(detail.account) ?? Array(selectedMonths.length).fill(0);
+            values[monthIndex] += detail.value;
+            valuesByAccount.set(detail.account, values);
+          }
+        });
+        setAccounts([...valuesByAccount]
+          .map(([account, values]) => ({ account, values }))
+          .sort((a, b) => a.account.localeCompare(b.account)));
+      })
+      .catch(cause => {
+        if (!active) return;
+        console.error('Erro ao carregar contas do departamento da DRE:', cause);
+        setError(true);
+        toast.error('Não foi possível carregar o detalhamento das contas.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [year, monthsKey, department, field, accountDetails]);
+
+  const colSpan = months.length + 3;
+  if (loading || error || accounts.length === 0) {
+    return (
+      <tr className="border-b border-slate-200 bg-slate-50">
+        <td colSpan={colSpan} role={error ? 'alert' : loading ? 'status' : undefined} className="px-4 py-2 pl-8 text-sm text-slate-500">
+          {loading ? 'Carregando contas...' : error ? 'Falha ao carregar as contas.' : 'Sem contas associadas.'}
+        </td>
+      </tr>
+    );
+  }
+
+  return (
+    <>
+      {accounts.map(({ account, values }) => {
+        const previousValue = values[values.length - 2] ?? 0;
+        const currentValue = values[values.length - 1] ?? 0;
+        const variation = previousValue === 0
+          ? '—'
+          : `${((currentValue - previousValue) / Math.abs(previousValue) * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'always' })}%`;
+        const total = values.reduce((sum, value) => sum + value, 0);
+        const displayAmount = (value: number) => value === 0 ? '0,00' : formatDreAmount(value);
+
+        return (
+          <tr key={account} className="border-b border-slate-200 bg-slate-50 text-slate-700">
+            <td className="px-4 py-1.5 pl-8 text-left">{account}</td>
+            {values.map((value, index) => (
+              <td key={months[index]} className="px-3 py-1.5 text-center">{displayAmount(value)}</td>
+            ))}
+            <td className="px-2 py-1.5 text-center text-[0.68rem] border-l border-slate-200">{variation}</td>
+            <td className="px-3 py-1.5 text-center font-medium bg-slate-100">{displayAmount(total)}</td>
+          </tr>
+        );
+      })}
+    </>
   );
 }
 
@@ -1493,14 +1628,20 @@ function AudiEvolucaoMensalTable({
   );
 }
 
-function AudiDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada, showGrossProfitPct }: {
-  deptKey: DeptKey; deptLabel: string; allMonthRows: DreAudiRow[]; year: number; ajustada?: boolean; showGrossProfitPct?: boolean;
+function AudiDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada, showGrossProfitPct, accountDetails }: {
+  deptKey: DeptKey; deptLabel: string; allMonthRows: DreAudiRow[]; year: number; ajustada?: boolean; showGrossProfitPct?: boolean; accountDetails?: AudiDreAccountDetailsLoader;
 }) {
   const isAdm = deptKey === 'adm';
+  const [expandedField, setExpandedField] = useState<keyof DreAudiDept | null>(null);
   const annualTotals = Object.fromEntries(DEPT_FIELDS.map(f => [
     f, allMonthRows.reduce((s, row) => s + parseVal(row[deptKey][f]), 0)
   ])) as Record<keyof DreAudiDept, number>;
   const NCOLS = 15;
+
+  useEffect(() => {
+    setExpandedField(null);
+  }, [year, deptKey, allMonthRows, accountDetails]);
+
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
       <div className="bg-[#bb0a30] text-white px-6 py-3">
@@ -1530,14 +1671,37 @@ function AudiDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustad
               );
               const isQuant = line.field === 'quant' && idx === 0;
               const isAdmROL = isAdm && line.field === 'receitaOperacionalLiquida';
+              const canExpand = !!accountDetails
+                && ACCOUNT_BACKED_FIELDS.has(line.field)
+                && !line.isTotal
+                && !line.isSubtotal
+                && !line.isPct;
               const rowClass = line.isTotal ? 'text-black font-bold' : line.isSubtotal ? 'bg-slate-100 font-semibold text-black' : 'hover:bg-slate-50 text-black';
               const lastVal = parseVal(allMonthRows[allMonthRows.length - 1]?.[deptKey]?.[line.field]);
               const prevVal = parseVal(allMonthRows[allMonthRows.length - 2]?.[deptKey]?.[line.field]);
               let varMM = '';
               if (prevVal !== 0 && !isAdmROL) { const pct = ((lastVal - prevVal) / Math.abs(prevVal)) * 100; varMM = (pct >= 0 ? '+' : '') + pct.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%'; }
               return (
-                <tr key={idx} className={`border-b border-slate-100 ${rowClass}`} style={line.isTotal ? { backgroundColor: '#bb0a30', color: 'white' } : undefined}>
-                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>{line.label}</td>
+                <Fragment key={idx}>
+                  <tr className={`border-b border-slate-100 ${rowClass}`} style={line.isTotal ? { backgroundColor: '#bb0a30', color: 'white' } : undefined}>
+                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      {canExpand && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedField(current => current === line.field ? null : line.field)}
+                          aria-expanded={expandedField === line.field}
+                          aria-label={`${expandedField === line.field ? 'Recolher' : 'Expandir'} contas de ${line.label}`}
+                          className="rounded p-0.5 text-slate-600 hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                        >
+                          {expandedField === line.field
+                            ? <ChevronDown size={14} aria-hidden="true" />
+                            : <ChevronRight size={14} aria-hidden="true" />}
+                        </button>
+                      )}
+                      <span>{line.label}</span>
+                    </div>
+                  </td>
                   {allMonthRows.map((row, mi) => {
                     const v = isAdmROL ? 0 : isQuant ? (parseInt(String(row[deptKey][line.field])) || 0) : parseVal(row[deptKey][line.field]);
                     return <td key={mi} className="px-2 py-1.5 text-center">{isAdmROL ? '0,00' : isQuant ? (v > 0 ? v.toString() : '—') : (v !== 0 ? formatDreAmount(v) : '—')}</td>;
@@ -1546,7 +1710,17 @@ function AudiDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustad
                   <td className={`px-3 py-1.5 text-center font-semibold ${line.isTotal ? '' : 'bg-slate-50 text-black'}`} style={line.isTotal ? { backgroundColor: '#9a0827' } : undefined}>
                     {(() => { const v = isAdmROL ? 0 : annualTotals[line.field] ?? 0; return isQuant ? (Math.round(v) > 0 ? Math.round(v).toString() : '—') : (v !== 0 ? formatDreAmount(v) : '—'); })()}
                   </td>
-                </tr>
+                  </tr>
+                  {canExpand && expandedField === line.field && accountDetails && (
+                    <DepartmentAccountDetailsRows
+                      year={year}
+                      months={MONTH_NUMBERS}
+                      department={deptKey}
+                      field={line.field}
+                      accountDetails={accountDetails}
+                    />
+                  )}
+                </Fragment>
               );
             })}
           </tbody>
