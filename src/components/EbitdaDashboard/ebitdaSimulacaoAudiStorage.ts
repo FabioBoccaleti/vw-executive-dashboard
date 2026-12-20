@@ -28,6 +28,22 @@ import { DRE_TARGET_LINES, type DreTargetField, type InfluenciaDFRule } from './
 const SIMULATION_PREFIX = 'basegesim';
 const EXCLUDED_REVENDAS_KEY = 'ebitda:simulacao_audi:excluded_revendas';
 const EXCLUDED_ACCOUNTS_KEY = 'ebitda:simulacao_audi:excluded_accounts';
+const SIMULATED_DRE_CACHE_PREFIX = 'ebitda:simulacao_audi:dre-cache:v1';
+const SIMULATED_FINANCE_CACHE_PREFIX = 'ebitda:simulacao_audi:finance-cache:v1';
+const SIMULATED_REVENDAS_CACHE_KEY = 'ebitda:simulacao_audi:revendas-cache:v1';
+
+function hashSignature(signature: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < signature.length; index += 1) {
+    hash ^= signature.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 const SIMULATED_DRE_DEPARTMENTS = [
   { key: 'novos', dashboardDepartment: 'novos' },
@@ -41,6 +57,13 @@ const SIMULATED_DRE_DEPARTMENTS = [
 export interface SimulatedAudiRevendaOption {
   id: string;
   name: string;
+}
+
+function isSimulatedAudiRevendaOption(value: unknown): value is SimulatedAudiRevendaOption {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && /^\d+$/.test(value.id)
+    && typeof value.name === 'string';
 }
 
 export async function loadSimulatedAudiExcludedRevendas(): Promise<string[]> {
@@ -82,7 +105,19 @@ export async function saveSimulatedAudiExcludedAccounts(accounts: readonly strin
   }
 }
 
-export async function loadSimulatedAudiRevendas(): Promise<SimulatedAudiRevendaOption[]> {
+export async function loadSimulatedAudiRevendas(
+  options: { forceRefresh?: boolean } = {},
+): Promise<SimulatedAudiRevendaOption[]> {
+  if (!options.forceRefresh) {
+    const cached = await kvGet<unknown>(SIMULATED_REVENDAS_CACHE_KEY, { throwOnError: true });
+    if (cached !== null) {
+      if (!Array.isArray(cached) || !cached.every(isSimulatedAudiRevendaOption)) {
+        throw new Error('O cache de revendas do Ebitda Simulado Audi está inválido.');
+      }
+      return cached;
+    }
+  }
+
   const [classifications, importedMonths] = await Promise.all([
     loadClassificacaoRevendas('simulacao'),
     getAllImportedMesesData('simulacao'),
@@ -95,10 +130,14 @@ export async function loadSimulatedAudiRevendas(): Promise<SimulatedAudiRevendaO
     }
   }
 
-  return Object.entries(classifications)
+  const revendas = Object.entries(classifications)
     .filter(([, brand]) => brand === 'audi')
     .map(([id]) => ({ id, name: names.get(id) ?? `Revenda ${id}` }))
     .sort((a, b) => Number(a.id) - Number(b.id));
+  if (!await kvSet(SIMULATED_REVENDAS_CACHE_KEY, revendas)) {
+    throw new Error('Não foi possível salvar o cache de revendas do Ebitda Simulado Audi.');
+  }
+  return revendas;
 }
 
 const SIMULATED_DRE_FIELDS: [keyof DreAudiDept, string][] = [
@@ -191,6 +230,43 @@ export interface SimulatedAudiDreAccountDetail {
   value: number;
 }
 
+interface SimulatedAudiDreCache {
+  version: 1;
+  filterSignature: string;
+  row: DreAudiRow | null;
+  generatedAt: string;
+}
+
+interface SimulatedAudiFinanceCache {
+  version: 1;
+  filterSignature: string;
+  values: Record<'novos' | 'usados' | 'pecas' | 'oficina' | 'funilaria' | 'adm', number>;
+  generatedAt: string;
+}
+
+function isSimulatedAudiDreCache(value: unknown): value is SimulatedAudiDreCache {
+  return isRecord(value)
+    && value.version === 1
+    && typeof value.filterSignature === 'string'
+    && typeof value.generatedAt === 'string'
+    && (value.row === null || isRecord(value.row));
+}
+
+function isSimulatedAudiFinanceCache(value: unknown): value is SimulatedAudiFinanceCache {
+  if (
+    !isRecord(value)
+    || value.version !== 1
+    || typeof value.filterSignature !== 'string'
+    || typeof value.generatedAt !== 'string'
+  ) {
+    return false;
+  }
+  const values = value.values;
+  if (!isRecord(values)) return false;
+  const departments = ['novos', 'usados', 'pecas', 'oficina', 'funilaria', 'adm'] as const;
+  return departments.every(department => Number.isFinite(values[department]));
+}
+
 const DEPARTMENT_TO_STORAGE: Record<SimulatedAudiDreDepartment, DeptoClassificacao> = {
   novos: 'veiculos_novos',
   usados: 'veiculos_usados',
@@ -233,14 +309,56 @@ export async function loadSimulatedAudiDreRows(
   year: number,
   excludedRevendas: readonly string[] = [],
   excludedAccounts: readonly string[] = [],
+  options: { refreshMonth?: number } = {},
 ): Promise<(DreAudiRow | null)[]> {
+  const filters = {
+    excludedRevendas: [...new Set(excludedRevendas)].sort((a, b) => a.localeCompare(b)),
+    excludedAccounts: [...new Set(excludedAccounts)].sort((a, b) => a.localeCompare(b)),
+  };
+  const filterSignature = JSON.stringify(filters);
+  const cacheKey = (month: number) =>
+    `${SIMULATED_DRE_CACHE_PREFIX}:${year}:M${String(month).padStart(2, '0')}:${hashSignature(filterSignature)}`;
+  const refreshMonth = options.refreshMonth;
+  if (refreshMonth !== undefined && (!Number.isInteger(refreshMonth) || refreshMonth < 0 || refreshMonth > 12)) {
+    throw new Error('O período informado para atualizar a DRE simulada é inválido.');
+  }
+
+  const monthsToLoad = new Set<number>();
+  const rows: (DreAudiRow | null)[] = Array(12).fill(null);
+  const cachedMonths = await Promise.all(
+    Array.from({ length: 12 }, async (_, index) => {
+      const month = index + 1;
+      if (refreshMonth === 0 || refreshMonth === month) return { month, cached: null, shouldRefresh: true };
+      return {
+        month,
+        cached: await kvGet<unknown>(cacheKey(month), { throwOnError: true }),
+        shouldRefresh: false,
+      };
+    }),
+  );
+  for (const { month, cached, shouldRefresh } of cachedMonths) {
+    if (shouldRefresh) {
+      monthsToLoad.add(month);
+      continue;
+    }
+    if (cached === null) {
+      monthsToLoad.add(month);
+      continue;
+    }
+    if (!isSimulatedAudiDreCache(cached)) {
+      throw new Error(`O cache da DRE simulada para ${year}/${String(month).padStart(2, '0')} está inválido.`);
+    }
+    if (cached.filterSignature !== filterSignature) {
+      monthsToLoad.add(month);
+      continue;
+    }
+    rows[month - 1] = cached.row;
+  }
+
+  if (monthsToLoad.size === 0) return rows;
+
   const excludedRevendaSet = new Set(excludedRevendas);
   const excludedAccountSet = new Set(excludedAccounts.map(getBaseGerencialAccountId));
-  const importedMonths = await Promise.all(
-    Array.from({ length: 12 }, (_, index) => getBaseGerencialMes(year, index + 1, 'simulacao')),
-  );
-  if (importedMonths.every(month => month === null)) return Array(12).fill(null);
-
   const snapshots = await Promise.all(
     SIMULATED_DRE_DEPARTMENTS.map(async department => ({
       key: department.key,
@@ -251,15 +369,23 @@ export async function loadSimulatedAudiDreRows(
         'simulacao',
         excludedRevendaSet,
         excludedAccountSet,
+        monthsToLoad,
       ),
     })),
   );
 
-  return importedMonths.map((imported, index) => {
-    if (!imported) return null;
-    const monthNumber = index + 1;
-    const row = createEmptyDreAudiRow(year, monthNumber);
+  const rowsToSave: Array<{ month: number; row: DreAudiRow | null }> = [];
+  for (const monthNumber of monthsToLoad) {
+    const hasImportedMonth = snapshots.some(department =>
+      department.snapshot.months.some(month => month.month === monthNumber)
+    );
+    if (!hasImportedMonth) {
+      rows[monthNumber - 1] = null;
+      rowsToSave.push({ month: monthNumber, row: null });
+      continue;
+    }
 
+    const row = createEmptyDreAudiRow(year, monthNumber);
     for (const department of snapshots) {
       const month = department.snapshot.months.find(item => item.month === monthNumber);
       if (!month) continue;
@@ -269,9 +395,31 @@ export async function loadSimulatedAudiDreRows(
         if (value !== undefined) target[field] = String(value);
       }
     }
+    rows[monthNumber - 1] = row;
+    rowsToSave.push({ month: monthNumber, row });
+  }
 
-    return row;
-  });
+  await Promise.all(rowsToSave.map(async ({ month, row }) => {
+    const entry: SimulatedAudiDreCache = {
+      version: 1,
+      filterSignature,
+      row,
+      generatedAt: new Date().toISOString(),
+    };
+    if (!await kvSet(cacheKey(month), entry)) {
+      throw new Error(`Não foi possível salvar o cache da DRE simulada para ${year}/${String(month).padStart(2, '0')}.`);
+    }
+  }));
+  return rows;
+}
+
+export async function refreshSimulatedAudiDreRows(
+  year: number,
+  month: number,
+  excludedRevendas: readonly string[] = [],
+  excludedAccounts: readonly string[] = [],
+): Promise<(DreAudiRow | null)[]> {
+  return loadSimulatedAudiDreRows(year, excludedRevendas, excludedAccounts, { refreshMonth: month });
 }
 
 export async function loadSimulatedAudiDreAccountDetails(
@@ -385,7 +533,29 @@ export async function computeSimulatedAudiFinanceByDreDepartment(
   selectedAccounts?: string[],
   excludedRevendas: readonly string[] = [],
   excludedAccounts: readonly string[] = [],
+  options: { forceRefresh?: boolean } = {},
 ): Promise<Record<'novos' | 'usados' | 'pecas' | 'oficina' | 'funilaria' | 'adm', number>> {
+  const filters = {
+    selectedAccounts: selectedAccounts === undefined
+      ? null
+      : [...new Set(selectedAccounts)].sort((a, b) => a.localeCompare(b)),
+    excludedRevendas: [...new Set(excludedRevendas)].sort((a, b) => a.localeCompare(b)),
+    excludedAccounts: [...new Set(excludedAccounts)].sort((a, b) => a.localeCompare(b)),
+  };
+  const filterSignature = JSON.stringify(filters);
+  const cacheKey =
+    `${SIMULATED_FINANCE_CACHE_PREFIX}:${year}:M${String(month).padStart(2, '0')}:${hashSignature(filterSignature)}`;
+
+  if (!options.forceRefresh) {
+    const cached = await kvGet<unknown>(cacheKey, { throwOnError: true });
+    if (cached !== null) {
+      if (!isSimulatedAudiFinanceCache(cached)) {
+        throw new Error(`O cache das despesas financeiras simuladas para ${year}/${String(month).padStart(2, '0')} está inválido.`);
+      }
+      if (cached.filterSignature === filterSignature) return cached.values;
+    }
+  }
+
   const result = { novos: 0, usados: 0, pecas: 0, oficina: 0, funilaria: 0, adm: 0 };
   const excludedRevendaSet = new Set(excludedRevendas);
   const departments = await Promise.all(
@@ -412,6 +582,15 @@ export async function computeSimulatedAudiFinanceByDreDepartment(
     );
   }
 
+  const cache: SimulatedAudiFinanceCache = {
+    version: 1,
+    filterSignature,
+    values: result,
+    generatedAt: new Date().toISOString(),
+  };
+  if (!await kvSet(cacheKey, cache)) {
+    throw new Error(`Não foi possível salvar o cache financeiro simulado para ${year}/${String(month).padStart(2, '0')}.`);
+  }
   return result;
 }
 

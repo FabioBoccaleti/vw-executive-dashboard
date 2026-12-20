@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { AudiDreTab } from '@/components/ResumoDREDashboard/AudiDreTab';
 import { DreAudiSimuladaTab } from '@/components/EbitdaDashboard/DreAudiSimuladaTab';
 
@@ -7,6 +7,11 @@ const mocks = vi.hoisted(() => ({
   savedExcludedRevendas: [] as string[],
   savedExcludedAccounts: [] as string[],
   loadRows: vi.fn(async () => Array(12).fill(null)),
+  refreshRows: vi.fn(async () => Array(12).fill(null)),
+  loadRevendas: vi.fn(async () => [
+    { id: '4', name: 'SORANA AUDI' },
+    { id: '5', name: 'SORANA PINHEIROS' },
+  ]),
   saveExcludedRevendas: vi.fn(async (revendas: string[]) => {
     mocks.savedExcludedRevendas = [...revendas];
   }),
@@ -31,10 +36,8 @@ vi.mock('@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage', () => ({
   loadSimulatedAudiExcludedRevendas: mocks.loadExcludedRevendas,
   loadSimulatedAudiDreAccountDetails: vi.fn(async () => []),
   loadSimulatedAudiDreRows: mocks.loadRows,
-  loadSimulatedAudiRevendas: vi.fn(async () => [
-    { id: '4', name: 'SORANA AUDI' },
-    { id: '5', name: 'SORANA PINHEIROS' },
-  ]),
+  refreshSimulatedAudiDreRows: mocks.refreshRows,
+  loadSimulatedAudiRevendas: mocks.loadRevendas,
   saveSimulatedAudiExcludedRevendas: mocks.saveExcludedRevendas,
 }));
 
@@ -45,6 +48,8 @@ beforeEach(() => {
   mocks.savedExcludedAccounts = [];
   vi.mocked(AudiDreTab).mockClear();
   mocks.loadRows.mockClear();
+  mocks.refreshRows.mockClear();
+  mocks.loadRevendas.mockClear();
   mocks.saveExcludedRevendas.mockClear();
   mocks.loadExcludedRevendas.mockClear();
 });
@@ -55,6 +60,18 @@ it('loads the saved account exclusions into the DRE source', async () => {
   await waitFor(() => expect(latestAudiDreProps().revendas).toHaveLength(2));
   await act(async () => { await latestAudiDreProps().sourceRows?.(2026); });
   expect(mocks.loadRows).toHaveBeenLastCalledWith(2026, [], ['Conta 1']);
+});
+
+it('refreshes and persists only the selected year and month', async () => {
+  const { getByRole } = render(<DreAudiSimuladaTab />);
+  await waitFor(() => expect(latestAudiDreProps().revendas).toHaveLength(2));
+  const sourceRowsVersion = latestAudiDreProps().sourceRowsVersion ?? 0;
+
+  fireEvent.click(getByRole('button', { name: 'Atualizar dados' }));
+
+  await waitFor(() => expect(mocks.refreshRows).toHaveBeenCalledWith(2026, 11, [], []));
+  await waitFor(() => expect(mocks.loadRevendas).toHaveBeenLastCalledWith({ forceRefresh: true }));
+  await waitFor(() => expect(latestAudiDreProps().sourceRowsVersion).toBe(sourceRowsVersion + 1));
 });
 
 type AudiDreProps = Parameters<typeof AudiDreTab>[0];

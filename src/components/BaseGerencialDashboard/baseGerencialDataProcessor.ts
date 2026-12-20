@@ -817,6 +817,7 @@ export async function loadBaseGerencialDreSnapshot(
   scope: BaseGerencialStorageScope = 'base',
   excludedRevendas?: ReadonlySet<string>,
   excludedAccounts?: ReadonlySet<string>,
+  selectedMonths?: ReadonlySet<number>,
 ): Promise<BaseGerencialDreSnapshot> {
   const storageDepartment = DASHBOARD_DEPARTMENT_TO_STORAGE[dashboardDepartment];
   if (storageDepartment === undefined) return { months: [] };
@@ -824,16 +825,19 @@ export async function loadBaseGerencialDreSnapshot(
     ? new Set([...excludedAccounts].map(getBaseGerencialAccountId))
     : undefined;
 
+  const monthNumbers = selectedMonths
+    ? [...selectedMonths].sort((a, b) => a - b)
+    : Array.from({ length: 12 }, (_, index) => index + 1);
   const [rules, operationalData, importedMonths, adjustments] = await Promise.all([
     loadRegrasDre(scope),
     loadAllDadosOperacionais(scope),
-    Promise.all(Array.from({ length: 12 }, (_, index) => getBaseGerencialMes(year, index + 1, scope))),
+    Promise.all(monthNumbers.map(month => getBaseGerencialMes(year, month, scope))),
     loadBaseGerencialDreAdjustments(scope),
   ]);
 
   const months = await Promise.all(importedMonths.map(async (monthData, index) => {
     if (!monthData) return null;
-    const month = index + 1;
+    const month = monthNumbers[index];
     const data = storageDepartment === null
       ? await processConsolidadoData(marca, year, month, scope, excludedRevendas)
       : await processDepartamentoData(marca, storageDepartment, year, month, scope, excludedRevendas);

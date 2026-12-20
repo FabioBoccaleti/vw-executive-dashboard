@@ -267,6 +267,7 @@ interface AudiDreTabProps {
   overlay?: (row: DreAudiRow, year: number, month: number) => Promise<DreAudiRow>;
   ajustada?: boolean;
   sourceRows?: (year: number) => Promise<(DreAudiRow | null)[]>;
+  sourceRowsVersion?: number;
   dataSourceLabel?: string;
   accountDetails?: AudiDreAccountDetailsLoader;
   showGrossProfitPct?: boolean;
@@ -286,6 +287,7 @@ export function AudiDreTab({
   overlay,
   ajustada,
   sourceRows,
+  sourceRowsVersion,
   dataSourceLabel,
   accountDetails,
   showGrossProfitPct,
@@ -505,7 +507,7 @@ export function AudiDreTab({
       }
       setLoading(false);
     });
-  }, [year, month, overlay, sourceRows]);
+  }, [year, month, overlay, sourceRows, sourceRowsVersion]);
 
   // ── Save ─────────────────────────────────────────────────────────────────────────
   const handleSave = useCallback(async () => {

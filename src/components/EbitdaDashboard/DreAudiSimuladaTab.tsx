@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { RefreshCw } from 'lucide-react';
 import {
   AudiDreTab,
   type AudiDreAccountDetailsLoader,
@@ -17,6 +18,7 @@ import {
   loadSimulatedAudiDreAccountDetails,
   loadSimulatedAudiDreRows,
   loadSimulatedAudiRevendas,
+  refreshSimulatedAudiDreRows,
   saveSimulatedAudiExcludedRevendas,
 } from './ebitdaSimulacaoAudiStorage';
 import type { InfluenciaDFRule } from './ebitdaInfluenciaStorage';
@@ -43,6 +45,8 @@ export function DreAudiSimuladaTab() {
   const [settingsReady, setSettingsReady] = useState(false);
   const [settingsError, setSettingsError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [rowsRefreshVersion, setRowsRefreshVersion] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -106,6 +110,46 @@ export function DreAudiSimuladaTab() {
       setSavingExcludedRevendas(false);
     }
   }
+
+  const handleRefreshData = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      const monthsToRefresh = month === 0
+        ? Array.from({ length: 12 }, (_, index) => index + 1)
+        : [month];
+      const financeRefreshes = rule?.targetField
+        && (rule.selectedContas === undefined || rule.selectedContas.length > 0)
+        ? monthsToRefresh.map(selectedMonth =>
+            computeSimulatedAudiFinanceByDreDepartment(
+              year,
+              selectedMonth,
+              rule.selectedContas,
+              excludedRevendas,
+              excludedAccounts,
+              { forceRefresh: true },
+            )
+          )
+        : [];
+      const [updatedRevendas] = await Promise.all([
+        loadSimulatedAudiRevendas({ forceRefresh: true }),
+        Promise.all([
+          refreshSimulatedAudiDreRows(year, month, excludedRevendas, excludedAccounts),
+          ...financeRefreshes,
+        ]),
+      ]);
+      setRevendas(updatedRevendas);
+      setRowsRefreshVersion(current => current + 1);
+      toast.success(month === 0
+        ? `DRE de ${year} atualizada e salva.`
+        : `DRE de ${MONTHS_LABEL[month - 1]} de ${year} atualizada e salva.`);
+    } catch (error) {
+      console.error('Erro ao atualizar os dados da DRE do Ebitda Simulado da Audi:', error);
+      toast.error('Não foi possível atualizar os dados da Simulação do Gerencial.');
+    } finally {
+      setRefreshing(false);
+    }
+  }, [year, month, excludedRevendas, excludedAccounts, refreshing, rule]);
 
   const sourceRows = useCallback(
     (selectedYear: number) => loadSimulatedAudiDreRows(selectedYear, excludedRevendas, excludedAccounts),
@@ -172,6 +216,15 @@ export function DreAudiSimuladaTab() {
           <option value={0}>Ano Completo</option>
           {MONTHS_LABEL.map((label, index) => <option key={index + 1} value={index + 1}>{label}</option>)}
         </select>
+        <button
+          type="button"
+          onClick={() => void handleRefreshData()}
+          disabled={refreshing}
+          className="ml-auto inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          {refreshing ? 'Atualizando...' : 'Atualizar dados'}
+        </button>
       </div>
 
       {!hasImportedPeriod && (
@@ -190,6 +243,7 @@ export function DreAudiSimuladaTab() {
           overlay={overlay}
           ajustada={!!rule}
           sourceRows={sourceRows}
+          sourceRowsVersion={rowsRefreshVersion}
           accountDetails={rule ? accountDetails : undefined}
           showGrossProfitPct
           revendas={revendas}

@@ -29,6 +29,7 @@ import {
   loadSimulatedAudiExcludedRevendas,
   loadSimulatedAudiFinancialAccounts,
   loadSimulatedAudiRevendas,
+  refreshSimulatedAudiDreRows,
   saveSimulatedAudiExcludedRevendas,
   saveSimulatedAudiExcludedAccounts,
 } from '@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage';
@@ -147,7 +148,6 @@ describe('Ebitda Simulado Audi', () => {
     expect(rows[0]?.novos.quant).toBe('42');
     expect(rows[0]?.novos.receitaOperacionalLiquida).toBe('100');
     expect(rows[1]).toBeNull();
-    expect(getBaseGerencialMes).toHaveBeenCalledTimes(12);
     expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith(
       'audi',
       2026,
@@ -155,8 +155,32 @@ describe('Ebitda Simulado Audi', () => {
       'simulacao',
       new Set(['4']),
       new Set(),
+      new Set(Array.from({ length: 12 }, (_, index) => index + 1)),
     );
     expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledTimes(6);
+  });
+
+  it('reuses saved DRE rows on entry and refreshes only the selected month', async () => {
+    const firstLoad = await loadSimulatedAudiDreRows(2026);
+    expect(firstLoad[0]?.novos.quant).toBe('42');
+    vi.mocked(loadBaseGerencialDreSnapshot).mockClear();
+
+    const cachedLoad = await loadSimulatedAudiDreRows(2026);
+    expect(cachedLoad).toEqual(firstLoad);
+    expect(loadBaseGerencialDreSnapshot).not.toHaveBeenCalled();
+
+    const refreshedRows = await refreshSimulatedAudiDreRows(2026, 1);
+    expect(refreshedRows[0]?.novos.quant).toBe('42');
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledTimes(6);
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith(
+      'audi',
+      2026,
+      'novos',
+      'simulacao',
+      new Set(),
+      new Set(),
+      new Set([1]),
+    );
   });
 
   it('detecta períodos somente no namespace simulado e filtra contas financeiras simuladas', async () => {
@@ -183,6 +207,18 @@ describe('Ebitda Simulado Audi', () => {
     });
     expect(processDepartamentoData).toHaveBeenCalledTimes(7);
     expect(vi.mocked(processDepartamentoData).mock.calls.every(call => call[4] === 'simulacao')).toBe(true);
+  });
+
+  it('reuses saved financial calculations and recomputes them on forced refresh', async () => {
+    const first = await computeSimulatedAudiFinanceByDreDepartment(2026, 1, ['5.1.1']);
+    vi.mocked(processDepartamentoData).mockClear();
+
+    const cached = await computeSimulatedAudiFinanceByDreDepartment(2026, 1, ['5.1.1']);
+    expect(cached).toEqual(first);
+    expect(processDepartamentoData).not.toHaveBeenCalled();
+
+    await computeSimulatedAudiFinanceByDreDepartment(2026, 1, ['5.1.1'], [], [], { forceRefresh: true });
+    expect(processDepartamentoData).toHaveBeenCalledTimes(7);
   });
 
   it('detalha contas da regra simulada e inclui ajustes e influência selecionada', async () => {
@@ -296,8 +332,14 @@ describe('Ebitda Simulado Audi', () => {
       { id: '4', name: 'SORANA AUDI' },
       { id: '5', name: 'SORANA PINHEIROS FARMA' },
     ]);
-    expect(loadClassificacaoRevendas).toHaveBeenCalledWith('simulacao');
     expect(getAllImportedMesesData).toHaveBeenCalledWith('simulacao');
+    vi.mocked(getAllImportedMesesData).mockClear();
+    expect(await loadSimulatedAudiRevendas()).toEqual([
+      { id: '4', name: 'SORANA AUDI' },
+      { id: '5', name: 'SORANA PINHEIROS FARMA' },
+    ]);
+    expect(getAllImportedMesesData).not.toHaveBeenCalled();
+    expect(loadClassificacaoRevendas).toHaveBeenCalledWith('simulacao');
   });
 
   it('salva contas excluídas separadamente e lista contas por linha incluindo influência financeira', async () => {
