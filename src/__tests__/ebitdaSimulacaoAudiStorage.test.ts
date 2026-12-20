@@ -25,6 +25,7 @@ import {
   calculateSimulatedAudiBreakEven,
   computeSimulatedAudiFinanceByDreDepartment,
   detectLatestSimulatedAudiDrePeriod,
+  initializeSimulatedAudiAccountNatures,
   loadSimulatedAudiDreAccountDetails,
   loadSimulatedAudiDreRows,
   loadSimulatedAudiAccountGroups,
@@ -34,12 +35,14 @@ import {
   loadSimulatedAudiAccountNatures,
   loadSimulatedAudiAdminAllocation,
   loadSimulatedAudiBreakEvenInputs,
+  loadSimulatedAudiBreakEvenInclusions,
   loadSimulatedAudiRevendas,
   refreshSimulatedAudiDreRows,
   saveSimulatedAudiExcludedRevendas,
   saveSimulatedAudiExcludedAccounts,
   saveSimulatedAudiAccountNatures,
   saveSimulatedAudiAdminAllocation,
+  saveSimulatedAudiBreakEvenInclusions,
 } from '@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage';
 
 vi.mock('@/lib/kvClient', () => ({
@@ -126,12 +129,12 @@ beforeEach(() => {
 describe('Ebitda Simulado Audi', () => {
   it('calcula o ponto de equilíbrio consolidado sem somar os pontos departamentais', () => {
     const result = calculateSimulatedAudiBreakEven({
-      novos: { revenue: 1000, otherOperatingRevenue: 0, fixedExpenses: -200, variableExpenses: -300 },
-      usados: { revenue: 500, otherOperatingRevenue: 0, fixedExpenses: -100, variableExpenses: -100 },
-      pecas: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
-      oficina: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
-      funilaria: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
-      adm: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: -100, variableExpenses: -50 },
+      novos: { revenue: 1000, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -200, variableExpenses: -300 },
+      usados: { revenue: 500, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -100, variableExpenses: -100 },
+      pecas: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      oficina: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      funilaria: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      adm: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -100, variableExpenses: -50 },
     }, {
       novos: 100,
       usados: 0,
@@ -150,6 +153,19 @@ describe('Ebitda Simulado Audi', () => {
     );
   });
 
+  it('aplica receitas operacionais fixas e variáveis conforme a classificação da conta', () => {
+    const result = calculateSimulatedAudiBreakEven({
+      novos: { revenue: 1000, variableOperatingRevenue: 100, fixedOperatingRevenue: 50, fixedExpenses: -200, variableExpenses: -300 },
+      usados: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      pecas: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      oficina: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      funilaria: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      adm: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+    }, {});
+
+    expect(result.departments.novos.ownBreakEven).toBeCloseTo(150 / 0.8);
+  });
+
   it('persists account nature and global admin allocation, while incomplete allocation remains unusable', async () => {
     await saveSimulatedAudiAccountNatures({ '5.1.1': 'fixa', '5.1.2': 'variavel' });
     await saveSimulatedAudiAdminAllocation({ novos: 60, usados: 40 });
@@ -157,17 +173,55 @@ describe('Ebitda Simulado Audi', () => {
     expect(await loadSimulatedAudiAccountNatures()).toEqual({ '5.1.1': 'fixa', '5.1.2': 'variavel' });
     expect(await loadSimulatedAudiAdminAllocation()).toEqual({ novos: 60, usados: 40 });
     const incomplete = calculateSimulatedAudiBreakEven({
-      novos: { revenue: 100, otherOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -20 },
-      usados: { revenue: 100, otherOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -20 },
-      pecas: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
-      oficina: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
-      funilaria: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
-      adm: { revenue: 0, otherOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -5 },
+      novos: { revenue: 100, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -20 },
+      usados: { revenue: 100, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -20 },
+      pecas: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      oficina: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      funilaria: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      adm: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -5 },
     }, await loadSimulatedAudiAdminAllocation());
 
     expect(incomplete.generalBreakEven).not.toBeNull();
     expect(incomplete.allocationComplete).toBe(false);
     expect(incomplete.departments.novos.allocatedBreakEven).toBeNull();
+  });
+
+  it('seeds only missing account natures and persists group inclusion defaults and edits', async () => {
+    vi.mocked(loadClassificacoesConta).mockResolvedValue({
+      '3.1.1 - Custo': 'custos_operacionais',
+      '4.1.1 - Outras receitas': 'receitas_operacionais',
+      '5.1.2 - Salários': 'despesas_pessoal',
+    });
+    vi.mocked(loadRegrasDre).mockResolvedValue({
+      custo_operacional_receita: ['custos_operacionais'],
+      outras_receitas_operacionais: ['receitas_operacionais'],
+      despesas_pessoal: ['despesas_pessoal'],
+    });
+
+    expect(await initializeSimulatedAudiAccountNatures(null)).toEqual({
+      '3.1.1': 'variavel',
+      '4.1.1': 'variavel',
+      '5.1.2': 'fixa',
+    });
+    await saveSimulatedAudiAccountNatures({
+      '3.1.1': 'variavel',
+      '4.1.1': 'variavel',
+      '5.1.2': 'variavel',
+    });
+    expect(await initializeSimulatedAudiAccountNatures(null)).toEqual({
+      '3.1.1': 'variavel',
+      '4.1.1': 'variavel',
+      '5.1.2': 'variavel',
+    });
+
+    const defaults = await loadSimulatedAudiBreakEvenInclusions();
+    expect(defaults.custoOperacionalReceita).toBe(true);
+    expect(defaults.outrasReceitasOperacionais).toBe(true);
+    expect(defaults.amortizacoesDepreciacoes).toBe(false);
+    expect(defaults.outrasReceitasFinanceiras).toBe(false);
+    expect(defaults.despFinanceirasNaoOperacional).toBe(false);
+    await saveSimulatedAudiBreakEvenInclusions({ ...defaults, amortizacoesDepreciacoes: true });
+    expect((await loadSimulatedAudiBreakEvenInclusions()).amortizacoesDepreciacoes).toBe(true);
   });
 
   it('builds break-even inputs from the simulated DRE groups and requires mapped accounts to be classified', async () => {
@@ -207,18 +261,31 @@ describe('Ebitda Simulado Audi', () => {
       2026,
       1,
       { '5.1.2': 'fixa' },
+      await loadSimulatedAudiBreakEvenInclusions(),
       null,
     );
 
     expect(result.departments.novos).toEqual({
       revenue: 100,
-      otherOperatingRevenue: 0,
+      variableOperatingRevenue: 0,
+      fixedOperatingRevenue: 0,
       fixedExpenses: -10,
       variableExpenses: 0,
     });
     expect(result.departments.adm.revenue).toBe(0);
     expect(result.unclassifiedAccounts).toEqual([]);
     expect(processDepartamentoData).toHaveBeenCalledTimes(6);
+
+    const exclusions = await loadSimulatedAudiBreakEvenInclusions();
+    const withoutPersonnel = await loadSimulatedAudiBreakEvenInputs(
+      2026,
+      1,
+      { '5.1.2': 'fixa' },
+      { ...exclusions, despPessoal: false },
+      null,
+    );
+    expect(withoutPersonnel.departments.novos.fixedExpenses).toBe(0);
+    expect(withoutPersonnel.unclassifiedAccounts).toEqual([]);
   });
 
   it('copia a regra do Ebitda Audi uma única vez e salva a regra simulada separadamente', async () => {

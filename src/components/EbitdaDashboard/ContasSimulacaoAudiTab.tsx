@@ -3,17 +3,17 @@ import { toast } from 'sonner';
 import { getBaseGerencialAccountId } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
 import { loadInfluenciaAudiDF } from './ebitdaInfluenciaAudiStorage';
 import {
-  loadSimulatedAudiAccountNatures,
+  initializeSimulatedAudiAccountNatures,
   loadSimulatedAudiAccountGroups,
   loadSimulatedAudiExcludedAccounts,
   saveSimulatedAudiAccountNatures,
   saveSimulatedAudiExcludedAccounts,
-  SIMULATED_AUDI_BREAK_EVEN_EXPENSE_FIELDS,
+  SIMULATED_AUDI_BREAK_EVEN_GROUPS,
   type SimulatedAudiAccountNature,
 } from './ebitdaSimulacaoAudiStorage';
 
 type AccountGroup = Awaited<ReturnType<typeof loadSimulatedAudiAccountGroups>>[number];
-const BREAK_EVEN_EXPENSE_FIELDS = new Set<string>(SIMULATED_AUDI_BREAK_EVEN_EXPENSE_FIELDS);
+const CLASSIFIABLE_FIELDS = new Set<string>(SIMULATED_AUDI_BREAK_EVEN_GROUPS.map(group => group.field));
 
 export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
   const [groups, setGroups] = useState<AccountGroup[]>([]);
@@ -35,10 +35,12 @@ export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
     Promise.all([
       loadInfluenciaAudiDF('simulacao', { throwOnError: true }),
       loadSimulatedAudiExcludedAccounts(),
-      loadSimulatedAudiAccountNatures(),
     ])
-      .then(async ([rule, excluded, natures]) => {
-        const accountGroups = await loadSimulatedAudiAccountGroups(rule);
+      .then(async ([rule, excluded]) => {
+        const [accountGroups, natures] = await Promise.all([
+          loadSimulatedAudiAccountGroups(rule),
+          initializeSimulatedAudiAccountNatures(rule),
+        ]);
         if (!active) return;
         setGroups(accountGroups);
         setSaved(excluded);
@@ -77,7 +79,7 @@ export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
   const excludedIds = new Set(draft.map(getBaseGerencialAccountId));
   const unclassifiedCount = [...new Set(
     groups
-      .filter(group => BREAK_EVEN_EXPENSE_FIELDS.has(group.field))
+      .filter(group => CLASSIFIABLE_FIELDS.has(group.field))
       .flatMap(group => group.accounts.map(getBaseGerencialAccountId)),
   )].filter(account => !excludedIds.has(account) && !draftNatures[account]).length;
 
@@ -151,7 +153,7 @@ export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
         Volume de vendas e ajustes manuais não são alterados.
       </p>
       <p className="mt-1 text-xs text-slate-600">
-        Para o Ponto de Equilíbrio, classifique cada custo e despesa operacional como fixa ou variável. Contas de receita e não operacionais não precisam dessa classificação.
+        As naturezas padrão das contas para o Ponto de Equilíbrio são preenchidas automaticamente; você pode alterá-las e salvá-las. A Receita Operacional Líquida continua sendo a base de vendas.
       </p>
       <div className="my-4 flex flex-wrap items-center gap-3">
         <input
@@ -205,7 +207,7 @@ export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
                     />
                     <span>{account}</span>
                   </label>
-                  {BREAK_EVEN_EXPENSE_FIELDS.has(group.field ?? '') && (
+                  {CLASSIFIABLE_FIELDS.has(group.field ?? '') && (
                     <select
                       aria-label={`Natureza de ${account}`}
                       value={draftNatures[getBaseGerencialAccountId(account)] ?? ''}

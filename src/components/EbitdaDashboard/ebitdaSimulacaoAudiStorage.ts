@@ -30,6 +30,7 @@ const EXCLUDED_REVENDAS_KEY = 'ebitda:simulacao_audi:excluded_revendas';
 const EXCLUDED_ACCOUNTS_KEY = 'ebitda:simulacao_audi:excluded_accounts';
 const ACCOUNT_NATURES_KEY = 'ebitda:simulacao_audi:account_natures:v1';
 const ADMIN_ALLOCATION_KEY = 'ebitda:simulacao_audi:admin_allocation:v1';
+const BREAK_EVEN_INCLUSIONS_KEY = 'ebitda:simulacao_audi:break_even_inclusions:v1';
 const SIMULATED_DRE_CACHE_PREFIX = 'ebitda:simulacao_audi:dre-cache:v1';
 const SIMULATED_FINANCE_CACHE_PREFIX = 'ebitda:simulacao_audi:finance-cache:v1';
 const SIMULATED_REVENDAS_CACHE_KEY = 'ebitda:simulacao_audi:revendas-cache:v1';
@@ -113,19 +114,40 @@ export type SimulatedAudiBreakEvenDepartment = Exclude<SimulatedAudiDreDepartmen
 
 export type SimulatedAudiAdminAllocation = Partial<Record<SimulatedAudiBreakEvenDepartment, number>>;
 
-export const SIMULATED_AUDI_BREAK_EVEN_EXPENSE_FIELDS = [
-  'custoOperacionalReceita',
-  'outrasDespesasOperacionais',
-  'despPessoal',
-  'despServTerceiros',
-  'despOcupacao',
-  'despFuncionamento',
-  'despVendas',
-] as const;
+export const SIMULATED_AUDI_BREAK_EVEN_GROUPS = [
+  { field: 'custoOperacionalReceita', label: '(-) Custo Operacional da Receita', defaultNature: 'variavel', includedByDefault: true },
+  { field: 'outrasReceitasOperacionais', label: 'Outras Receitas Operacionais', defaultNature: 'variavel', includedByDefault: true },
+  { field: 'outrasDespesasOperacionais', label: '(-) Outras Despesas Operacionais', defaultNature: 'variavel', includedByDefault: true },
+  { field: 'despPessoal', label: '(-) Despesas c/ Pessoal', defaultNature: 'fixa', includedByDefault: true },
+  { field: 'despServTerceiros', label: '(-) Despesas c/ Serv. de Terceiros', defaultNature: 'fixa', includedByDefault: true },
+  { field: 'despOcupacao', label: '(-) Despesas c/ Ocupação', defaultNature: 'fixa', includedByDefault: true },
+  { field: 'despFuncionamento', label: '(-) Despesas c/ Funcionamento', defaultNature: 'fixa', includedByDefault: true },
+  { field: 'despVendas', label: '(-) Despesas c/ Vendas', defaultNature: 'fixa', includedByDefault: true },
+  { field: 'amortizacoesDepreciacoes', label: 'Amortizações e Depreciações', defaultNature: 'fixa', includedByDefault: false },
+  { field: 'outrasReceitasFinanceiras', label: 'Outras Receitas Financeiras', defaultNature: 'fixa', includedByDefault: false },
+  { field: 'despFinanceirasNaoOperacional', label: '(-) Despesas Financeiras Não Operacional', defaultNature: 'fixa', includedByDefault: false },
+] as const satisfies readonly {
+  field: DreTargetField;
+  label: string;
+  defaultNature: SimulatedAudiAccountNature;
+  includedByDefault: boolean;
+}[];
+
+export type SimulatedAudiBreakEvenField = (typeof SIMULATED_AUDI_BREAK_EVEN_GROUPS)[number]['field'];
+export type SimulatedAudiBreakEvenInclusions = Record<SimulatedAudiBreakEvenField, boolean>;
+
+function getDefaultBreakEvenInclusions(): SimulatedAudiBreakEvenInclusions {
+  const defaults = {} as SimulatedAudiBreakEvenInclusions;
+  for (const group of SIMULATED_AUDI_BREAK_EVEN_GROUPS) {
+    defaults[group.field] = group.includedByDefault;
+  }
+  return defaults;
+}
 
 export interface SimulatedAudiBreakEvenDepartmentInput {
   revenue: number;
-  otherOperatingRevenue: number;
+  variableOperatingRevenue: number;
+  fixedOperatingRevenue: number;
   fixedExpenses: number;
   variableExpenses: number;
 }
@@ -167,22 +189,22 @@ export function calculateSimulatedAudiBreakEven(
 
   for (const department of SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS) {
     const values = input[department];
-    const ownFixedExpenses = Math.max(0, -values.fixedExpenses);
-    const ownContributionMargin = values.revenue + values.otherOperatingRevenue + values.variableExpenses;
+    const ownFixedExpenses = Math.max(0, -(values.fixedExpenses + values.fixedOperatingRevenue));
+    const ownContributionMargin = values.revenue + values.variableOperatingRevenue + values.variableExpenses;
     const ownMarginRate = values.revenue > 0 ? ownContributionMargin / values.revenue : 0;
     departmentResults[department] = {
       ownBreakEven: ownMarginRate > 0 ? ownFixedExpenses / ownMarginRate : null,
       allocatedBreakEven: null,
     };
     totalRevenue += values.revenue;
-    totalOtherOperatingRevenue += values.otherOperatingRevenue;
-    totalFixedExpenses += values.fixedExpenses;
+    totalOtherOperatingRevenue += values.variableOperatingRevenue;
+    totalFixedExpenses += values.fixedExpenses + values.fixedOperatingRevenue;
     totalVariableExpenses += values.variableExpenses;
   }
 
   const admin = input.adm;
-  totalOtherOperatingRevenue += admin.otherOperatingRevenue;
-  totalFixedExpenses += admin.fixedExpenses;
+  totalOtherOperatingRevenue += admin.variableOperatingRevenue;
+  totalFixedExpenses += admin.fixedExpenses + admin.fixedOperatingRevenue;
   totalVariableExpenses += admin.variableExpenses;
   const generalContributionMargin = totalRevenue + totalOtherOperatingRevenue + totalVariableExpenses;
   const generalMarginRate = totalRevenue > 0 ? generalContributionMargin / totalRevenue : 0;
@@ -194,10 +216,12 @@ export function calculateSimulatedAudiBreakEven(
     for (const department of SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS) {
       const values = input[department];
       const share = (allocation[department] ?? 0) / 100;
-      const allocatedFixedExpenses = Math.max(0, -values.fixedExpenses) + Math.max(0, -admin.fixedExpenses) * share;
+      const allocatedFixedExpenses = Math.max(0, -(values.fixedExpenses + values.fixedOperatingRevenue))
+        + Math.max(0, -(admin.fixedExpenses + admin.fixedOperatingRevenue)) * share;
       const contributionMargin = values.revenue
-        + values.otherOperatingRevenue
+        + values.variableOperatingRevenue
         + values.variableExpenses
+        + admin.variableOperatingRevenue * share
         + admin.variableExpenses * share;
       const marginRate = values.revenue > 0 ? contributionMargin / values.revenue : 0;
       departmentResults[department].allocatedBreakEven = marginRate > 0
@@ -241,6 +265,75 @@ export async function saveSimulatedAudiAccountNatures(
   const sorted = Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b)));
   if (!await kvSet(ACCOUNT_NATURES_KEY, sorted)) {
     throw new Error('Não foi possível salvar as classificações de custos da Simulação Audi.');
+  }
+}
+
+export async function initializeSimulatedAudiAccountNatures(
+  rule: InfluenciaDFRule | null,
+): Promise<Record<string, SimulatedAudiAccountNature>> {
+  const [saved, groups] = await Promise.all([
+    loadSimulatedAudiAccountNatures(),
+    loadSimulatedAudiAccountGroups(rule),
+  ]);
+  const next = { ...saved };
+  const defaultsByAccount = new Map<string, SimulatedAudiAccountNature>();
+  const defaultGroups = new Map<DreTargetField, SimulatedAudiAccountNature>();
+  for (const group of SIMULATED_AUDI_BREAK_EVEN_GROUPS) {
+    defaultGroups.set(group.field, group.defaultNature);
+  }
+
+  for (const group of groups) {
+    const defaultNature = defaultGroups.get(group.field);
+    if (!defaultNature) continue;
+    for (const account of group.accounts) {
+      const accountId = getBaseGerencialAccountId(account);
+      if (!/^\d+(?:\.\d+)*$/.test(accountId)) {
+        throw new Error(`Não foi possível aplicar a natureza padrão à conta "${account}".`);
+      }
+      const existingDefault = defaultsByAccount.get(accountId);
+      if (existingDefault && existingDefault !== defaultNature) {
+        throw new Error(`A conta "${account}" aparece em grupos com naturezas padrão diferentes.`);
+      }
+      defaultsByAccount.set(accountId, defaultNature);
+    }
+  }
+
+  for (const [accountId, defaultNature] of defaultsByAccount) {
+    if (!Object.prototype.hasOwnProperty.call(next, accountId)) next[accountId] = defaultNature;
+  }
+
+  if (Object.keys(next).length !== Object.keys(saved).length) {
+    await saveSimulatedAudiAccountNatures(next);
+  }
+  return next;
+}
+
+export async function loadSimulatedAudiBreakEvenInclusions(): Promise<SimulatedAudiBreakEvenInclusions> {
+  const saved = await kvGet<unknown>(BREAK_EVEN_INCLUSIONS_KEY, { throwOnError: true });
+  const defaults = getDefaultBreakEvenInclusions();
+  if (saved === null) return defaults;
+  const knownFields = new Set(SIMULATED_AUDI_BREAK_EVEN_GROUPS.map(group => group.field));
+  if (!isRecord(saved) || Object.entries(saved).some(([field, included]) =>
+    !knownFields.has(field as SimulatedAudiBreakEvenField) || typeof included !== 'boolean'
+  )) {
+    throw new Error('As opções de inclusão do Ponto de Equilíbrio estão inválidas.');
+  }
+  return { ...defaults, ...saved } as SimulatedAudiBreakEvenInclusions;
+}
+
+export async function saveSimulatedAudiBreakEvenInclusions(
+  inclusions: Readonly<SimulatedAudiBreakEvenInclusions>,
+): Promise<void> {
+  const knownFields = new Set(SIMULATED_AUDI_BREAK_EVEN_GROUPS.map(group => group.field));
+  const entries = Object.entries(inclusions);
+  if (entries.some(([field, included]) =>
+    !knownFields.has(field as SimulatedAudiBreakEvenField) || typeof included !== 'boolean'
+  )) {
+    throw new Error('Não é possível salvar uma opção de inclusão do Ponto de Equilíbrio inválida.');
+  }
+  const saved = { ...getDefaultBreakEvenInclusions(), ...Object.fromEntries(entries) };
+  if (!await kvSet(BREAK_EVEN_INCLUSIONS_KEY, saved)) {
+    throw new Error('Não foi possível salvar as opções do Ponto de Equilíbrio.');
   }
 }
 
@@ -402,6 +495,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
   year: number,
   month: number,
   accountNatures: Readonly<Record<string, SimulatedAudiAccountNature>>,
+  inclusions: Readonly<SimulatedAudiBreakEvenInclusions>,
   influenceRule: InfluenciaDFRule | null,
   excludedRevendas: readonly string[] = [],
   excludedAccounts: readonly string[] = [],
@@ -435,8 +529,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
   const periods = month === 0 ? Array.from({ length: 12 }, (_, index) => index + 1) : [month];
   const breakEvenInfluenceFields = new Set<string>([
     'receitaOperacionalLiquida',
-    'outrasReceitasOperacionais',
-    ...SIMULATED_AUDI_BREAK_EVEN_EXPENSE_FIELDS,
+    ...SIMULATED_AUDI_BREAK_EVEN_GROUPS.map(group => group.field),
   ]);
 
   const addLineAccounts = (
@@ -490,22 +583,24 @@ export async function loadSimulatedAudiBreakEvenInputs(
 
   const inputs = {} as Record<SimulatedAudiBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>;
   const unclassified = new Map<string, string>();
-  const activeExpenseFields = SIMULATED_AUDI_BREAK_EVEN_EXPENSE_FIELDS.filter(
-    field => !influenceRule?.zeroedLines?.includes(field as DreTargetField),
+  const activeIncludedFields = SIMULATED_AUDI_BREAK_EVEN_GROUPS
+    .map(group => group.field)
+    .filter(field =>
+      inclusions[field] && !influenceRule?.zeroedLines?.includes(field)
   );
 
   for (const { key } of SIMULATED_DRE_DEPARTMENTS) {
     const data = dataByDepartment[key];
     const input: SimulatedAudiBreakEvenDepartmentInput = {
       revenue: 0,
-      otherOperatingRevenue: 0,
+      variableOperatingRevenue: 0,
+      fixedOperatingRevenue: 0,
       fixedExpenses: 0,
       variableExpenses: 0,
     };
     if (key !== 'adm') {
       addLineAccounts(data, 'receitaOperacionalLiquida', (_account, value) => { input.revenue += value; });
     }
-    addLineAccounts(data, 'outrasReceitasOperacionais', (_account, value) => { input.otherOperatingRevenue += value; });
 
     const departmentAdjustments = key === 'adm'
       ? []
@@ -520,26 +615,34 @@ export async function loadSimulatedAudiBreakEvenInputs(
         );
     const adjustmentAmount = departmentAdjustments.reduce((sum, adjustment) => sum + adjustment.amount, 0);
     input.revenue += adjustmentAmount;
-    input.otherOperatingRevenue -= adjustmentAmount;
+    if (inclusions.outrasReceitasOperacionais) {
+      input.variableOperatingRevenue -= adjustmentAmount;
+    }
 
-    const financeAccounts = await getInfluenceAccounts(key);
     const targetField = influenceRule?.targetField || undefined;
+    const financeAccounts = targetField === 'receitaOperacionalLiquida'
+      || (targetField !== undefined && activeIncludedFields.includes(targetField as SimulatedAudiBreakEvenField))
+      ? await getInfluenceAccounts(key)
+      : [];
 
-    for (const field of activeExpenseFields) {
-      const addExpense = (account: string, value: number) => {
-        const accountId = getBaseGerencialAccountId(account);
-        const nature = accountNatures[accountId];
-        if (!nature && value !== 0) unclassified.set(accountId, account);
+    const addClassifiedValue = (field: SimulatedAudiBreakEvenField, account: string, value: number) => {
+      const accountId = getBaseGerencialAccountId(account);
+      const nature = accountNatures[accountId];
+      if (!nature && value !== 0) unclassified.set(accountId, account);
+      if (field === 'outrasReceitasOperacionais' || field === 'outrasReceitasFinanceiras') {
+        if (nature === 'fixa') input.fixedOperatingRevenue += value;
+        if (nature === 'variavel') input.variableOperatingRevenue += value;
+      } else {
         if (nature === 'fixa') input.fixedExpenses += value;
         if (nature === 'variavel') input.variableExpenses += value;
-      };
-      addLineAccounts(data, field, addExpense);
-      if (targetField === field) {
-        for (const account of financeAccounts) addExpense(account.account, account.value);
       }
-    }
-    if (targetField === 'outrasReceitasOperacionais') {
-      for (const account of financeAccounts) input.otherOperatingRevenue += account.value;
+    };
+
+    for (const field of activeIncludedFields) {
+      addLineAccounts(data, field, (account, value) => addClassifiedValue(field, account, value));
+      if (targetField === field) {
+        for (const account of financeAccounts) addClassifiedValue(field, account.account, account.value);
+      }
     }
     if (targetField === 'receitaOperacionalLiquida' && key !== 'adm') {
       for (const account of financeAccounts) input.revenue += account.value;
@@ -548,7 +651,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
   }
 
   const requiredAccounts = accountGroups
-    .filter(group => activeExpenseFields.includes(group.field as (typeof activeExpenseFields)[number]))
+    .filter(group => activeIncludedFields.includes(group.field as SimulatedAudiBreakEvenField))
     .flatMap(group => group.accounts)
     .filter(account => !excludedAccountIds.has(getBaseGerencialAccountId(account)));
   for (const account of requiredAccounts) {

@@ -17,18 +17,13 @@ vi.mock('@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage', () => ({
     { field: 'receitaOperacionalLiquida', label: 'Receita Operacional Líquida', accounts: ['Conta 1', 'Conta 2'] },
     { field: 'despPessoal', label: 'Despesas com Pessoal', accounts: ['Conta 1'] },
   ]),
-  loadSimulatedAudiAccountNatures: vi.fn(async () => ({ ...mocks.savedNatures })),
+  initializeSimulatedAudiAccountNatures: vi.fn(async () => ({ ...mocks.savedNatures })),
   loadSimulatedAudiExcludedAccounts: vi.fn(async () => [...mocks.saved]),
   saveSimulatedAudiAccountNatures: mocks.saveNatures,
   saveSimulatedAudiExcludedAccounts: mocks.save,
-  SIMULATED_AUDI_BREAK_EVEN_EXPENSE_FIELDS: [
-    'custoOperacionalReceita',
-    'outrasDespesasOperacionais',
-    'despPessoal',
-    'despServTerceiros',
-    'despOcupacao',
-    'despFuncionamento',
-    'despVendas',
+  SIMULATED_AUDI_BREAK_EVEN_GROUPS: [
+    { field: 'outrasReceitasOperacionais' },
+    { field: 'despPessoal' },
   ],
 }));
 
@@ -41,7 +36,7 @@ beforeEach(() => {
 
 it('permite classificar custos operacionais como fixos ou variáveis e salva por conta', async () => {
   render(<ContasSimulacaoAudiTab />);
-  await screen.findByText(/Receita Operacional Líquida/);
+  await screen.findByText(/Receita Operacional Líquida ·/);
 
   expect(screen.queryByRole('combobox', { name: 'Natureza de Conta 2' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByText(/Despesas com Pessoal/));
@@ -54,8 +49,8 @@ afterEach(cleanup);
 
 it('permite marcar várias contas, salva juntas e restaura a seleção em todos os grupos', async () => {
   const firstView = render(<ContasSimulacaoAudiTab />);
-  await screen.findByText(/Receita Operacional Líquida/);
-  fireEvent.click(screen.getByText(/Receita Operacional Líquida/));
+  await screen.findByText(/Receita Operacional Líquida ·/);
+  fireEvent.click(screen.getByText(/Receita Operacional Líquida ·/));
   fireEvent.click(screen.getByText(/Despesas com Pessoal/));
   const account1 = screen.getAllByRole('checkbox', { name: 'Conta 1' });
   fireEvent.click(account1[0]);
@@ -66,8 +61,8 @@ it('permite marcar várias contas, salva juntas e restaura a seleção em todos 
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(['Conta 1', 'Conta 2']));
   firstView.unmount();
   render(<ContasSimulacaoAudiTab />);
-  await screen.findByText(/Receita Operacional Líquida/);
-  fireEvent.click(screen.getByText(/Receita Operacional Líquida/));
+  await screen.findByText(/Receita Operacional Líquida ·/);
+  fireEvent.click(screen.getByText(/Receita Operacional Líquida ·/));
   expect(screen.getAllByRole('checkbox', { name: 'Conta 1' })[0]).toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Conta 2' })).toBeChecked();
 });
