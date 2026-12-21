@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { getBaseGerencialAccountId } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
 import {
@@ -50,6 +50,8 @@ export function AjustesDreSimuladaPanel({
   adjustments: readonly SimulatedAudiDreAccountAdjustment[];
   onSaved: (adjustments: SimulatedAudiDreAccountAdjustment[]) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
   const [department, setDepartment] = useState<SimulatedAudiDreDepartment>('novos');
   const [field, setField] = useState<DreTargetField>('custoOperacionalReceita');
   const [accounts, setAccounts] = useState<AudiDreAccountDetail[]>([]);
@@ -189,11 +191,23 @@ export function AjustesDreSimuladaPanel({
             Os percentuais alteram somente o mês selecionado e são aplicados sobre os valores atuais da DRE Real.
           </p>
         </div>
-        <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
-          {adjustments.length} ajuste(s) ativo(s) neste mês
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700">
+            {adjustments.length} ajuste(s) ativo(s) neste mês
+          </span>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            onClick={() => setExpanded(current => !current)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {expanded ? 'Ocultar ajustes' : 'Mostrar ajustes'}
+          </button>
+        </div>
       </div>
 
+      <div id={contentId} hidden={!expanded}>
       <div className="mt-4 grid gap-3 md:grid-cols-3">
         <label className="text-xs font-medium text-slate-700">
           Departamento
@@ -332,6 +346,7 @@ export function AjustesDreSimuladaPanel({
       <p className="mt-2 text-[11px] text-slate-500">
         Aumentar ou reduzir altera a magnitude do valor da conta; por exemplo, reduzir uma despesa de -R$ 1.000 em 20% resulta em -R$ 800. Um novo ajuste substitui o percentual anterior da mesma conta.
       </p>
+      </div>
     </section>
   );
 }
