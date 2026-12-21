@@ -272,6 +272,7 @@ interface AudiDreTabProps {
   dataSourceLabel?: string;
   accountDetails?: AudiDreAccountDetailsLoader;
   showGrossProfitPct?: boolean;
+  summaryOnly?: boolean;
   revendas?: AudiDreRevendaOption[];
   excludedRevendas?: string[];
   onExcludedRevendaChange?: (revendaId: string, excluded: boolean) => void;
@@ -293,6 +294,7 @@ export function AudiDreTab({
   dataSourceLabel,
   accountDetails,
   showGrossProfitPct,
+  summaryOnly,
   revendas,
   excludedRevendas = [],
   onExcludedRevendaChange,
@@ -620,7 +622,7 @@ export function AudiDreTab({
         >
           Resumo Geral
         </button>
-        {DEPTS.map(d => (
+        {!summaryOnly && DEPTS.map(d => (
           <button
             key={d.key}
             onClick={() => setActiveSection(d.key)}

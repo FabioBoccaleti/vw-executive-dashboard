@@ -15,6 +15,7 @@ import {
   type SimulatedAudiBreakEvenDepartment,
   type SimulatedAudiBreakEvenField,
   type SimulatedAudiBreakEvenInclusions,
+  type SimulatedAudiDreAccountAdjustment,
 } from './ebitdaSimulacaoAudiStorage';
 import type { InfluenciaDFRule } from './ebitdaInfluenciaStorage';
 
@@ -32,6 +33,8 @@ const CURRENCY_FORMATTER = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+
+const EMPTY_ACCOUNT_ADJUSTMENTS: SimulatedAudiDreAccountAdjustment[] = [];
 
 function formatCurrency(value: number | null): string {
   return value === null || !Number.isFinite(value) ? '—' : CURRENCY_FORMATTER.format(value);
@@ -59,6 +62,7 @@ export function PontoEquilibrioAudi({
   influenceRule,
   excludedRevendas,
   excludedAccounts,
+  accountAdjustments,
 }: {
   year: number;
   month: number;
@@ -66,6 +70,7 @@ export function PontoEquilibrioAudi({
   influenceRule: InfluenciaDFRule | null;
   excludedRevendas: readonly string[];
   excludedAccounts: readonly string[];
+  accountAdjustments?: readonly SimulatedAudiDreAccountAdjustment[];
 }) {
   const [accountNatures, setAccountNatures] = useState<Record<string, 'fixa' | 'variavel'> | null>(null);
   const [savedAllocation, setSavedAllocation] = useState<SimulatedAudiAdminAllocation>({});
@@ -135,6 +140,7 @@ export function PontoEquilibrioAudi({
       influenceRule,
       excludedRevendas,
       excludedAccounts,
+      accountAdjustments ?? EMPTY_ACCOUNT_ADJUSTMENTS,
     )
       .then(inputs => {
         if (!active) return;
@@ -148,7 +154,7 @@ export function PontoEquilibrioAudi({
         setLoading(false);
       });
     return () => { active = false; };
-  }, [year, month, sourceDataVersion, influenceRule, excludedRevendas, excludedAccounts, accountNatures, savedInclusions]);
+  }, [year, month, sourceDataVersion, influenceRule, excludedRevendas, excludedAccounts, accountNatures, savedInclusions, accountAdjustments]);
 
   const result = useMemo(() => {
     if (!inputData) return null;

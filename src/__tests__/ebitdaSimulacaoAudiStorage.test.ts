@@ -15,6 +15,7 @@ import {
   type DepartamentoData,
   type GrupoData,
 } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
+import { createEmptyDreAudiRow } from '@/components/ResumoDREDashboard/dreAudiStorage';
 import {
   initializeInfluenciaAudiSimulation,
   loadInfluenciaAudiDF,
@@ -23,10 +24,12 @@ import {
 import type { InfluenciaDFRule } from '@/components/EbitdaDashboard/ebitdaInfluenciaStorage';
 import {
   calculateSimulatedAudiBreakEven,
+  applySimulatedAudiDreAccountAdjustmentsToRow,
   computeSimulatedAudiFinanceByDreDepartment,
   detectLatestSimulatedAudiDrePeriod,
   initializeSimulatedAudiAccountNatures,
   loadSimulatedAudiDreAccountDetails,
+  loadSimulatedAudiDreAccountAdjustments,
   loadSimulatedAudiDreRows,
   loadSimulatedAudiAccountGroups,
   loadSimulatedAudiExcludedAccounts,
@@ -43,6 +46,7 @@ import {
   saveSimulatedAudiAccountNatures,
   saveSimulatedAudiAdminAllocation,
   saveSimulatedAudiBreakEvenInclusions,
+  saveSimulatedAudiDreAccountAdjustments,
 } from '@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage';
 
 vi.mock('@/lib/kvClient', () => ({
@@ -200,6 +204,144 @@ describe('Ebitda Simulado Audi', () => {
       pecas: 25,
       oficina: 20,
       funilaria: 0,
+    });
+  });
+
+  it('persists account adjustments separately for each year and month', async () => {
+    const novemberAdjustment = {
+      department: 'novos',
+      field: 'custoOperacionalReceita',
+      accountId: '3.1.1',
+      percentage: 20,
+    } as const;
+    await saveSimulatedAudiDreAccountAdjustments(2026, 11, [novemberAdjustment]);
+
+    expect(await loadSimulatedAudiDreAccountAdjustments(2026, 11)).toEqual([novemberAdjustment]);
+    expect(await loadSimulatedAudiDreAccountAdjustments(2026, 10)).toEqual([]);
+  });
+
+  it('applies account adjustments to DRE lines and recalculates dependent totals', async () => {
+    vi.mocked(loadRegrasDre).mockResolvedValue({
+      custo_operacional_receita: ['custos_operacionais'],
+    });
+    vi.mocked(processDepartamentoData).mockResolvedValue({
+      grupos: {
+        custos_operacionais: {
+          contas: [{ conta: '3.1.1 - Custo', valor: -80 }],
+          subtotal: -80,
+        },
+      },
+      total: -80,
+    } as Awaited<ReturnType<typeof processDepartamentoData>>);
+    const row = createEmptyDreAudiRow(2026, 11);
+    row.novos.receitaOperacionalLiquida = '1000';
+    row.novos.custoOperacionalReceita = '-80';
+    row.novos.lucroPrejOperacionalBruto = '920';
+    row.novos.margemContribuicao = '920';
+    row.novos.despPessoal = '-50';
+    row.novos.lucroPrejOperacionalLiquido = '870';
+
+    const adjusted = await applySimulatedAudiDreAccountAdjustmentsToRow(row, 2026, 11, [{
+      department: 'novos',
+      field: 'custoOperacionalReceita',
+      accountId: '3.1.1',
+      percentage: 25,
+    }]);
+
+    expect(adjusted.novos.custoOperacionalReceita).toBe('-100');
+    expect(adjusted.novos.lucroPrejOperacionalBruto).toBe('900');
+    expect(adjusted.novos.margemContribuicao).toBe('900');
+    expect(adjusted.novos.lucroPrejOperacionalLiquido).toBe('850');
+    expect(row.novos.custoOperacionalReceita).toBe('-80');
+  });
+
+  it('recalculates the administration DRE totals after an account adjustment', async () => {
+    vi.mocked(loadRegrasDre).mockResolvedValue({
+      despesas_pessoal: ['despesas_pessoal'],
+    });
+    vi.mocked(processDepartamentoData).mockResolvedValue({
+      grupos: {
+        despesas_pessoal: {
+          contas: [{ conta: '5.1.2 - Salários', valor: -50 }],
+          subtotal: -50,
+        },
+      },
+      total: -50,
+    } as Awaited<ReturnType<typeof processDepartamentoData>>);
+    const row = createEmptyDreAudiRow(2026, 11);
+    row.adm.despPessoal = '-50';
+    row.adm.lucroPrejOperacionalLiquido = '-50';
+    row.adm.lucroPrejAntesImpostos = '-50';
+    row.adm.lucroLiquidoExercicio = '-50';
+
+    const adjusted = await applySimulatedAudiDreAccountAdjustmentsToRow(row, 2026, 11, [{
+      department: 'adm',
+      field: 'despPessoal',
+      accountId: '5.1.2',
+      percentage: 20,
+    }]);
+
+    expect(adjusted.adm.despPessoal).toBe('-60');
+    expect(adjusted.adm.lucroPrejOperacionalLiquido).toBe('-60');
+    expect(adjusted.adm.lucroPrejAntesImpostos).toBe('-60');
+    expect(adjusted.adm.lucroLiquidoExercicio).toBe('-60');
+  });
+
+  it('applies account adjustments to the simulated break-even input', async () => {
+    vi.mocked(loadClassificacoesConta).mockResolvedValue({
+      '1.1 - Receita': 'receita_vendas',
+      '3.1.1 - Custo': 'custos_operacionais',
+      '5.1.2 - Salários': 'despesas_pessoal',
+    });
+    vi.mocked(loadRegrasDre).mockResolvedValue({
+      receita_operacional_liquida: ['receita_vendas'],
+      custo_operacional_receita: ['custos_operacionais'],
+      despesas_pessoal: ['despesas_pessoal'],
+    });
+    const emptyGroup = (): GrupoData => ({ contas: [], subtotal: 0 });
+    const groups: DepartamentoData['grupos'] = {
+      receita_vendas: { contas: [{ conta: '1.1 - Receita', valor: 100 }], subtotal: 100 },
+      receitas_operacionais: emptyGroup(),
+      receitas_financeiras: emptyGroup(),
+      outras_receitas_financeiras: emptyGroup(),
+      receitas_nao_operacionais: emptyGroup(),
+      custos_operacionais: { contas: [{ conta: '3.1.1 - Custo', valor: -20 }], subtotal: -20 },
+      despesas_pessoal: { contas: [{ conta: '5.1.2 - Salários', valor: -10 }], subtotal: -10 },
+      despesas_servicos_terceiros: emptyGroup(),
+      despesas_ocupacao: emptyGroup(),
+      despesas_funcionamento: emptyGroup(),
+      despesas_vendas: emptyGroup(),
+      amortizacoes_depreciacoes: emptyGroup(),
+      despesas_financeiras: emptyGroup(),
+      outras_despesas_operacionais: emptyGroup(),
+      despesas_financeiras_nao_operacional: emptyGroup(),
+      despesas_nao_operacionais: emptyGroup(),
+      outras_rendas_nao_operacionais: emptyGroup(),
+      provisoes_irpj_cs: emptyGroup(),
+      participacoes: emptyGroup(),
+    };
+    vi.mocked(processDepartamentoData).mockResolvedValue({ grupos: groups, total: 70 });
+
+    const result = await loadSimulatedAudiBreakEvenInputs(
+      2026,
+      11,
+      { '3.1.1': 'variavel', '5.1.2': 'fixa' },
+      await loadSimulatedAudiBreakEvenInclusions(),
+      null,
+      [],
+      [],
+      [{
+        department: 'novos',
+        field: 'custoOperacionalReceita',
+        accountId: '3.1.1',
+        percentage: 20,
+      }],
+    );
+
+    expect(result.departments.novos).toMatchObject({
+      revenue: 100,
+      variableExpenses: -24,
+      fixedExpenses: -10,
     });
   });
 
