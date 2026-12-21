@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   initialize: vi.fn(async () => undefined),
   latest: vi.fn(async () => ({ year: new Date().getFullYear(), month: 11 })),
   loadRows: vi.fn(async () => Array(12).fill(null)),
+  refreshRows: vi.fn(async () => Array(12).fill(null)),
+  finance: vi.fn(async () => ({ novos: 0, direta: 0, usados: 0, pecas: 0, oficina: 0, funilaria: 0, adm: 0 })),
   initializeInfluence: vi.fn(async () => undefined),
   loadRule: vi.fn(async () => ({ targetField: '', sign: -1 as const, zeroedLines: [] })),
   savedRevendas: [] as string[],
@@ -44,9 +46,10 @@ vi.mock('@/components/EbitdaDashboard/PontoEquilibrioAudi', () => ({
 }));
 vi.mock('@/components/EbitdaDashboard/ebitdaSimulacaoVwStorage', () => ({
   loadSimulatedVwDreRows: mocks.loadRows,
+  refreshSimulatedVwDreRows: mocks.refreshRows,
   initializeInfluenciaVwSimulation: mocks.initializeInfluence,
   loadSimulatedVwInfluenceRule: mocks.loadRule,
-  computeSimulatedVwFinanceByDreDepartment: vi.fn(),
+  computeSimulatedVwFinanceByDreDepartment: mocks.finance,
   loadSimulatedVwRevendas: mocks.loadRevendas,
   loadSimulatedVwExcludedAccounts: mocks.loadExcludedAccounts,
   loadSimulatedVwExcludedRevendas: mocks.loadExcludedRevendas,
@@ -140,4 +143,48 @@ it('mostra detalhes simulados com o ajuste do mês e preserva os valores reais',
   expect(await simulatedDetails?.(new Date().getFullYear(), 11, 'direta', 'custoOperacionalReceita')).toEqual([{ account: '3.1 - Custo', value: -120 }]);
   expect(await simulatedDetails?.(2026, 10, 'direta', 'custoOperacionalReceita')).toEqual([{ account: '3.1 - Custo', value: -150 }]);
   mocks.loadAdjustments.mockImplementation(async () => []);
+});
+
+it('atualiza e salva somente o período selecionado e a influência financeira', async () => {
+  mocks.savedRevendas = [];
+  mocks.refreshRows.mockClear();
+  mocks.finance.mockClear();
+  mocks.loadRule.mockResolvedValueOnce({ targetField: 'despVendas', sign: -1, zeroedLines: [] });
+  render(<EbitdaVwSimuladaDashboard />);
+  await screen.findByText('Conteúdo da DRE VW');
+  fireEvent.click(screen.getByRole('button', { name: 'Atualizar dados' }));
+  await waitFor(() => expect(mocks.refreshRows).toHaveBeenCalledWith(
+    new Date().getFullYear(), 11, [], ['5.1 - Excluída'],
+  ));
+  expect(mocks.finance).toHaveBeenCalledWith(
+    new Date().getFullYear(), 11, undefined, [], ['5.1 - Excluída'], { forceRefresh: true },
+  );
+  await waitFor(() => expect(vi.mocked(VwDreTab).mock.lastCall?.[0].sourceRowsVersion).toBe(1));
+});
+
+it('atualiza todos os meses quando Ano Completo está selecionado', async () => {
+  mocks.refreshRows.mockClear();
+  mocks.finance.mockClear();
+  mocks.loadRule.mockResolvedValueOnce({ targetField: 'despVendas', sign: -1, zeroedLines: [] });
+  render(<EbitdaVwSimuladaDashboard />);
+  await screen.findByText('Conteúdo da DRE VW');
+  fireEvent.change(screen.getByLabelText('Mês'), { target: { value: '0' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Atualizar dados' }));
+  await waitFor(() => expect(mocks.refreshRows).toHaveBeenCalledWith(
+    new Date().getFullYear(), 0, [], ['5.1 - Excluída'],
+  ));
+  expect(mocks.finance).toHaveBeenCalledTimes(12);
+});
+
+it('informa falha de atualização e não apresenta os dados como atualizados', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  mocks.refreshRows.mockRejectedValueOnce(new Error('KV indisponível'));
+  render(<EbitdaVwSimuladaDashboard />);
+  await screen.findByText('Conteúdo da DRE VW');
+  fireEvent.click(screen.getByRole('button', { name: 'Atualizar dados' }));
+  await waitFor(() => expect(log).toHaveBeenCalledWith(
+    'Erro ao atualizar os dados da Simulação VW:', expect.any(Error),
+  ));
+  expect(vi.mocked(VwDreTab).mock.lastCall?.[0].sourceRowsVersion).toBe(0);
+  log.mockRestore();
 });

@@ -1,16 +1,14 @@
 import { kvGet, kvSet } from '@/lib/kvClient';
 import {
-  loadBaseGerencialDreSnapshot,
-  getBaseGerencialAccountId,
   processConsolidadoData,
-  processDepartamentoData,
   processDepartamentoDataRaw,
 } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
-import { createEmptyDreVwRow, type DreVwRow } from '@/components/ResumoDREDashboard/dreVwStorage';
+import type { DreVwRow } from '@/components/ResumoDREDashboard/dreVwStorage';
 import {
+  computeSimulatedFinanceByDreDepartment,
   initializeSimulatedAudiAccountNatures,
+  loadSimulatedDreRows,
   loadSimulatedAudiRevendas,
-  SIMULATED_DRE_FIELDS,
   type SimulatedAudiAccountNature,
   type SimulatedAudiFinanceDepartment,
 } from './ebitdaSimulacaoAudiStorage';
@@ -109,41 +107,22 @@ export function initializeSimulatedVwAccountNatures(rule: InfluenciaDFRule | nul
   });
 }
 
-const DEPARTMENTS = [
-  { key: 'novos', source: 'novos' },
-  { key: 'direta', source: 'vendaDireta' },
-  { key: 'usados', source: 'usados' },
-  { key: 'pecas', source: 'pecas' },
-  { key: 'oficina', source: 'oficina' },
-  { key: 'funilaria', source: 'funilaria' },
-  { key: 'adm', source: 'administracao' },
-] as const;
-
 export async function loadSimulatedVwDreRows(
   year: number,
   excludedRevendas: readonly string[] = [],
   excludedAccounts: readonly string[] = [],
+  options: { refreshMonth?: number } = {},
 ): Promise<(DreVwRow | null)[]> {
-  const revendaSet = new Set(excludedRevendas);
-  const accountSet = new Set(excludedAccounts.map(getBaseGerencialAccountId));
-  const snapshots = await Promise.all(DEPARTMENTS.map(async department => ({
-    key: department.key,
-    snapshot: await loadBaseGerencialDreSnapshot('vw', year, department.source, 'simulacao', revendaSet, accountSet),
-  })));
-  return Array.from({ length: 12 }, (_, index) => {
-    const month = index + 1;
-    if (!snapshots.some(({ snapshot }) => snapshot.months.some(item => item.month === month))) return null;
-    const row = createEmptyDreVwRow(year, month);
-    for (const { key, snapshot } of snapshots) {
-      const data = snapshot.months.find(item => item.month === month);
-      if (!data) continue;
-      for (const [field, source] of SIMULATED_DRE_FIELDS) {
-        const value = data.values[source];
-        if (value !== undefined) row[key][field] = String(value);
-      }
-    }
-    return row;
-  });
+  return loadSimulatedDreRows(year, excludedRevendas, excludedAccounts, options, 'vw');
+}
+
+export async function refreshSimulatedVwDreRows(
+  year: number,
+  month: number,
+  excludedRevendas: readonly string[] = [],
+  excludedAccounts: readonly string[] = [],
+): Promise<(DreVwRow | null)[]> {
+  return loadSimulatedVwDreRows(year, excludedRevendas, excludedAccounts, { refreshMonth: month });
 }
 
 export async function loadSimulatedVwFinanceDepartment(
@@ -162,30 +141,7 @@ export async function computeSimulatedVwFinanceByDreDepartment(
   selectedAccounts?: string[],
   excludedRevendas: readonly string[] = [],
   excludedAccounts: readonly string[] = [],
+  options: { forceRefresh?: boolean } = {},
 ): Promise<Record<'novos' | 'direta' | 'usados' | 'pecas' | 'oficina' | 'funilaria' | 'adm', number>> {
-  const departments = [
-    { source: 'veiculos_novos', target: 'novos' },
-    { source: 'venda_direta', target: 'direta' },
-    { source: 'veiculos_usados', target: 'usados' },
-    { source: 'pecas', target: 'pecas' },
-    { source: 'oficina', target: 'oficina' },
-    { source: 'funilaria', target: 'funilaria' },
-    { source: 'administracao', target: 'adm' },
-    { source: 'diretoria', target: 'adm' },
-  ] as const;
-  const selected = selectedAccounts === undefined ? null : new Set(selectedAccounts);
-  const excludedRevendaSet = new Set(excludedRevendas);
-  const excludedAccountSet = new Set(excludedAccounts.map(getBaseGerencialAccountId));
-  const result = { novos: 0, direta: 0, usados: 0, pecas: 0, oficina: 0, funilaria: 0, adm: 0 };
-  const data = await Promise.all(departments.map(async department => ({
-    ...department,
-    values: await processDepartamentoData('vw', department.source, year, month, 'simulacao', excludedRevendaSet),
-  })));
-  for (const department of data) {
-    result[department.target] += department.values.grupos.despesas_financeiras.contas.reduce(
-      (sum, account) => sum + ((!selected || selected.has(account.conta)) && !excludedAccountSet.has(getBaseGerencialAccountId(account.conta)) ? account.valor : 0),
-      0,
-    );
-  }
-  return result;
+  return computeSimulatedFinanceByDreDepartment(year, month, selectedAccounts, excludedRevendas, excludedAccounts, options, 'vw');
 }

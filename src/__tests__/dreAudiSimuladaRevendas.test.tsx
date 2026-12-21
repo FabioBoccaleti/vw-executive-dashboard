@@ -37,6 +37,7 @@ vi.mock('@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage', () => ({
   loadSimulatedAudiExcludedRevendas: mocks.loadExcludedRevendas,
   loadSimulatedAudiDreAccountAdjustments: mocks.loadAdjustments,
   loadSimulatedAudiDreAccountDetails: vi.fn(async () => []),
+  saveSimulatedAudiDreAccountAdjustments: vi.fn(async () => undefined),
   loadSimulatedAudiDreRows: mocks.loadRows,
   refreshSimulatedAudiDreRows: mocks.refreshRows,
   loadSimulatedAudiRevendas: mocks.loadRevendas,

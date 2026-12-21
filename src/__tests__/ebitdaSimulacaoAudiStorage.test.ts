@@ -26,6 +26,7 @@ import {
   loadSimulatedVwInfluenceRule,
   loadSimulatedVwAccountNatures,
   loadSimulatedVwRevendas,
+  refreshSimulatedVwDreRows,
   saveSimulatedVwAccountNatures,
   saveSimulatedVwExcludedAccounts,
   saveSimulatedVwExcludedRevendas,
@@ -242,7 +243,7 @@ describe('Ebitda Simulado Audi', () => {
   it('applies saved VW exclusions to DRE snapshots and financial influence', async () => {
     await loadSimulatedVwDreRows(2026, ['1'], ['5.1 - Financeira']);
     expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith(
-      'vw', 2026, 'vendaDireta', 'simulacao', new Set(['1']), new Set(['5.1']),
+      'vw', 2026, 'vendaDireta', 'simulacao', new Set(['1']), new Set(['5.1']), expect.any(Set),
     );
     const amounts = await computeSimulatedVwFinanceByDreDepartment(
       2026, 1, undefined, ['1'], ['5.1.1 - Financeira'],
@@ -308,12 +309,92 @@ describe('Ebitda Simulado Audi', () => {
 
     const rows = await loadSimulatedVwDreRows(2026);
     expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledTimes(7);
-    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith('vw', 2026, 'vendaDireta', 'simulacao', new Set(), new Set());
-    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith('vw', 2026, 'novos', 'simulacao', new Set(), new Set());
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith('vw', 2026, 'vendaDireta', 'simulacao', new Set(), new Set(), expect.any(Set));
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith('vw', 2026, 'novos', 'simulacao', new Set(), new Set(), expect.any(Set));
     expect(rows[0]?.novos.receitaOperacionalLiquida).toBe('100');
     expect(rows[0]?.direta.receitaOperacionalLiquida).toBe('40');
     expect(rows[0]?.direta.quant).toBe('3');
     expect(rows[1]).toBeNull();
+  });
+
+  it('mantém DRE VW salva por mês e filtro até a atualização solicitada', async () => {
+    let value = 100;
+    vi.mocked(loadBaseGerencialDreSnapshot).mockImplementation(async (_brand, _year, department, _scope, _revendas, _accounts, months) => ({
+      months: [1, 2].filter(month => months?.has(month)).map(month => ({
+        month,
+        values: { receitaOperacionalLiquida: department === 'vendaDireta' ? value * month : 0 },
+      })),
+    }));
+
+    const original = await loadSimulatedVwDreRows(2026, ['1']);
+    expect(original[0]?.direta.receitaOperacionalLiquida).toBe('100');
+    expect(original[1]?.direta.receitaOperacionalLiquida).toBe('200');
+    value = 200;
+    vi.mocked(loadBaseGerencialDreSnapshot).mockClear();
+    const saved = await loadSimulatedVwDreRows(2026, ['1']);
+    expect(saved[0]?.direta.receitaOperacionalLiquida).toBe('100');
+    expect(loadBaseGerencialDreSnapshot).not.toHaveBeenCalled();
+
+    const refreshed = await refreshSimulatedVwDreRows(2026, 1, ['1']);
+    expect(refreshed[0]?.direta.receitaOperacionalLiquida).toBe('200');
+    expect(refreshed[1]?.direta.receitaOperacionalLiquida).toBe('200');
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith(
+      'vw', 2026, 'vendaDireta', 'simulacao', new Set(['1']), new Set(), new Set([1]),
+    );
+    const otherFilter = await loadSimulatedVwDreRows(2026, ['2']);
+    expect(otherFilter[1]?.direta.receitaOperacionalLiquida).toBe('400');
+    const annual = await refreshSimulatedVwDreRows(2026, 0, ['1']);
+    expect(annual[1]?.direta.receitaOperacionalLiquida).toBe('400');
+    expect(await loadSimulatedAudiDreRows(2026)).toHaveLength(12);
+    expect([...persisted.keys()].some(key => key.includes('simulacao_vw:dre-cache'))).toBe(true);
+    expect([...persisted.keys()].some(key => key.includes('simulacao_audi:dre-cache'))).toBe(true);
+  });
+
+  it('mantém influência financeira VW salva e atualiza somente quando solicitada', async () => {
+    let value = 10;
+    vi.mocked(processDepartamentoData).mockImplementation(async (_brand, department) => ({
+      grupos: {
+        despesas_financeiras: {
+          contas: [{ conta: '5.1.1', valor: department === 'venda_direta' ? value : 0 }],
+          subtotal: 0,
+        },
+      },
+      total: 0,
+    } as Awaited<ReturnType<typeof processDepartamentoData>>));
+    const first = await computeSimulatedVwFinanceByDreDepartment(2026, 1, ['5.1.1']);
+    value = 25;
+    vi.mocked(processDepartamentoData).mockClear();
+    const saved = await computeSimulatedVwFinanceByDreDepartment(2026, 1, ['5.1.1']);
+    expect(first.direta).toBe(10);
+    expect(saved.direta).toBe(10);
+    expect(processDepartamentoData).not.toHaveBeenCalled();
+    const refreshed = await computeSimulatedVwFinanceByDreDepartment(2026, 1, ['5.1.1'], [], [], { forceRefresh: true });
+    expect(refreshed.direta).toBe(25);
+    expect((await computeSimulatedVwFinanceByDreDepartment(2026, 1, [], [], [])).direta).toBe(0);
+    expect([...persisted.keys()].some(key => key.includes('simulacao_vw:finance-cache'))).toBe(true);
+  });
+
+  it('informa falha ao salvar cache de DRE ou influência VW', async () => {
+    vi.mocked(kvSet).mockResolvedValue(false);
+    await expect(loadSimulatedVwDreRows(2026)).rejects.toThrow('Não foi possível salvar o cache da DRE');
+    await expect(computeSimulatedVwFinanceByDreDepartment(2026, 1)).rejects.toThrow('Não foi possível salvar o cache financeiro');
+  });
+
+  it('rejeita caches VW inválidos sem substituir os valores por dados atuais', async () => {
+    await loadSimulatedVwDreRows(2026);
+    const dreKey = [...persisted.keys()].find(key => key.includes('simulacao_vw:dre-cache:v1:2026:M01'));
+    if (!dreKey) throw new Error('Cache da DRE VW não encontrado.');
+    const invalidRow = createEmptyDreAudiRow(2026, 1);
+    persisted.set(dreKey, { version: 1, filterSignature: '{}', generatedAt: '', row: invalidRow });
+    await expect(loadSimulatedVwDreRows(2026)).rejects.toThrow('cache da DRE simulada');
+
+    await computeSimulatedVwFinanceByDreDepartment(2026, 1);
+    const financeKey = [...persisted.keys()].find(key => key.includes('simulacao_vw:finance-cache:v1:2026:M01'));
+    if (!financeKey) throw new Error('Cache financeiro VW não encontrado.');
+    persisted.set(financeKey, { version: 1, filterSignature: '{}', generatedAt: '', values: {
+      novos: 0, usados: 0, pecas: 0, oficina: 0, funilaria: 0, adm: 0, direta: 'inválido',
+    } });
+    await expect(computeSimulatedVwFinanceByDreDepartment(2026, 1)).rejects.toThrow('cache das despesas financeiras');
   });
 
   it('calcula o ponto de equilíbrio consolidado sem somar os pontos departamentais', () => {

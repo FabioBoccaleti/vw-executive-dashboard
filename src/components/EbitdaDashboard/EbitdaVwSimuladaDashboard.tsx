@@ -26,6 +26,7 @@ import {
   loadSimulatedVwExcludedRevendas,
   loadSimulatedVwInfluenceRule,
   loadSimulatedVwRevendas,
+  refreshSimulatedVwDreRows,
   saveSimulatedVwExcludedRevendas,
 } from './ebitdaSimulacaoVwStorage';
 
@@ -190,10 +191,27 @@ export function EbitdaVwSimuladaDashboard() {
     if (refreshing) return;
     setRefreshing(true);
     try {
-      setRevendas(await loadSimulatedVwRevendas({ forceRefresh: true }));
+      const months = month === 0 ? Array.from({ length: 12 }, (_, index) => index + 1) : [month];
+      const financeRefreshes = rule?.targetField
+        && (rule.selectedContas === undefined || rule.selectedContas.length > 0)
+        ? months.map(selectedMonth => computeSimulatedVwFinanceByDreDepartment(
+            year, selectedMonth, rule.selectedContas, excludedRevendas, excludedAccounts, { forceRefresh: true },
+          ))
+        : [];
+      const [updatedRevendas] = await Promise.all([
+        loadSimulatedVwRevendas({ forceRefresh: true }),
+        Promise.all([
+          refreshSimulatedVwDreRows(year, month, excludedRevendas, excludedAccounts),
+          ...financeRefreshes,
+        ]),
+      ]);
+      setRevendas(updatedRevendas);
       setRefreshVersion(current => current + 1);
+      toast.success(month === 0
+        ? `DRE de ${year} atualizada e salva.`
+        : `DRE de ${MONTHS[month - 1]} de ${year} atualizada e salva.`);
     } catch (cause) {
-      console.error('Erro ao atualizar as revendas da Simulação VW:', cause);
+      console.error('Erro ao atualizar os dados da Simulação VW:', cause);
       toast.error('Não foi possível atualizar os dados da Simulação VW.');
     } finally {
       setRefreshing(false);
