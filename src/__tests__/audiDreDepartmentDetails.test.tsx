@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AudiDreTab } from '@/components/ResumoDREDashboard/AudiDreTab';
 import { createEmptyDreAudiRow, type DreAudiDept } from '@/components/ResumoDREDashboard/dreAudiStorage';
+import { createPortal } from 'react-dom';
 
 afterEach(cleanup);
 
@@ -51,4 +52,38 @@ it.each([
   } else {
     expect(values[5]).toBe('400');
   }
+});
+
+it.each([
+  { month: 11, title: 'DRE Simulada', period: 'Novembro de 2026' },
+  { month: 0, title: 'DRE Real', period: 'Ano 2026' },
+])('includes the report title and break-even on the last page ($title)', async ({ month, title, period }) => {
+  const printRoot = document.createElement('div');
+  printRoot.id = 'print-root';
+  document.body.appendChild(printRoot);
+  const rows = Array.from({ length: 12 }, (_, index) => createEmptyDreAudiRow(2026, index + 1));
+  const { unmount } = render(
+    <AudiDreTab
+      year={2026}
+      month={month}
+      diasUteis={22}
+      readOnly
+      sourceRows={async () => rows}
+      printTitle={title}
+      resumoFooter={target => target && createPortal(<span>Resultado do P.E.</span>, target)}
+    />,
+  );
+
+  await waitFor(() => expect(within(printRoot).getByText('Resultado do P.E.')).toBeInTheDocument());
+  const pages = printRoot.querySelectorAll('.print-page');
+  expect(pages).toHaveLength(9);
+  pages.forEach(page => expect(within(page as HTMLElement).getByText(title)).toBeInTheDocument());
+  expect(within(pages[8] as HTMLElement).getByText(period)).toBeInTheDocument();
+  expect(within(pages[8] as HTMLElement).getByText('Página 9 de 9')).toBeInTheDocument();
+  expect(printRoot.textContent).not.toContain('undefined');
+  fireEvent.click(screen.getByRole('button', { name: 'Veículos Novos' }));
+  expect(within(printRoot).getByText('Resultado do P.E.')).toBeInTheDocument();
+
+  unmount();
+  printRoot.remove();
 });

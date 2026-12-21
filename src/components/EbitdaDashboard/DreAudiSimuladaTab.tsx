@@ -364,7 +364,8 @@ export function DreAudiSimuladaTab({ simulated = false }: { simulated?: boolean 
           }
           savingExcludedRevendas={savingExcludedRevendas}
           dataSourceLabel="Fonte: Simulação do Gerencial"
-          resumoFooter={
+          printTitle={simulated ? 'DRE Simulada' : 'DRE Real'}
+          resumoFooter={(printTarget, onLoadingChange) => (
             <PontoEquilibrioAudi
               year={year}
               month={month}
@@ -373,8 +374,10 @@ export function DreAudiSimuladaTab({ simulated = false }: { simulated?: boolean 
               excludedRevendas={excludedRevendas}
               excludedAccounts={excludedAccounts}
               accountAdjustments={simulated ? accountAdjustments : undefined}
+              printTarget={printTarget}
+              onLoadingChange={onLoadingChange}
             />
-          }
+          )}
         />
       </div>
     </div>

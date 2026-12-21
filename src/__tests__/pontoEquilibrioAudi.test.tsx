@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { PontoEquilibrioAudi } from '@/components/EbitdaDashboard/PontoEquilibrioAudi';
 
 const mocks = vi.hoisted(() => ({
@@ -57,6 +57,34 @@ it('explains that no break-even exists when a department has negative contributi
   );
 
   expect(await screen.findAllByText('Sem P.E. (margem não positiva)')).toHaveLength(2);
+});
+
+it('prints the same break-even results and allocation status as the screen', async () => {
+  const printTarget = document.createElement('div');
+  const onLoadingChange = vi.fn();
+  document.body.appendChild(printTarget);
+  const { container, unmount } = render(
+    <PontoEquilibrioAudi
+      year={2026}
+      month={11}
+      sourceDataVersion={0}
+      influenceRule={null}
+      excludedRevendas={[]}
+      excludedAccounts={[]}
+      printTarget={printTarget}
+      onLoadingChange={onLoadingChange}
+    />,
+  );
+
+  await within(printTarget).findByText('P.E. geral incluindo Administração');
+  expect(onLoadingChange.mock.calls.map(([loading]) => loading)).toEqual([true, false]);
+  const screenRows = within(container).getAllByRole('row').map(row => row.textContent);
+  const printRows = within(printTarget).getAllByRole('row').map(row => row.textContent);
+  expect(printRows).toEqual(screenRows);
+  expect(within(printTarget).getAllByText('Sem P.E. (margem não positiva)')).toHaveLength(2);
+  expect(within(printTarget).getAllByText('Configure um rateio de 100%')).toHaveLength(5);
+  unmount();
+  printTarget.remove();
 });
 
 afterEach(cleanup);

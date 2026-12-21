@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     mocks.savedExcludedRevendas = [...revendas];
   }),
   loadExcludedRevendas: vi.fn(async () => [...mocks.savedExcludedRevendas]),
+  loadAdjustments: vi.fn(async () => []),
 }));
 
 vi.mock('@/components/ResumoDREDashboard/AudiDreTab', () => ({
@@ -34,6 +35,7 @@ vi.mock('@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage', () => ({
   detectLatestSimulatedAudiDrePeriod: vi.fn(async () => ({ year: 2026, month: 11 })),
   loadSimulatedAudiExcludedAccounts: vi.fn(async () => [...mocks.savedExcludedAccounts]),
   loadSimulatedAudiExcludedRevendas: mocks.loadExcludedRevendas,
+  loadSimulatedAudiDreAccountAdjustments: mocks.loadAdjustments,
   loadSimulatedAudiDreAccountDetails: vi.fn(async () => []),
   loadSimulatedAudiDreRows: mocks.loadRows,
   refreshSimulatedAudiDreRows: mocks.refreshRows,
@@ -66,17 +68,29 @@ it('refreshes and persists only the selected year and month', async () => {
   const { getByRole } = render(<DreAudiSimuladaTab />);
   await waitFor(() => expect(latestAudiDreProps().revendas).toHaveLength(2));
   const sourceRowsVersion = latestAudiDreProps().sourceRowsVersion ?? 0;
-  const footer = latestAudiDreProps().resumoFooter;
+  const footer = latestAudiDreProps().resumoFooter?.(null, vi.fn());
 
   fireEvent.click(getByRole('button', { name: 'Atualizar dados' }));
 
   await waitFor(() => expect(mocks.refreshRows).toHaveBeenCalledWith(2026, 11, [], []));
   await waitFor(() => expect(mocks.loadRevendas).toHaveBeenLastCalledWith({ forceRefresh: true }));
   await waitFor(() => expect(latestAudiDreProps().sourceRowsVersion).toBe(sourceRowsVersion + 1));
-  expect(latestAudiDreProps().resumoFooter).toMatchObject({
+  expect(latestAudiDreProps().resumoFooter?.(null, vi.fn())).toMatchObject({
     props: { sourceDataVersion: sourceRowsVersion + 1 },
   });
   expect(footer).toMatchObject({ props: { sourceDataVersion: sourceRowsVersion } });
+});
+
+it.each([
+  { simulated: false, title: 'DRE Real' },
+  { simulated: true, title: 'DRE Simulada' },
+])('identifies the printable report and passes the matching adjustments ($title)', async ({ simulated, title }) => {
+  render(<DreAudiSimuladaTab simulated={simulated} />);
+  await waitFor(() => expect(latestAudiDreProps().printTitle).toBe(title));
+  if (simulated) await waitFor(() => expect(mocks.loadAdjustments).toHaveBeenCalled());
+  expect(latestAudiDreProps().resumoFooter?.(null, vi.fn())).toMatchObject({
+    props: { accountAdjustments: simulated ? [] : undefined, printTarget: null },
+  });
 });
 
 type AudiDreProps = Parameters<typeof AudiDreTab>[0];

@@ -279,7 +279,8 @@ interface AudiDreTabProps {
   onSaveExcludedRevendas?: () => void;
   hasUnsavedExcludedRevendas?: boolean;
   savingExcludedRevendas?: boolean;
-  resumoFooter?: ReactNode;
+  resumoFooter?: (printTarget: HTMLElement | null, onLoadingChange: (loading: boolean) => void) => ReactNode;
+  printTitle?: string;
 }
 
 export function AudiDreTab({
@@ -302,6 +303,7 @@ export function AudiDreTab({
   hasUnsavedExcludedRevendas = false,
   savingExcludedRevendas = false,
   resumoFooter,
+  printTitle,
 }: AudiDreTabProps) {
   const [data, setData]       = useState<DreAudiRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -310,6 +312,8 @@ export function AudiDreTab({
   const [activeSection, setActiveSection] = useState<'resumo' | DeptKey>('resumo');
   const [prevData, setPrevData] = useState<DreAudiRow[]>([]);
   const [annualView, setAnnualView] = useState<'anual' | 'mensal'>('anual');
+  const [printFooterTarget, setPrintFooterTarget] = useState<HTMLElement | null>(null);
+  const [printFooterLoading, setPrintFooterLoading] = useState(true);
   const [allMonthRows, setAllMonthRows] = useState<DreAudiRow[]>(
     Array.from({ length: 12 }, (_, i) => createEmptyDreAudiRow(0, i + 1))
   );
@@ -659,10 +663,11 @@ export function AudiDreTab({
         {/* Botão Imprimir PDF */}
         <button
           onClick={() => printWithAutoFit()}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors my-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 mr-1"
+          disabled={!!resumoFooter && printFooterLoading}
+          className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors my-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 mr-1 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Printer className="w-3.5 h-3.5" />
-          Imprimir PDF
+          {resumoFooter && printFooterLoading ? 'Calculando P.E....' : 'Imprimir PDF'}
         </button>
 
         {/* Botão Salvar (apenas ajustes) */}
@@ -738,7 +743,6 @@ export function AudiDreTab({
         {activeSection === 'resumo' && month !== 0 && (
           <>
             <ResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />
-            {resumoFooter}
           </>
         )}
         {activeSection === 'resumo' && month === 0 && (
@@ -758,10 +762,15 @@ export function AudiDreTab({
             {annualView === 'anual' && (
               <>
                 <ResumoTable data={data} deptList={deptList} year={year} month={0} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />
-                {resumoFooter}
               </>
             )}
             {annualView === 'mensal' && <AudiEvolucaoMensalTable allMonthRows={allMonthRows} year={year} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />}
+          </div>
+        )}
+
+        {resumoFooter && (
+          <div hidden={activeSection !== 'resumo' || (month === 0 && annualView !== 'anual')}>
+            {resumoFooter(printFooterTarget, setPrintFooterLoading)}
           </div>
         )}
 
@@ -799,6 +808,8 @@ export function AudiDreTab({
             month={month}
             ajustada={ajustada}
             showGrossProfitPct={showGrossProfitPct}
+            printTitle={printTitle}
+            onPrintFooterTarget={resumoFooter ? setPrintFooterTarget : undefined}
           />,
           document.getElementById('print-root')!
         )
@@ -1753,6 +1764,8 @@ function PrintableReport({
   month,
   ajustada,
   showGrossProfitPct,
+  printTitle,
+  onPrintFooterTarget,
 }: {
   data: DreAudiRow;
   prevData: DreAudiRow[];
@@ -1760,9 +1773,13 @@ function PrintableReport({
   month: number;
   ajustada?: boolean;
   showGrossProfitPct?: boolean;
+  printTitle?: string;
+  onPrintFooterTarget?: (element: HTMLDivElement | null) => void;
 }) {
   const deptList = DEPTS.map(d => data[d.key]);
   const prevPeriods = getYtdPeriods(year, month);
+  const totalPages = onPrintFooterTarget ? 9 : 8;
+  const reportTitle = printTitle && <div style={{ fontSize: '10pt', fontWeight: 700, marginBottom: '4px' }}>{printTitle}</div>;
 
   return (
     <div style={{ fontFamily: 'Inter, sans-serif', colorScheme: 'only light' as any }}>
@@ -1782,8 +1799,9 @@ function PrintableReport({
 
       {/* ── Página 1: Resumo Geral ── */}
       <div className="print-page">
+        {reportTitle}
         <PrintResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />
-        <PrintFooter label="Resumo Geral" page={1} total={8} />
+        <PrintFooter label="Resumo Geral" page={1} total={totalPages} />
       </div>
 
       {/* ── Páginas 2–7: Departamentos ── */}
@@ -1791,6 +1809,7 @@ function PrintableReport({
         const prevDepts = prevData.map(row => row[d.key]);
         return (
           <div key={d.key} className="print-page">
+            {reportTitle}
             <PrintDeptTable
               deptLabel={d.label}
               deptKey={d.key}
@@ -1802,16 +1821,25 @@ function PrintableReport({
               ajustada={ajustada}
               showGrossProfitPct={showGrossProfitPct}
             />
-            <PrintFooter label={d.label} page={i + 2} total={8} />
+            <PrintFooter label={d.label} page={i + 2} total={totalPages} />
           </div>
         );
       })}
 
       {/* ── Página 8: Ajustes ── */}
       <div className="print-page">
+        {reportTitle}
         <PrintAjustesTable data={data} year={year} month={month} />
-        <PrintFooter label="Ajustes" page={8} total={8} />
+        <PrintFooter label="Ajustes" page={8} total={totalPages} />
       </div>
+      {onPrintFooterTarget && (
+        <div className="print-page">
+          {reportTitle}
+          <PrintHeader title="Ponto de Equilíbrio" subtitle={month === 0 ? `Ano ${year}` : `${MONTHS[month - 1]} de ${year}`} />
+          <div ref={onPrintFooterTarget} />
+          <PrintFooter label="Ponto de Equilíbrio" page={9} total={totalPages} />
+        </div>
+      )}
     </div>
   );
 }
@@ -1840,7 +1868,7 @@ function PrintFooter({ label, page, total }: { label: string; page: number; tota
 function PrintResumoTable({ data, deptList, year, month, ajustada, showGrossProfitPct }: { data: DreAudiRow; deptList: DreAudiDept[]; year: number; month: number; ajustada?: boolean; showGrossProfitPct?: boolean }) {
   return (
     <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
-      <PrintHeader title="AUDI LAPA/PINHEIROS" subtitle={`${MONTHS[month - 1]} de ${year} — Demonstrativo de Resultados`} ajustada={ajustada} />
+      <PrintHeader title="AUDI LAPA/PINHEIROS" subtitle={`${month === 0 ? `Ano ${year}` : `${MONTHS[month - 1]} de ${year}`} — Demonstrativo de Resultados`} ajustada={ajustada} />
       <table className="print-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '7.5pt' }}>
         <thead>
           <tr style={{ backgroundColor: '#e2e8f0', borderBottom: '2px solid #bb0a30' }}>
@@ -1926,7 +1954,7 @@ function PrintDeptTable({
   const monthPct = (100 - DESC_PCT - VAR_PCT - TOTAL_PCT) / nMonths;
   return (
     <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
-      <PrintHeader title={`Audi Lapa/Pinheiros — ${deptLabel}`} subtitle={`${MONTHS[month - 1]} de ${year}`} ajustada={ajustada} />
+      <PrintHeader title={`Audi Lapa/Pinheiros — ${deptLabel}`} subtitle={month === 0 ? `Ano ${year}` : `${MONTHS[month - 1]} de ${year}`} ajustada={ajustada} />
       <table className="print-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '7.5pt', tableLayout: 'fixed' }}>
         <thead>
           <tr style={{ backgroundColor: '#e2e8f0', borderBottom: '2px solid #bb0a30' }}>
@@ -1936,7 +1964,7 @@ function PrintDeptTable({
                 {MONTHS_SHORT[p.month - 1]}/{String(p.year).slice(-2)}
               </th>
             ))}
-            <th style={{ textAlign: 'center', padding: '4px 4px', fontWeight: 700, color: '#111111', width: `${monthPct}%` }}>{MONTHS_SHORT[month - 1]}/{String(year).slice(-2)}</th>
+            <th style={{ textAlign: 'center', padding: '4px 4px', fontWeight: 700, color: '#111111', width: `${monthPct}%` }}>{month === 0 ? `Ano ${year}` : `${MONTHS_SHORT[month - 1]}/${String(year).slice(-2)}`}</th>
             <th style={{ textAlign: 'center', padding: '4px 4px', fontWeight: 700, color: '#111111', width: `${VAR_PCT}%`, borderLeft: '1px solid #94a3b8' }}>Var. M/M</th>
             <th style={{ textAlign: 'center', padding: '4px 6px', fontWeight: 700, color: '#111111', backgroundColor: '#cbd5e1', width: `${TOTAL_PCT}%` }}>Total</th>
           </tr>
@@ -2026,7 +2054,7 @@ function PrintAjustesTable({ data, year, month }: { data: DreAudiRow; year: numb
 
   return (
     <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
-      <PrintHeader title="AUDI LAPA/PINHEIROS" subtitle={`${MONTHS[month - 1]} de ${year} — Ajustes`} />
+      <PrintHeader title="AUDI LAPA/PINHEIROS" subtitle={`${month === 0 ? `Ano ${year}` : `${MONTHS[month - 1]} de ${year}`} — Ajustes`} />
       <table className="print-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '7.5pt' }}>
         <thead>
           <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>

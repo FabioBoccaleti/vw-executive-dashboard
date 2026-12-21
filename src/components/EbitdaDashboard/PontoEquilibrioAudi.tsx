@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import {
   calculateSimulatedAudiBreakEven,
@@ -63,6 +64,8 @@ export function PontoEquilibrioAudi({
   excludedRevendas,
   excludedAccounts,
   accountAdjustments,
+  printTarget,
+  onLoadingChange,
 }: {
   year: number;
   month: number;
@@ -71,6 +74,8 @@ export function PontoEquilibrioAudi({
   excludedRevendas: readonly string[];
   excludedAccounts: readonly string[];
   accountAdjustments?: readonly SimulatedAudiDreAccountAdjustment[];
+  printTarget?: HTMLElement | null;
+  onLoadingChange?: (loading: boolean) => void;
 }) {
   const [accountNatures, setAccountNatures] = useState<Record<string, 'fixa' | 'variavel'> | null>(null);
   const [savedAllocation, setSavedAllocation] = useState<SimulatedAudiAdminAllocation>({});
@@ -83,6 +88,10 @@ export function PontoEquilibrioAudi({
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [savingInclusions, setSavingInclusions] = useState(false);
+
+  useEffect(() => {
+    onLoadingChange?.(loading);
+  }, [loading, onLoadingChange]);
 
   useEffect(() => {
     let active = true;
@@ -235,27 +244,27 @@ export function PontoEquilibrioAudi({
   }
 
   if (loading) {
-    return <p role="status" className="p-4 text-sm text-slate-500">Calculando o Ponto de Equilíbrio...</p>;
+    const message = <p role="status" className="p-4 text-sm text-slate-500">Calculando o Ponto de Equilíbrio...</p>;
+    return <>{message}{printTarget && createPortal(message, printTarget)}</>;
   }
   if (error || !inputData || !accountNatures || !savedInclusions || !draftInclusions || !result) {
     return (
+      <>
       <div role="alert" className="p-4 text-sm text-red-700">
         Não foi possível calcular o Ponto de Equilíbrio.
         <button type="button" className="ml-3 underline" onClick={retry}>
           Tentar novamente
         </button>
       </div>
+      {printTarget && createPortal(
+        <p role="alert" className="p-4 text-sm text-red-700">Não foi possível calcular o Ponto de Equilíbrio.</p>,
+        printTarget,
+      )}
+      </>
     );
   }
 
-  return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h2 className="text-sm font-bold text-slate-800">Ponto de Equilíbrio</h2>
-      <p className="mt-1 text-xs text-slate-600">
-        A Receita Operacional Líquida é a base de vendas. Custos variáveis entram na margem; os fixos entram nos custos fixos.
-      </p>
-
-      {canShowResults ? (
+  const summary = canShowResults ? (
         <>
           <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3">
             <p className="text-xs font-semibold text-slate-700">P.E. geral incluindo Administração</p>
@@ -314,7 +323,16 @@ export function PontoEquilibrioAudi({
           </ul>
           {inputData.unclassifiedAccounts.length > 10 && <p className="mt-1">e mais {inputData.unclassifiedAccounts.length - 10} conta(s).</p>}
         </div>
-      )}
+      );
+
+  return (
+    <>
+    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 className="text-sm font-bold text-slate-800">Ponto de Equilíbrio</h2>
+      <p className="mt-1 text-xs text-slate-600">
+        A Receita Operacional Líquida é a base de vendas. Custos variáveis entram na margem; os fixos entram nos custos fixos.
+      </p>
+      {summary}
 
       <details className="mt-4 rounded-lg border border-slate-200">
         <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-700">
@@ -405,5 +423,15 @@ export function PontoEquilibrioAudi({
         </div>
       </details>
     </section>
+    {printTarget && createPortal(
+      <div>
+        <p className="mt-2 text-xs text-slate-600">
+          A Receita Operacional Líquida é a base de vendas. Custos variáveis entram na margem; os fixos entram nos custos fixos.
+        </p>
+        {summary}
+      </div>,
+      printTarget,
+    )}
+    </>
   );
 }
