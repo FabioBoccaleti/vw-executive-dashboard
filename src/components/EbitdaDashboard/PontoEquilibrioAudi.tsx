@@ -6,6 +6,8 @@ import {
   loadSimulatedAudiAdminAllocation,
   loadSimulatedAudiBreakEvenInclusions,
   loadSimulatedAudiBreakEvenInputs,
+  isSimulatedAudiAdminAllocationComplete,
+  normalizeSimulatedAudiAdminAllocation,
   saveSimulatedAudiAdminAllocation,
   saveSimulatedAudiBreakEvenInclusions,
   SIMULATED_AUDI_BREAK_EVEN_GROUPS,
@@ -35,8 +37,19 @@ function formatCurrency(value: number | null): string {
   return value === null || !Number.isFinite(value) ? '—' : CURRENCY_FORMATTER.format(value);
 }
 
+function formatBreakEven(
+  value: number | null,
+  revenue: number,
+  contributionMargin: number,
+): string {
+  if (value !== null && Number.isFinite(value)) return CURRENCY_FORMATTER.format(value);
+  if (revenue <= 0) return 'Sem P.E. (ROL não positiva)';
+  if (contributionMargin <= 0) return 'Sem P.E. (margem não positiva)';
+  return '—';
+}
+
 function allocationsMatch(a: SimulatedAudiAdminAllocation, b: SimulatedAudiAdminAllocation): boolean {
-  return DEPARTMENTS.every(({ key }) => (a[key] ?? '') === (b[key] ?? ''));
+  return DEPARTMENTS.every(({ key }) => (a[key] ?? 0) === (b[key] ?? 0));
 }
 
 export function PontoEquilibrioAudi({
@@ -146,18 +159,14 @@ export function PontoEquilibrioAudi({
     (sum, { key }) => sum + (draftAllocation[key] ?? 0),
     0,
   );
-  const allocationComplete = DEPARTMENTS.every(({ key }) =>
-    typeof draftAllocation[key] === 'number' && Number.isFinite(draftAllocation[key])
-  ) && Math.abs(allocationTotal - 100) < 0.005;
+  const allocationComplete = isSimulatedAudiAdminAllocationComplete(draftAllocation);
   const allocationDirty = !allocationsMatch(savedAllocation, draftAllocation);
   const inclusionDirty = savedInclusions !== null
     && draftInclusions !== null
     && SIMULATED_AUDI_BREAK_EVEN_GROUPS.some(group =>
       savedInclusions[group.field] !== draftInclusions[group.field]
     );
-  const hasSavedAllocation = DEPARTMENTS.every(({ key }) =>
-    typeof savedAllocation[key] === 'number' && Number.isFinite(savedAllocation[key])
-  );
+  const hasSavedAllocation = isSimulatedAudiAdminAllocationComplete(savedAllocation);
   const canShowResults = inputData?.unclassifiedAccounts.length === 0;
 
   function updateAllocation(department: SimulatedAudiBreakEvenDepartment, rawValue: string) {
@@ -177,8 +186,12 @@ export function PontoEquilibrioAudi({
     if (saving || !allocationDirty) return;
     setSaving(true);
     try {
-      await saveSimulatedAudiAdminAllocation(draftAllocation);
-      setSavedAllocation({ ...draftAllocation });
+      const allocationToSave = allocationComplete
+        ? normalizeSimulatedAudiAdminAllocation(draftAllocation)
+        : { ...draftAllocation };
+      await saveSimulatedAudiAdminAllocation(allocationToSave);
+      setSavedAllocation(allocationToSave);
+      setDraftAllocation(allocationToSave);
       toast.success('Percentuais de rateio da Administração salvos.');
     } catch (cause) {
       console.error('Erro ao salvar o rateio da Administração da Simulação Audi:', cause);
@@ -252,17 +265,37 @@ export function PontoEquilibrioAudi({
                 </tr>
               </thead>
               <tbody>
-                {DEPARTMENTS.map(({ key, label }) => (
-                  <tr key={key} className="border-b border-slate-100">
-                    <td className="px-3 py-2 font-medium text-slate-700">{label}</td>
-                    <td className="px-3 py-2 text-right">{formatCurrency(result.departments[key].ownBreakEven)}</td>
-                    <td className="px-3 py-2 text-right">
-                      {result.allocationComplete
-                        ? formatCurrency(result.departments[key].allocatedBreakEven)
-                        : 'Configure um rateio de 100%'}
-                    </td>
-                  </tr>
-                ))}
+                {DEPARTMENTS.map(({ key, label }) => {
+                  const values = inputData.departments[key];
+                  const admin = inputData.departments.adm;
+                  const ownContributionMargin = values.revenue
+                    + values.variableOperatingRevenue
+                    + values.variableExpenses;
+                  const share = (savedAllocation[key] ?? 0) / 100;
+                  const allocatedContributionMargin = ownContributionMargin
+                    + admin.variableOperatingRevenue * share
+                    + admin.variableExpenses * share;
+                  const allocatedUnavailableMessage = allocationComplete && allocationDirty
+                    ? 'Salve o rateio'
+                    : 'Configure um rateio de 100%';
+                  return (
+                    <tr key={key} className="border-b border-slate-100">
+                      <td className="px-3 py-2 font-medium text-slate-700">{label}</td>
+                      <td className="px-3 py-2 text-right">
+                        {formatBreakEven(result.departments[key].ownBreakEven, values.revenue, ownContributionMargin)}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {result.allocationComplete
+                          ? formatBreakEven(
+                              result.departments[key].allocatedBreakEven,
+                              values.revenue,
+                              allocatedContributionMargin,
+                            )
+                          : allocatedUnavailableMessage}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -321,7 +354,7 @@ export function PontoEquilibrioAudi({
         </summary>
         <div className="border-t border-slate-100 p-3">
           <p className="mb-3 text-xs text-slate-600">
-            Informe o percentual dos custos e despesas fixos e variáveis da Administração que será atribuído a cada departamento. A configuração vale para todos os períodos.
+            Informe o percentual dos custos e despesas fixos e variáveis da Administração que será atribuído a cada departamento. Campos em branco são considerados 0% quando os percentuais informados totalizam 100%. A configuração vale para todos os períodos.
           </p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {DEPARTMENTS.map(({ key, label }) => (

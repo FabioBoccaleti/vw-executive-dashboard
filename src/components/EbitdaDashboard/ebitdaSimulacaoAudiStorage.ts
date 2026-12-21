@@ -168,6 +168,29 @@ const SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS: SimulatedAudiBreakEvenDepartment[] 
   'novos', 'usados', 'pecas', 'oficina', 'funilaria',
 ];
 
+export function isSimulatedAudiAdminAllocationComplete(
+  allocation: Readonly<SimulatedAudiAdminAllocation>,
+): boolean {
+  const valid = SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS.every(department => {
+    const value = allocation[department];
+    return value === undefined
+      || (Number.isFinite(value) && value >= 0 && value <= 100);
+  });
+  const total = SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS.reduce(
+    (sum, department) => sum + (allocation[department] ?? 0),
+    0,
+  );
+  return valid && Math.abs(total - 100) < 0.005;
+}
+
+export function normalizeSimulatedAudiAdminAllocation(
+  allocation: Readonly<SimulatedAudiAdminAllocation>,
+): SimulatedAudiAdminAllocation {
+  return Object.fromEntries(
+    SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS.map(department => [department, allocation[department] ?? 0]),
+  ) as SimulatedAudiAdminAllocation;
+}
+
 export function calculateSimulatedAudiBreakEven(
   input: Record<SimulatedAudiBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>,
   allocation: SimulatedAudiAdminAllocation,
@@ -176,10 +199,7 @@ export function calculateSimulatedAudiBreakEven(
     (sum, department) => sum + (allocation[department] ?? 0),
     0,
   );
-  const allocationComplete = SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS.every(department => {
-    const value = allocation[department];
-    return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
-  }) && Math.abs(allocationTotal - 100) < 0.005;
+  const allocationComplete = isSimulatedAudiAdminAllocationComplete(allocation);
 
   const departmentResults = {} as SimulatedAudiBreakEvenResult['departments'];
   let totalRevenue = 0;
@@ -367,7 +387,10 @@ export async function saveSimulatedAudiAdminAllocation(
   )) {
     throw new Error('Não é possível salvar um percentual inválido para o rateio da Administração.');
   }
-  const sorted = Object.fromEntries(entries.sort(([a], [b]) => a.localeCompare(b)));
+  const normalized = isSimulatedAudiAdminAllocationComplete(allocation)
+    ? normalizeSimulatedAudiAdminAllocation(allocation)
+    : allocation;
+  const sorted = Object.fromEntries(Object.entries(normalized).sort(([a], [b]) => a.localeCompare(b)));
   if (!await kvSet(ADMIN_ALLOCATION_KEY, sorted)) {
     throw new Error('Não foi possível salvar o rateio da Administração da Simulação Audi.');
   }

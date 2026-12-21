@@ -140,7 +140,6 @@ describe('Ebitda Simulado Audi', () => {
       usados: 0,
       pecas: 0,
       oficina: 0,
-      funilaria: 0,
     });
 
     expect(result.departments.novos.ownBreakEven).toBeCloseTo(200 / 0.7);
@@ -148,6 +147,7 @@ describe('Ebitda Simulado Audi', () => {
     expect(result.departments.usados.ownBreakEven).toBeCloseTo(100 / 0.8);
     expect(result.generalBreakEven).toBeCloseTo(400 / 0.7);
     expect(result.allocationComplete).toBe(true);
+    expect(result.allocationTotal).toBe(100);
     expect(result.generalBreakEven).not.toBeCloseTo(
       (result.departments.novos.ownBreakEven ?? 0) + (result.departments.usados.ownBreakEven ?? 0),
     );
@@ -168,10 +168,10 @@ describe('Ebitda Simulado Audi', () => {
 
   it('persists account nature and global admin allocation, while incomplete allocation remains unusable', async () => {
     await saveSimulatedAudiAccountNatures({ '5.1.1': 'fixa', '5.1.2': 'variavel' });
-    await saveSimulatedAudiAdminAllocation({ novos: 60, usados: 40 });
+    await saveSimulatedAudiAdminAllocation({ novos: 60, usados: 30 });
 
     expect(await loadSimulatedAudiAccountNatures()).toEqual({ '5.1.1': 'fixa', '5.1.2': 'variavel' });
-    expect(await loadSimulatedAudiAdminAllocation()).toEqual({ novos: 60, usados: 40 });
+    expect(await loadSimulatedAudiAdminAllocation()).toEqual({ novos: 60, usados: 30 });
     const incomplete = calculateSimulatedAudiBreakEven({
       novos: { revenue: 100, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -20 },
       usados: { revenue: 100, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -10, variableExpenses: -20 },
@@ -184,6 +184,37 @@ describe('Ebitda Simulado Audi', () => {
     expect(incomplete.generalBreakEven).not.toBeNull();
     expect(incomplete.allocationComplete).toBe(false);
     expect(incomplete.departments.novos.allocatedBreakEven).toBeNull();
+  });
+
+  it('saves an omitted department allocation as zero when the entered shares total 100%', async () => {
+    await saveSimulatedAudiAdminAllocation({
+      novos: 40,
+      usados: 15,
+      pecas: 25,
+      oficina: 20,
+    });
+
+    expect(await loadSimulatedAudiAdminAllocation()).toEqual({
+      novos: 40,
+      usados: 15,
+      pecas: 25,
+      oficina: 20,
+      funilaria: 0,
+    });
+  });
+
+  it('does not report a positive break-even when contribution margin is negative', () => {
+    const result = calculateSimulatedAudiBreakEven({
+      novos: { revenue: 100, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -50, variableExpenses: -120 },
+      usados: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      pecas: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      oficina: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      funilaria: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+      adm: { revenue: 0, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: 0, variableExpenses: 0 },
+    }, {});
+
+    expect(result.departments.novos.ownBreakEven).toBeNull();
+    expect(result.generalBreakEven).toBeNull();
   });
 
   it('seeds only missing account natures and persists group inclusion defaults and edits', async () => {
