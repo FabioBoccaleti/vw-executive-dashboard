@@ -23,6 +23,7 @@ import {
   type DreAudiDept,
   type DreAudiRow,
 } from '@/components/ResumoDREDashboard/dreAudiStorage';
+import type { DreVwRow } from '@/components/ResumoDREDashboard/dreVwStorage';
 import { DRE_TARGET_LINES, type DreTargetField, type InfluenciaDFRule } from './ebitdaInfluenciaStorage';
 
 const SIMULATION_PREFIX = 'basegesim';
@@ -114,6 +115,8 @@ export type SimulatedAudiAccountNature = 'fixa' | 'variavel';
 export type SimulatedAudiBreakEvenDepartment = Exclude<SimulatedAudiDreDepartment, 'adm'>;
 
 export type SimulatedAudiAdminAllocation = Partial<Record<SimulatedAudiBreakEvenDepartment, number>>;
+export type SimulatedVwBreakEvenDepartment = SimulatedAudiBreakEvenDepartment | 'direta';
+export type SimulatedVwAdminAllocation = Partial<Record<SimulatedVwBreakEvenDepartment, number>>;
 
 export const SIMULATED_AUDI_BREAK_EVEN_GROUPS = [
   { field: 'custoOperacionalReceita', label: '(-) Custo Operacional da Receita', defaultNature: 'variavel', includedByDefault: true },
@@ -168,6 +171,9 @@ export interface SimulatedAudiBreakEvenResult {
 const SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS: SimulatedAudiBreakEvenDepartment[] = [
   'novos', 'usados', 'pecas', 'oficina', 'funilaria',
 ];
+const SIMULATED_VW_BREAK_EVEN_DEPARTMENTS: SimulatedVwBreakEvenDepartment[] = [
+  'novos', 'direta', 'usados', 'pecas', 'oficina', 'funilaria',
+];
 const ALL_SIMULATED_AUDI_DRE_DEPARTMENTS: SimulatedAudiDreDepartment[] = [
   ...SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS,
   'adm',
@@ -176,12 +182,23 @@ const ALL_SIMULATED_AUDI_DRE_DEPARTMENTS: SimulatedAudiDreDepartment[] = [
 export function isSimulatedAudiAdminAllocationComplete(
   allocation: Readonly<SimulatedAudiAdminAllocation>,
 ): boolean {
-  const valid = SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS.every(department => {
+  return isAdminAllocationComplete(allocation, SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS);
+}
+
+export function isSimulatedVwAdminAllocationComplete(allocation: Readonly<SimulatedVwAdminAllocation>): boolean {
+  return isAdminAllocationComplete(allocation, SIMULATED_VW_BREAK_EVEN_DEPARTMENTS);
+}
+
+function isAdminAllocationComplete<Department extends string>(
+  allocation: Readonly<Partial<Record<Department, number>>>,
+  departments: readonly Department[],
+): boolean {
+  const valid = departments.every(department => {
     const value = allocation[department];
     return value === undefined
       || (Number.isFinite(value) && value >= 0 && value <= 100);
   });
-  const total = SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS.reduce(
+  const total = departments.reduce(
     (sum, department) => sum + (allocation[department] ?? 0),
     0,
   );
@@ -196,23 +213,51 @@ export function normalizeSimulatedAudiAdminAllocation(
   ) as SimulatedAudiAdminAllocation;
 }
 
+export function normalizeSimulatedVwAdminAllocation(
+  allocation: Readonly<SimulatedVwAdminAllocation>,
+): SimulatedVwAdminAllocation {
+  return Object.fromEntries(
+    SIMULATED_VW_BREAK_EVEN_DEPARTMENTS.map(department => [department, allocation[department] ?? 0]),
+  );
+}
+
 export function calculateSimulatedAudiBreakEven(
   input: Record<SimulatedAudiBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>,
   allocation: SimulatedAudiAdminAllocation,
 ): SimulatedAudiBreakEvenResult {
-  const allocationTotal = SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS.reduce(
+  return calculateSimulatedBreakEven(input, allocation, SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS);
+}
+
+export function calculateSimulatedVwBreakEven(
+  input: Record<SimulatedVwBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>,
+  allocation: SimulatedVwAdminAllocation,
+) {
+  return calculateSimulatedBreakEven(input, allocation, SIMULATED_VW_BREAK_EVEN_DEPARTMENTS);
+}
+
+function calculateSimulatedBreakEven<Department extends string>(
+  input: Record<Department | 'adm', SimulatedAudiBreakEvenDepartmentInput>,
+  allocation: Partial<Record<Department, number>>,
+  departments: readonly Department[],
+): {
+  departments: Record<Department, SimulatedAudiBreakEvenDepartmentResult>;
+  generalBreakEven: number | null;
+  allocationTotal: number;
+  allocationComplete: boolean;
+} {
+  const allocationTotal = departments.reduce(
     (sum, department) => sum + (allocation[department] ?? 0),
     0,
   );
-  const allocationComplete = isSimulatedAudiAdminAllocationComplete(allocation);
+  const allocationComplete = isAdminAllocationComplete(allocation, departments);
 
-  const departmentResults = {} as SimulatedAudiBreakEvenResult['departments'];
+  const departmentResults = {} as Record<Department, SimulatedAudiBreakEvenDepartmentResult>;
   let totalRevenue = 0;
   let totalOtherOperatingRevenue = 0;
   let totalFixedExpenses = 0;
   let totalVariableExpenses = 0;
 
-  for (const department of SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS) {
+  for (const department of departments) {
     const values = input[department];
     const ownFixedExpenses = Math.max(0, -(values.fixedExpenses + values.fixedOperatingRevenue));
     const ownContributionMargin = values.revenue + values.variableOperatingRevenue + values.variableExpenses;
@@ -238,7 +283,7 @@ export function calculateSimulatedAudiBreakEven(
     : null;
 
   if (allocationComplete) {
-    for (const department of SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS) {
+    for (const department of departments) {
       const values = input[department];
       const share = (allocation[department] ?? 0) / 100;
       const allocatedFixedExpenses = Math.max(0, -(values.fixedExpenses + values.fixedOperatingRevenue))
@@ -295,9 +340,13 @@ export async function saveSimulatedAudiAccountNatures(
 
 export async function initializeSimulatedAudiAccountNatures(
   rule: InfluenciaDFRule | null,
+  storage: {
+    load: () => Promise<Record<string, SimulatedAudiAccountNature>>;
+    save: (natures: Readonly<Record<string, SimulatedAudiAccountNature>>) => Promise<void>;
+  } = { load: loadSimulatedAudiAccountNatures, save: saveSimulatedAudiAccountNatures },
 ): Promise<Record<string, SimulatedAudiAccountNature>> {
   const [saved, groups] = await Promise.all([
-    loadSimulatedAudiAccountNatures(),
+    storage.load(),
     loadSimulatedAudiAccountGroups(rule),
   ]);
   const next = { ...saved };
@@ -328,13 +377,14 @@ export async function initializeSimulatedAudiAccountNatures(
   }
 
   if (Object.keys(next).length !== Object.keys(saved).length) {
-    await saveSimulatedAudiAccountNatures(next);
+    await storage.save(next);
   }
   return next;
 }
 
-export async function loadSimulatedAudiBreakEvenInclusions(): Promise<SimulatedAudiBreakEvenInclusions> {
-  const saved = await kvGet<unknown>(BREAK_EVEN_INCLUSIONS_KEY, { throwOnError: true });
+export async function loadSimulatedAudiBreakEvenInclusions(brand: 'audi' | 'vw' = 'audi'): Promise<SimulatedAudiBreakEvenInclusions> {
+  const key = brand === 'vw' ? 'ebitda:simulacao_vw:break_even_inclusions:v1' : BREAK_EVEN_INCLUSIONS_KEY;
+  const saved = await kvGet<unknown>(key, { throwOnError: true });
   const defaults = getDefaultBreakEvenInclusions();
   if (saved === null) return defaults;
   const knownFields = new Set(SIMULATED_AUDI_BREAK_EVEN_GROUPS.map(group => group.field));
@@ -348,6 +398,7 @@ export async function loadSimulatedAudiBreakEvenInclusions(): Promise<SimulatedA
 
 export async function saveSimulatedAudiBreakEvenInclusions(
   inclusions: Readonly<SimulatedAudiBreakEvenInclusions>,
+  brand: 'audi' | 'vw' = 'audi',
 ): Promise<void> {
   const knownFields = new Set(SIMULATED_AUDI_BREAK_EVEN_GROUPS.map(group => group.field));
   const entries = Object.entries(inclusions);
@@ -357,17 +408,21 @@ export async function saveSimulatedAudiBreakEvenInclusions(
     throw new Error('Não é possível salvar uma opção de inclusão do Ponto de Equilíbrio inválida.');
   }
   const saved = { ...getDefaultBreakEvenInclusions(), ...Object.fromEntries(entries) };
-  if (!await kvSet(BREAK_EVEN_INCLUSIONS_KEY, saved)) {
+  const key = brand === 'vw' ? 'ebitda:simulacao_vw:break_even_inclusions:v1' : BREAK_EVEN_INCLUSIONS_KEY;
+  if (!await kvSet(key, saved)) {
     throw new Error('Não foi possível salvar as opções do Ponto de Equilíbrio.');
   }
 }
 
-export async function loadSimulatedAudiAdminAllocation(): Promise<SimulatedAudiAdminAllocation> {
-  const saved = await kvGet<unknown>(ADMIN_ALLOCATION_KEY, { throwOnError: true });
+export function loadSimulatedAudiAdminAllocation(): Promise<SimulatedAudiAdminAllocation>;
+export function loadSimulatedAudiAdminAllocation(brand: 'vw'): Promise<SimulatedVwAdminAllocation>;
+export async function loadSimulatedAudiAdminAllocation(brand: 'audi' | 'vw' = 'audi'): Promise<SimulatedVwAdminAllocation> {
+  const key = brand === 'vw' ? 'ebitda:simulacao_vw:admin_allocation:v1' : ADMIN_ALLOCATION_KEY;
+  const saved = await kvGet<unknown>(key, { throwOnError: true });
   if (saved === null) return {};
-  const departments = new Set(SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS);
+  const departments = new Set<string>(brand === 'vw' ? SIMULATED_VW_BREAK_EVEN_DEPARTMENTS : SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS);
   if (!isRecord(saved) || Object.entries(saved).some(([department, percentage]) =>
-    !departments.has(department as SimulatedAudiBreakEvenDepartment)
+    !departments.has(department)
     || typeof percentage !== 'number'
     || !Number.isFinite(percentage)
     || percentage < 0
@@ -375,16 +430,19 @@ export async function loadSimulatedAudiAdminAllocation(): Promise<SimulatedAudiA
   )) {
     throw new Error('O rateio da Administração da Simulação Audi está inválido.');
   }
-  return saved as SimulatedAudiAdminAllocation;
+  return saved as SimulatedVwAdminAllocation;
 }
 
+export function saveSimulatedAudiAdminAllocation(allocation: Readonly<SimulatedAudiAdminAllocation>): Promise<void>;
+export function saveSimulatedAudiAdminAllocation(allocation: Readonly<SimulatedVwAdminAllocation>, brand: 'vw'): Promise<void>;
 export async function saveSimulatedAudiAdminAllocation(
-  allocation: Readonly<SimulatedAudiAdminAllocation>,
+  allocation: Readonly<SimulatedVwAdminAllocation>,
+  brand: 'audi' | 'vw' = 'audi',
 ): Promise<void> {
-  const departments = new Set(SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS);
+  const departments = new Set<string>(brand === 'vw' ? SIMULATED_VW_BREAK_EVEN_DEPARTMENTS : SIMULATED_AUDI_BREAK_EVEN_DEPARTMENTS);
   const entries = Object.entries(allocation);
   if (entries.some(([department, percentage]) =>
-    !departments.has(department as SimulatedAudiBreakEvenDepartment)
+    !departments.has(department)
     || typeof percentage !== 'number'
     || !Number.isFinite(percentage)
     || percentage < 0
@@ -392,23 +450,26 @@ export async function saveSimulatedAudiAdminAllocation(
   )) {
     throw new Error('Não é possível salvar um percentual inválido para o rateio da Administração.');
   }
-  const normalized = isSimulatedAudiAdminAllocationComplete(allocation)
-    ? normalizeSimulatedAudiAdminAllocation(allocation)
-    : allocation;
+  const normalized = brand === 'vw'
+    ? (isSimulatedVwAdminAllocationComplete(allocation) ? normalizeSimulatedVwAdminAllocation(allocation) : allocation)
+    : (isSimulatedAudiAdminAllocationComplete(allocation) ? normalizeSimulatedAudiAdminAllocation(allocation) : allocation);
   const sorted = Object.fromEntries(Object.entries(normalized).sort(([a], [b]) => a.localeCompare(b)));
-  if (!await kvSet(ADMIN_ALLOCATION_KEY, sorted)) {
-    throw new Error('Não foi possível salvar o rateio da Administração da Simulação Audi.');
+  const key = brand === 'vw' ? 'ebitda:simulacao_vw:admin_allocation:v1' : ADMIN_ALLOCATION_KEY;
+  if (!await kvSet(key, sorted)) {
+    throw new Error(`Não foi possível salvar o rateio da Administração da Simulação ${brand.toUpperCase()}.`);
   }
 }
 
 export async function loadSimulatedAudiRevendas(
   options: { forceRefresh?: boolean } = {},
+  brand: 'audi' | 'vw' = 'audi',
 ): Promise<SimulatedAudiRevendaOption[]> {
+  const cacheKey = brand === 'audi' ? SIMULATED_REVENDAS_CACHE_KEY : 'ebitda:simulacao_vw:revendas-cache:v1';
   if (!options.forceRefresh) {
-    const cached = await kvGet<unknown>(SIMULATED_REVENDAS_CACHE_KEY, { throwOnError: true });
+    const cached = await kvGet<unknown>(cacheKey, { throwOnError: true });
     if (cached !== null) {
       if (!Array.isArray(cached) || !cached.every(isSimulatedAudiRevendaOption)) {
-        throw new Error('O cache de revendas do Ebitda Simulado Audi está inválido.');
+        throw new Error(`O cache de revendas do Ebitda Simulado ${brand.toUpperCase()} está inválido.`);
       }
       return cached;
     }
@@ -427,16 +488,16 @@ export async function loadSimulatedAudiRevendas(
   }
 
   const revendas = Object.entries(classifications)
-    .filter(([, brand]) => brand === 'audi')
+    .filter(([, classifiedBrand]) => classifiedBrand === brand)
     .map(([id]) => ({ id, name: names.get(id) ?? `Revenda ${id}` }))
     .sort((a, b) => Number(a.id) - Number(b.id));
-  if (!await kvSet(SIMULATED_REVENDAS_CACHE_KEY, revendas)) {
-    throw new Error('Não foi possível salvar o cache de revendas do Ebitda Simulado Audi.');
+  if (!await kvSet(cacheKey, revendas)) {
+    throw new Error(`Não foi possível salvar o cache de revendas do Ebitda Simulado ${brand.toUpperCase()}.`);
   }
   return revendas;
 }
 
-const SIMULATED_DRE_FIELDS: [keyof DreAudiDept, string][] = [
+export const SIMULATED_DRE_FIELDS: [keyof DreAudiDept, string][] = [
   ['quant', 'volumeVendas'],
   ['receitaOperacionalLiquida', 'receitaOperacionalLiquida'],
   ['custoOperacionalReceita', 'custoOperacionalReceita'],
@@ -519,6 +580,27 @@ export async function loadSimulatedAudiAccountGroups(rule: InfluenciaDFRule | nu
   });
 }
 
+export function loadSimulatedAudiBreakEvenInputs(
+  year: number,
+  month: number,
+  accountNatures: Readonly<Record<string, SimulatedAudiAccountNature>>,
+  inclusions: Readonly<SimulatedAudiBreakEvenInclusions>,
+  influenceRule: InfluenciaDFRule | null,
+  excludedRevendas?: readonly string[],
+  excludedAccounts?: readonly string[],
+  accountAdjustments?: readonly SimulatedAudiDreAccountAdjustment[],
+): Promise<{ departments: Record<SimulatedAudiBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>; unclassifiedAccounts: string[] }>;
+export function loadSimulatedAudiBreakEvenInputs(
+  year: number,
+  month: number,
+  accountNatures: Readonly<Record<string, SimulatedAudiAccountNature>>,
+  inclusions: Readonly<SimulatedAudiBreakEvenInclusions>,
+  influenceRule: InfluenciaDFRule | null,
+  excludedRevendas: readonly string[],
+  excludedAccounts: readonly string[],
+  accountAdjustments: readonly SimulatedVwDreAccountAdjustment[],
+  brand: 'vw',
+): Promise<{ departments: Record<SimulatedVwBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>; unclassifiedAccounts: string[] }>;
 export async function loadSimulatedAudiBreakEvenInputs(
   year: number,
   month: number,
@@ -527,9 +609,10 @@ export async function loadSimulatedAudiBreakEvenInputs(
   influenceRule: InfluenciaDFRule | null,
   excludedRevendas: readonly string[] = [],
   excludedAccounts: readonly string[] = [],
-  accountAdjustments: readonly SimulatedAudiDreAccountAdjustment[] = [],
+  accountAdjustments: readonly SimulatedVwDreAccountAdjustment[] = [],
+  brand: 'audi' | 'vw' = 'audi',
 ): Promise<{
-  departments: Record<SimulatedAudiBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>;
+  departments: Record<SimulatedVwBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>;
   unclassifiedAccounts: string[];
 }> {
   const [rules, adjustments, accountGroups] = await Promise.all([
@@ -546,7 +629,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
     ]),
   );
   const adjustAccountValue = (
-    department: SimulatedAudiDreDepartment,
+    department: SimulatedAudiDreDepartment | 'direta',
     field: DreTargetField,
     account: string,
     value: number,
@@ -559,11 +642,14 @@ export async function loadSimulatedAudiBreakEvenInputs(
     const percentage = adjustmentPercentages.get(identity) ?? 0;
     return value * (1 + percentage / 100);
   };
+  const departmentKeys: (SimulatedAudiDreDepartment | 'direta')[] = brand === 'vw'
+    ? [...SIMULATED_VW_BREAK_EVEN_DEPARTMENTS, 'adm']
+    : ALL_SIMULATED_AUDI_DRE_DEPARTMENTS;
   const departmentEntries = await Promise.all(
-    SIMULATED_DRE_DEPARTMENTS.map(async ({ key }) => ({
+    departmentKeys.map(async key => ({
       key,
       data: await processDepartamentoData(
-        'audi',
+        brand,
         DEPARTMENT_TO_STORAGE[key],
         year,
         month,
@@ -574,7 +660,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
   );
   const dataByDepartment = Object.fromEntries(
     departmentEntries.map(({ key, data }) => [key, data]),
-  ) as Record<SimulatedAudiDreDepartment | 'adm', Awaited<ReturnType<typeof processDepartamentoData>>>;
+  ) as Record<SimulatedAudiDreDepartment | 'direta', Awaited<ReturnType<typeof processDepartamentoData>>>;
   const periods = month === 0 ? Array.from({ length: 12 }, (_, index) => index + 1) : [month];
   const breakEvenInfluenceFields = new Set<string>([
     'receitaOperacionalLiquida',
@@ -582,7 +668,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
   ]);
 
   const addLineAccounts = (
-    department: SimulatedAudiDreDepartment,
+    department: SimulatedAudiDreDepartment | 'direta',
     data: Awaited<ReturnType<typeof processDepartamentoData>>,
     field: keyof DreAudiDept,
     callback: (account: string, value: number) => void,
@@ -602,7 +688,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
     }
   };
 
-  const getInfluenceAccounts = async (department: SimulatedAudiDreDepartment | 'adm') => {
+  const getInfluenceAccounts = async (department: SimulatedAudiDreDepartment | 'direta') => {
     if (
       !influenceRule
       || influenceRule.targetField === ''
@@ -622,7 +708,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
       if (sourceDepartment === DEPARTMENT_TO_STORAGE[department]) {
         return Promise.resolve(dataByDepartment[department]);
       }
-      return processDepartamentoData('audi', sourceDepartment, year, month, 'simulacao', excludedRevendaSet);
+      return processDepartamentoData(brand, sourceDepartment, year, month, 'simulacao', excludedRevendaSet);
     }));
     return sourceData.flatMap(data =>
       (data.grupos.despesas_financeiras?.contas ?? [])
@@ -634,7 +720,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
     );
   };
 
-  const inputs = {} as Record<SimulatedAudiBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>;
+  const inputs = {} as Record<SimulatedVwBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput>;
   const unclassified = new Map<string, string>();
   const activeIncludedFields = SIMULATED_AUDI_BREAK_EVEN_GROUPS
     .map(group => group.field)
@@ -642,7 +728,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
       inclusions[field] && !influenceRule?.zeroedLines?.includes(field)
   );
 
-  for (const { key } of SIMULATED_DRE_DEPARTMENTS) {
+  for (const key of departmentKeys) {
     const data = dataByDepartment[key];
     const input: SimulatedAudiBreakEvenDepartmentInput = {
       revenue: 0,
@@ -660,7 +746,7 @@ export async function loadSimulatedAudiBreakEvenInputs(
       : periods.flatMap(period =>
           getActiveBaseGerencialDreAdjustments(
             adjustments,
-            'audi',
+            brand,
             DEPARTMENT_TO_STORAGE[key],
             year,
             period,
@@ -731,19 +817,24 @@ export interface SimulatedAudiDreAccountAdjustment {
   accountId: string;
   percentage: number;
 }
+export type SimulatedVwDreAccountAdjustment = Omit<SimulatedAudiDreAccountAdjustment, 'department'> & {
+  department: SimulatedAudiDreDepartment | 'direta';
+};
 
 const SIMULATED_DRE_ADJUSTABLE_FIELDS = new Set<DreTargetField>(DRE_TARGET_LINES.map(line => line.field));
 const SIMULATED_DRE_ADJUSTABLE_DEPARTMENTS = new Set<SimulatedAudiDreDepartment>([
   'novos', 'usados', 'pecas', 'oficina', 'funilaria', 'adm',
 ]);
 
-function getSimulatedAudiDreAccountAdjustmentsKey(year: number, month: number): string {
-  return `${SIMULATED_DRE_ACCOUNT_ADJUSTMENTS_PREFIX}:${year}-${String(month).padStart(2, '0')}`;
+function getSimulatedAudiDreAccountAdjustmentsKey(year: number, month: number, brand: 'audi' | 'vw'): string {
+  const prefix = brand === 'audi' ? SIMULATED_DRE_ACCOUNT_ADJUSTMENTS_PREFIX : 'ebitda:simulacao_vw:dre-account-adjustments:v1';
+  return `${prefix}:${year}-${String(month).padStart(2, '0')}`;
 }
 
-function isSimulatedAudiDreAccountAdjustment(value: unknown): value is SimulatedAudiDreAccountAdjustment {
+function isSimulatedDreAccountAdjustment(value: unknown, brand: 'audi' | 'vw'): value is SimulatedVwDreAccountAdjustment {
   if (!isRecord(value)) return false;
-  return SIMULATED_DRE_ADJUSTABLE_DEPARTMENTS.has(value.department as SimulatedAudiDreDepartment)
+  return (SIMULATED_DRE_ADJUSTABLE_DEPARTMENTS.has(value.department as SimulatedAudiDreDepartment)
+    || (brand === 'vw' && value.department === 'direta'))
     && SIMULATED_DRE_ADJUSTABLE_FIELDS.has(value.field as DreTargetField)
     && typeof value.accountId === 'string'
     && /^\d+(?:\.\d+)*$/.test(value.accountId)
@@ -754,23 +845,26 @@ function isSimulatedAudiDreAccountAdjustment(value: unknown): value is Simulated
 }
 
 function getSimulatedAudiDreAdjustmentIdentity(
-  adjustment: Pick<SimulatedAudiDreAccountAdjustment, 'department' | 'field' | 'accountId'>,
+  adjustment: Pick<SimulatedVwDreAccountAdjustment, 'department' | 'field' | 'accountId'>,
 ): string {
   return `${adjustment.department}|${adjustment.field}|${adjustment.accountId}`;
 }
 
+export function loadSimulatedAudiDreAccountAdjustments(year: number, month: number): Promise<SimulatedAudiDreAccountAdjustment[]>;
+export function loadSimulatedAudiDreAccountAdjustments(year: number, month: number, brand: 'vw'): Promise<SimulatedVwDreAccountAdjustment[]>;
 export async function loadSimulatedAudiDreAccountAdjustments(
   year: number,
   month: number,
-): Promise<SimulatedAudiDreAccountAdjustment[]> {
+  brand: 'audi' | 'vw' = 'audi',
+): Promise<SimulatedVwDreAccountAdjustment[]> {
   if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
     throw new Error('O período dos ajustes da DRE simulada é inválido.');
   }
-  const saved = await kvGet<unknown>(getSimulatedAudiDreAccountAdjustmentsKey(year, month), { throwOnError: true });
+  const saved = await kvGet<unknown>(getSimulatedAudiDreAccountAdjustmentsKey(year, month, brand), { throwOnError: true });
   if (saved === null) return [];
   if (
     !Array.isArray(saved)
-    || !saved.every(isSimulatedAudiDreAccountAdjustment)
+    || !saved.every(item => isSimulatedDreAccountAdjustment(item, brand))
     || new Set(saved.map(getSimulatedAudiDreAdjustmentIdentity)).size !== saved.length
   ) {
     throw new Error('Os ajustes por conta da DRE simulada estão inválidos.');
@@ -778,17 +872,20 @@ export async function loadSimulatedAudiDreAccountAdjustments(
   return saved;
 }
 
+export function saveSimulatedAudiDreAccountAdjustments(year: number, month: number, adjustments: readonly SimulatedAudiDreAccountAdjustment[]): Promise<void>;
+export function saveSimulatedAudiDreAccountAdjustments(year: number, month: number, adjustments: readonly SimulatedVwDreAccountAdjustment[], brand: 'vw'): Promise<void>;
 export async function saveSimulatedAudiDreAccountAdjustments(
   year: number,
   month: number,
-  adjustments: readonly SimulatedAudiDreAccountAdjustment[],
+  adjustments: readonly SimulatedVwDreAccountAdjustment[],
+  brand: 'audi' | 'vw' = 'audi',
 ): Promise<void> {
   if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
     throw new Error('O período dos ajustes da DRE simulada é inválido.');
   }
   const identities = adjustments.map(getSimulatedAudiDreAdjustmentIdentity);
   if (
-    !adjustments.every(isSimulatedAudiDreAccountAdjustment)
+    !adjustments.every(item => isSimulatedDreAccountAdjustment(item, brand))
     || new Set(identities).size !== adjustments.length
   ) {
     throw new Error('Não é possível salvar ajustes inválidos ou duplicados na DRE simulada.');
@@ -796,7 +893,7 @@ export async function saveSimulatedAudiDreAccountAdjustments(
   const sorted = [...adjustments].sort((a, b) =>
     getSimulatedAudiDreAdjustmentIdentity(a).localeCompare(getSimulatedAudiDreAdjustmentIdentity(b))
   );
-  if (!await kvSet(getSimulatedAudiDreAccountAdjustmentsKey(year, month), sorted)) {
+  if (!await kvSet(getSimulatedAudiDreAccountAdjustmentsKey(year, month, brand), sorted)) {
     throw new Error('Não foi possível salvar os ajustes da DRE simulada.');
   }
 }
@@ -843,8 +940,9 @@ function isSimulatedAudiFinanceCache(value: unknown): value is SimulatedAudiFina
   return departments.every(department => Number.isFinite(values[department]));
 }
 
-const DEPARTMENT_TO_STORAGE: Record<SimulatedAudiDreDepartment, DeptoClassificacao> = {
+const DEPARTMENT_TO_STORAGE: Record<SimulatedAudiDreDepartment | 'direta', DeptoClassificacao> = {
   novos: 'veiculos_novos',
+  direta: 'venda_direta',
   usados: 'veiculos_usados',
   pecas: 'pecas',
   oficina: 'oficina',
@@ -1001,12 +1099,16 @@ export async function refreshSimulatedAudiDreRows(
 export async function loadSimulatedAudiDreAccountDetails(
   year: number,
   month: number,
-  department: SimulatedAudiDreDepartment,
+  department: SimulatedAudiDreDepartment | 'direta',
   field: keyof DreAudiDept,
   influenceRule?: InfluenciaDFRule,
   excludedRevendas: readonly string[] = [],
   excludedAccounts: readonly string[] = [],
+  brand: 'audi' | 'vw' = 'audi',
 ): Promise<SimulatedAudiDreAccountDetail[]> {
+  if (brand === 'audi' && department === 'direta') {
+    throw new Error('Venda Direta não é um departamento separado na DRE Audi.');
+  }
   const dreLine = DRE_RULE_BY_FIELD[field];
   const targetRuleField = INFLUENCE_FIELD_BY_DRE_FIELD[field];
   if (!dreLine || (targetRuleField && influenceRule?.zeroedLines?.includes(targetRuleField))) return [];
@@ -1023,10 +1125,12 @@ export async function loadSimulatedAudiDreAccountDetails(
   const adjustmentDepartments = !hasDreAdjustment
     ? []
     : department === 'adm' && field === 'outrasReceitasOperacionais'
-    ? ['administracao', 'veiculos_novos', 'veiculos_usados', 'pecas', 'oficina', 'funilaria', 'diretoria'] as DeptoClassificacao[]
+    ? (brand === 'vw'
+      ? ['administracao', 'veiculos_novos', 'venda_direta', 'veiculos_usados', 'pecas', 'oficina', 'funilaria', 'diretoria']
+      : ['administracao', 'veiculos_novos', 'veiculos_usados', 'pecas', 'oficina', 'funilaria', 'diretoria']) as DeptoClassificacao[]
     : [DEPARTMENT_TO_STORAGE[department]];
   const data = await processDepartamentoData(
-    'audi',
+    brand,
     DEPARTMENT_TO_STORAGE[department],
     year,
     month,
@@ -1051,7 +1155,7 @@ export async function loadSimulatedAudiDreAccountDetails(
       adjustmentMonths.flatMap(adjustmentMonth =>
         getActiveBaseGerencialDreAdjustments(
           adjustments,
-          'audi',
+          brand,
           adjustmentDepartment,
           year,
           adjustmentMonth,
@@ -1077,7 +1181,7 @@ export async function loadSimulatedAudiDreAccountDetails(
       : null;
     const financialData = await Promise.all(
       influenceDepartments.map(sourceDepartment =>
-        processDepartamentoData('audi', sourceDepartment, year, month, 'simulacao', excludedRevendaSet)
+        processDepartamentoData(brand, sourceDepartment, year, month, 'simulacao', excludedRevendaSet)
       ),
     );
     for (const sourceData of financialData) {
@@ -1104,12 +1208,38 @@ export async function applySimulatedAudiDreAccountAdjustmentsToRow(
   excludedRevendas: readonly string[] = [],
   excludedAccounts: readonly string[] = [],
 ): Promise<DreAudiRow> {
+  return applySimulatedDreAccountAdjustmentsToRow(row, year, month, accountAdjustments, influenceRule, excludedRevendas, excludedAccounts, 'audi');
+}
+
+export async function applySimulatedVwDreAccountAdjustmentsToRow(
+  row: DreVwRow,
+  year: number,
+  month: number,
+  accountAdjustments: readonly SimulatedVwDreAccountAdjustment[],
+  influenceRule?: InfluenciaDFRule,
+  excludedRevendas: readonly string[] = [],
+  excludedAccounts: readonly string[] = [],
+): Promise<DreVwRow> {
+  return applySimulatedDreAccountAdjustmentsToRow(row, year, month, accountAdjustments, influenceRule, excludedRevendas, excludedAccounts, 'vw');
+}
+
+async function applySimulatedDreAccountAdjustmentsToRow<Row extends DreAudiRow & { direta?: DreAudiDept }>(
+  row: Row,
+  year: number,
+  month: number,
+  accountAdjustments: readonly SimulatedVwDreAccountAdjustment[],
+  influenceRule: InfluenciaDFRule | undefined,
+  excludedRevendas: readonly string[],
+  excludedAccounts: readonly string[],
+  brand: 'audi' | 'vw',
+): Promise<Row> {
   const activeAdjustments = accountAdjustments.filter(adjustment => adjustment.percentage !== 0);
   if (activeAdjustments.length === 0) return row;
 
-  const next: DreAudiRow = {
+  const next: Row = {
     ...row,
     novos: { ...row.novos },
+    ...(row.direta ? { direta: { ...row.direta } } : {}),
     usados: { ...row.usados },
     pecas: { ...row.pecas },
     oficina: { ...row.oficina },
@@ -1117,7 +1247,7 @@ export async function applySimulatedAudiDreAccountAdjustmentsToRow(
     adm: { ...row.adm },
     ajustes: row.ajustes.map(adjustment => ({ ...adjustment, values: { ...adjustment.values } })),
   };
-  const groups = new Map<string, SimulatedAudiDreAccountAdjustment[]>();
+  const groups = new Map<string, SimulatedVwDreAccountAdjustment[]>();
   for (const adjustment of activeAdjustments) {
     const key = `${adjustment.department}|${adjustment.field}`;
     const group = groups.get(key) ?? [];
@@ -1135,6 +1265,7 @@ export async function applySimulatedAudiDreAccountAdjustmentsToRow(
       influenceRule,
       excludedRevendas,
       excludedAccounts,
+      brand,
     );
     const valuesByAccountId = new Map<string, number>();
     for (const detail of details) {
@@ -1146,15 +1277,25 @@ export async function applySimulatedAudiDreAccountAdjustmentsToRow(
     for (const adjustment of group) {
       const baseValue = valuesByAccountId.get(adjustment.accountId);
       if (baseValue === undefined) continue;
-      const currentValue = Number(next[department][field]) || 0;
-      next[department][field] = String(currentValue + baseValue * adjustment.percentage / 100);
+      const dept = department === 'direta' ? next.direta : next[department];
+      if (!dept) throw new Error('Departamento de Venda Direta indisponível na DRE.');
+      const currentValue = Number(dept[field]) || 0;
+      dept[field] = String(currentValue + baseValue * adjustment.percentage / 100);
     }
   }));
 
-  const value = (department: SimulatedAudiDreDepartment, field: keyof DreAudiDept) =>
-    Number(next[department][field]) || 0;
-  for (const department of ALL_SIMULATED_AUDI_DRE_DEPARTMENTS) {
-    const dept = next[department];
+  const departments: (SimulatedAudiDreDepartment | 'direta')[] = brand === 'vw'
+    ? [...ALL_SIMULATED_AUDI_DRE_DEPARTMENTS, 'direta']
+    : ALL_SIMULATED_AUDI_DRE_DEPARTMENTS;
+  const getDepartment = (department: SimulatedAudiDreDepartment | 'direta') => {
+    const dept = department === 'direta' ? next.direta : next[department];
+    if (!dept) throw new Error('Departamento de Venda Direta indisponível na DRE.');
+    return dept;
+  };
+  const value = (department: SimulatedAudiDreDepartment | 'direta', field: keyof DreAudiDept) =>
+    Number(getDepartment(department)[field]) || 0;
+  for (const department of departments) {
+    const dept = getDepartment(department);
     if (department !== 'adm') {
       dept.lucroPrejOperacionalBruto = String(
         value(department, 'receitaOperacionalLiquida') + value(department, 'custoOperacionalReceita'),

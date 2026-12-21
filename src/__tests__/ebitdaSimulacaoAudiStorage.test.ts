@@ -16,6 +16,22 @@ import {
   type GrupoData,
 } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
 import { createEmptyDreAudiRow } from '@/components/ResumoDREDashboard/dreAudiStorage';
+import { createEmptyDreVwRow } from '@/components/ResumoDREDashboard/dreVwStorage';
+import {
+  computeSimulatedVwFinanceByDreDepartment,
+  initializeInfluenciaVwSimulation,
+  loadSimulatedVwDreRows,
+  loadSimulatedVwExcludedAccounts,
+  loadSimulatedVwExcludedRevendas,
+  loadSimulatedVwInfluenceRule,
+  loadSimulatedVwAccountNatures,
+  loadSimulatedVwRevendas,
+  saveSimulatedVwAccountNatures,
+  saveSimulatedVwExcludedAccounts,
+  saveSimulatedVwExcludedRevendas,
+  saveSimulatedVwInfluenceRule,
+} from '@/components/EbitdaDashboard/ebitdaSimulacaoVwStorage';
+import { makeInfluenciaOverlay } from '@/components/EbitdaDashboard/ebitdaInfluenciaStorage';
 import {
   initializeInfluenciaAudiSimulation,
   loadInfluenciaAudiDF,
@@ -24,7 +40,9 @@ import {
 import type { InfluenciaDFRule } from '@/components/EbitdaDashboard/ebitdaInfluenciaStorage';
 import {
   calculateSimulatedAudiBreakEven,
+  calculateSimulatedVwBreakEven,
   applySimulatedAudiDreAccountAdjustmentsToRow,
+  applySimulatedVwDreAccountAdjustmentsToRow,
   computeSimulatedAudiFinanceByDreDepartment,
   detectLatestSimulatedAudiDrePeriod,
   initializeSimulatedAudiAccountNatures,
@@ -131,6 +149,173 @@ beforeEach(() => {
 });
 
 describe('Ebitda Simulado Audi', () => {
+  it('calcula o P.E. VW com Venda Direta, ajuste por conta e rateio próprios', async () => {
+    vi.mocked(loadClassificacoesConta).mockResolvedValue({
+      '1.1 - Receita': 'receita_vendas',
+      '3.1.1 - Custo': 'custos_operacionais',
+      '5.1.2 - Salários': 'despesas_pessoal',
+    });
+    vi.mocked(loadRegrasDre).mockResolvedValue({
+      receita_operacional_liquida: ['receita_vendas'],
+      custo_operacional_receita: ['custos_operacionais'],
+      despesas_pessoal: ['despesas_pessoal'],
+    });
+    const emptyGroup = (): GrupoData => ({ contas: [], subtotal: 0 });
+    vi.mocked(processDepartamentoData).mockImplementation(async (_brand, department) => ({
+      grupos: {
+        receita_vendas: { contas: department === 'venda_direta' ? [{ conta: '1.1 - Receita', valor: 100 }] : [], subtotal: 0 },
+        custos_operacionais: { contas: department === 'venda_direta' ? [{ conta: '3.1.1 - Custo', valor: -20 }] : [], subtotal: 0 },
+        despesas_pessoal: { contas: department === 'administracao' ? [{ conta: '5.1.2 - Salários', valor: -20 }] : [], subtotal: 0 },
+        receitas_operacionais: emptyGroup(), receitas_financeiras: emptyGroup(), outras_receitas_financeiras: emptyGroup(),
+        receitas_nao_operacionais: emptyGroup(), despesas_servicos_terceiros: emptyGroup(), despesas_ocupacao: emptyGroup(),
+        despesas_funcionamento: emptyGroup(), despesas_vendas: emptyGroup(), amortizacoes_depreciacoes: emptyGroup(),
+        despesas_financeiras: emptyGroup(), outras_despesas_operacionais: emptyGroup(), despesas_financeiras_nao_operacional: emptyGroup(),
+        despesas_nao_operacionais: emptyGroup(), outras_rendas_nao_operacionais: emptyGroup(), provisoes_irpj_cs: emptyGroup(), participacoes: emptyGroup(),
+      },
+      total: 0,
+    }));
+    const inclusions = await loadSimulatedAudiBreakEvenInclusions('vw');
+    const inputs = await loadSimulatedAudiBreakEvenInputs(
+      2026, 1, { '3.1.1': 'variavel', '5.1.2': 'fixa' }, inclusions, null, [], [],
+      [{ department: 'direta', field: 'custoOperacionalReceita', accountId: '3.1.1', percentage: 50 }], 'vw',
+    );
+    expect(inputs.departments.direta.revenue).toBe(100);
+    expect(inputs.departments.direta.variableExpenses).toBe(-30);
+    expect(inputs.departments.adm.fixedExpenses).toBe(-20);
+    await saveSimulatedAudiAdminAllocation({ direta: 100 }, 'vw');
+    const allocation = await loadSimulatedAudiAdminAllocation('vw');
+    expect(await loadSimulatedAudiAdminAllocation()).toEqual({});
+    const result = calculateSimulatedVwBreakEven(inputs.departments, allocation);
+    expect(result.generalBreakEven).toBeCloseTo(20 / 0.7);
+    expect(result.departments.direta.allocatedBreakEven).toBeCloseTo(20 / 0.7);
+    expect(processDepartamentoData).toHaveBeenCalledWith('vw', 'venda_direta', 2026, 1, 'simulacao', new Set());
+    await saveSimulatedAudiBreakEvenInclusions({ ...inclusions, custoOperacionalReceita: false }, 'vw');
+    expect((await loadSimulatedAudiBreakEvenInclusions('vw')).custoOperacionalReceita).toBe(false);
+    expect((await loadSimulatedAudiBreakEvenInclusions()).custoOperacionalReceita).toBe(true);
+  });
+
+  it('isola ajustes VW por mês e aplica Venda Direta sem alterar Novos ou a linha original', async () => {
+    const adjustment = { department: 'direta' as const, field: 'custoOperacionalReceita' as const, accountId: '3.1.1', percentage: 20 };
+    await saveSimulatedAudiDreAccountAdjustments(2026, 1, [adjustment], 'vw');
+    expect(await loadSimulatedAudiDreAccountAdjustments(2026, 1, 'vw')).toEqual([adjustment]);
+    expect(await loadSimulatedAudiDreAccountAdjustments(2026, 2, 'vw')).toEqual([]);
+    expect(await loadSimulatedAudiDreAccountAdjustments(2026, 1)).toEqual([]);
+    vi.mocked(loadRegrasDre).mockResolvedValue({ custo_operacional_receita: ['custos_operacionais'] });
+    vi.mocked(processDepartamentoData).mockResolvedValue({
+      grupos: { custos_operacionais: { contas: [{ conta: '3.1.1 - Custo', valor: -80 }], subtotal: -80 } },
+      total: -80,
+    } as Awaited<ReturnType<typeof processDepartamentoData>>);
+    const row = createEmptyDreVwRow(2026, 1);
+    row.direta.receitaOperacionalLiquida = '100';
+    row.direta.custoOperacionalReceita = '-80';
+    row.novos.receitaOperacionalLiquida = '200';
+    const adjusted = await applySimulatedVwDreAccountAdjustmentsToRow(row, 2026, 1, [adjustment]);
+    expect(adjusted.direta.custoOperacionalReceita).toBe('-96');
+    expect(adjusted.direta.lucroPrejOperacionalBruto).toBe('4');
+    expect(adjusted.novos.receitaOperacionalLiquida).toBe('200');
+    expect(row.direta.custoOperacionalReceita).toBe('-80');
+    expect(processDepartamentoData).toHaveBeenCalledWith('vw', 'venda_direta', 2026, 1, 'simulacao', new Set());
+  });
+
+  it('rejeita ajustes VW duplicados ou inválidos sem gravá-los', async () => {
+    const adjustment = { department: 'direta' as const, field: 'custoOperacionalReceita' as const, accountId: '3.1.1', percentage: 20 };
+    await expect(saveSimulatedAudiDreAccountAdjustments(2026, 1, [adjustment, adjustment], 'vw')).rejects.toThrow();
+    await expect(saveSimulatedAudiDreAccountAdjustments(2026, 1, [{ ...adjustment, percentage: 101 }], 'vw')).rejects.toThrow();
+    expect(await loadSimulatedAudiDreAccountAdjustments(2026, 1, 'vw')).toEqual([]);
+  });
+
+  it('keeps VW account, nature and dealership settings isolated from Audi', async () => {
+    vi.mocked(loadClassificacaoRevendas).mockResolvedValue({ '1': 'vw', '4': 'audi' });
+    await saveSimulatedVwExcludedAccounts(['5.1 - Financeira']);
+    await saveSimulatedVwExcludedRevendas(['1']);
+    await saveSimulatedVwAccountNatures({ '5.1': 'fixa' });
+    expect(await loadSimulatedVwExcludedAccounts()).toEqual(['5.1 - Financeira']);
+    expect(await loadSimulatedVwExcludedRevendas()).toEqual(['1']);
+    expect(await loadSimulatedVwAccountNatures()).toEqual({ '5.1': 'fixa' });
+    expect(await loadSimulatedVwRevendas()).toEqual([{ id: '1', name: 'Revenda 1' }]);
+    expect(await loadSimulatedAudiExcludedAccounts()).toEqual([]);
+    expect(await loadSimulatedAudiExcludedRevendas()).toEqual([]);
+    expect(await loadSimulatedAudiAccountNatures()).toEqual({});
+    expect(await loadSimulatedAudiRevendas()).toEqual([{ id: '4', name: 'Revenda 4' }]);
+  });
+
+  it('applies saved VW exclusions to DRE snapshots and financial influence', async () => {
+    await loadSimulatedVwDreRows(2026, ['1'], ['5.1 - Financeira']);
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith(
+      'vw', 2026, 'vendaDireta', 'simulacao', new Set(['1']), new Set(['5.1']),
+    );
+    const amounts = await computeSimulatedVwFinanceByDreDepartment(
+      2026, 1, undefined, ['1'], ['5.1.1 - Financeira'],
+    );
+    expect(amounts.novos).toBe(5);
+    expect(processDepartamentoData).toHaveBeenCalledWith(
+      'vw', 'venda_direta', 2026, 1, 'simulacao', new Set(['1']),
+    );
+  });
+
+  it('initializes and saves VW simulation rules independently from Audi and real VW', async () => {
+    const initial: InfluenciaDFRule = { targetField: 'despVendas', sign: -1 };
+    const changed: InfluenciaDFRule = { targetField: 'despPessoal', sign: 1 };
+    persisted.set('ebitda:vw:influencia_df', initial);
+    persisted.set('ebitda:simulacao_audi:influencia_df', initial);
+
+    await initializeInfluenciaVwSimulation();
+    expect(await loadSimulatedVwInfluenceRule()).toMatchObject(initial);
+    await saveSimulatedVwInfluenceRule(changed);
+    await initializeInfluenciaVwSimulation();
+
+    expect(await loadSimulatedVwInfluenceRule()).toMatchObject(changed);
+    expect(persisted.get('ebitda:vw:influencia_df')).toEqual(initial);
+    expect(persisted.get('ebitda:simulacao_audi:influencia_df')).toEqual(initial);
+  });
+
+  it('applies VW simulated financial expenses to direct sales separately and combines administration with management', async () => {
+    vi.mocked(processDepartamentoData).mockImplementation(async (_brand, department) => ({
+      grupos: {
+        despesas_financeiras: {
+          contas: [
+            { conta: '5.1.1', valor: department === 'venda_direta' ? 40 : department === 'diretoria' ? 5 : 10 },
+            { conta: '5.1.2', valor: 99 },
+          ],
+          subtotal: 0,
+        },
+      },
+      total: 0,
+    } as Awaited<ReturnType<typeof processDepartamentoData>>));
+    const amounts = await computeSimulatedVwFinanceByDreDepartment(2026, 1, ['5.1.1']);
+    expect(amounts).toMatchObject({ novos: 10, direta: 40, adm: 15 });
+    expect(processDepartamentoData).toHaveBeenCalledWith('vw', 'venda_direta', 2026, 1, 'simulacao', new Set());
+
+    const row = createEmptyDreVwRow(2026, 1);
+    const overlay = makeInfluenciaOverlay({ targetField: 'despVendas', sign: -1, selectedContas: ['5.1.1'] }, async () => amounts);
+    const result = await overlay(row, 2026, 1);
+    expect(result.novos.despVendas).toBe('-10');
+    expect(result.direta.despVendas).toBe('-40');
+    expect(result.adm.despVendas).toBe('-15');
+    expect(row.direta.despVendas).toBe('');
+  });
+
+  it('uses the simulated VW source and keeps direct sales separate from new vehicles', async () => {
+    vi.mocked(loadBaseGerencialDreSnapshot).mockImplementation(async (_brand, _year, department) => ({
+      months: [{
+        month: 1,
+        values: {
+          receitaOperacionalLiquida: department === 'novos' ? 100 : department === 'vendaDireta' ? 40 : 0,
+          volumeVendas: department === 'vendaDireta' ? 3 : 0,
+        },
+      }],
+    }));
+
+    const rows = await loadSimulatedVwDreRows(2026);
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledTimes(7);
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith('vw', 2026, 'vendaDireta', 'simulacao', new Set(), new Set());
+    expect(loadBaseGerencialDreSnapshot).toHaveBeenCalledWith('vw', 2026, 'novos', 'simulacao', new Set(), new Set());
+    expect(rows[0]?.novos.receitaOperacionalLiquida).toBe('100');
+    expect(rows[0]?.direta.receitaOperacionalLiquida).toBe('40');
+    expect(rows[0]?.direta.quant).toBe('3');
+    expect(rows[1]).toBeNull();
+  });
+
   it('calcula o ponto de equilíbrio consolidado sem somar os pontos departamentais', () => {
     const result = calculateSimulatedAudiBreakEven({
       novos: { revenue: 1000, variableOperatingRevenue: 0, fixedOperatingRevenue: 0, fixedExpenses: -200, variableExpenses: -300 },

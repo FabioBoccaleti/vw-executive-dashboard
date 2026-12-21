@@ -7,10 +7,19 @@ const mocks = vi.hoisted(() => ({
   savedNatures: {} as Record<string, 'fixa' | 'variavel'>,
   save: vi.fn(async (accounts: string[]) => { mocks.saved = [...accounts]; }),
   saveNatures: vi.fn(async (natures: Record<string, 'fixa' | 'variavel'>) => { mocks.savedNatures = { ...natures }; }),
+  saveVw: vi.fn(async (_accounts: string[]) => undefined),
+  saveVwNatures: vi.fn(async (_natures: Record<string, 'fixa' | 'variavel'>) => undefined),
 }));
 
 vi.mock('@/components/EbitdaDashboard/ebitdaInfluenciaAudiStorage', () => ({
   loadInfluenciaAudiDF: vi.fn(async () => null),
+}));
+vi.mock('@/components/EbitdaDashboard/ebitdaSimulacaoVwStorage', () => ({
+  loadSimulatedVwInfluenceRule: vi.fn(async () => null),
+  initializeSimulatedVwAccountNatures: vi.fn(async () => ({})),
+  loadSimulatedVwExcludedAccounts: vi.fn(async () => []),
+  saveSimulatedVwAccountNatures: mocks.saveVwNatures,
+  saveSimulatedVwExcludedAccounts: mocks.saveVw,
 }));
 vi.mock('@/components/EbitdaDashboard/ebitdaSimulacaoAudiStorage', () => ({
   loadSimulatedAudiAccountGroups: vi.fn(async () => [
@@ -32,6 +41,8 @@ beforeEach(() => {
   mocks.savedNatures = {};
   mocks.save.mockClear();
   mocks.saveNatures.mockClear();
+  mocks.saveVw.mockClear();
+  mocks.saveVwNatures.mockClear();
 });
 
 it('permite classificar custos operacionais como fixos ou variáveis e salva por conta', async () => {
@@ -46,6 +57,17 @@ it('permite classificar custos operacionais como fixos ou variáveis e salva por
   await waitFor(() => expect(mocks.saveNatures).toHaveBeenCalledWith({ 'Conta 1': 'fixa' }));
 });
 afterEach(cleanup);
+
+it('saves VW exclusions independently from Audi', async () => {
+  const onSaved = vi.fn();
+  render(<ContasSimulacaoAudiTab brand="vw" onSaved={onSaved} />);
+  fireEvent.click(await screen.findByText(/Receita Operacional Líquida ·/));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Conta 2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar exclusões' }));
+  await waitFor(() => expect(mocks.saveVw).toHaveBeenCalledWith(['Conta 2']));
+  expect(onSaved).toHaveBeenCalledWith(['Conta 2']);
+  expect(mocks.save).not.toHaveBeenCalled();
+});
 
 it('permite marcar várias contas, salva juntas e restaura a seleção em todos os grupos', async () => {
   const firstView = render(<ContasSimulacaoAudiTab />);

@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Save, Loader2, RefreshCw, Trash2, Plus, Printer } from 'lucide-react';
+import { ChevronDown, ChevronRight, Save, Loader2, RefreshCw, Trash2, Plus, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { ScrollProgressBar } from './ScrollProgressBar';
 import { printWithAutoFit } from './printAutoFit';
@@ -18,6 +18,7 @@ import { loadDREDataAsync } from '@/lib/dbStorage';
 import type { Department } from '@/lib/dataStorage';
 import { formatDreAmount } from './dreDisplayFormat';
 import { loadCanonicalVwRow } from './canonicalDreSource';
+import { ACCOUNT_BACKED_FIELDS, DepartmentAccountDetailsRows, type AudiDreAccountDetail } from './AudiDreTab';
 
 // ─── Cor principal VW ─────────────────────────────────────────────────────────
 const VW_COLOR     = '#001e50'; // azul VW
@@ -86,6 +87,7 @@ interface DreLineConfig {
   indent?: boolean;
   isNegative?: boolean;
   isPct?: boolean;
+  isGrossProfitPct?: boolean;
   separator?: boolean;
 }
 
@@ -120,6 +122,16 @@ const DRE_LINES: DreLineConfig[] = [
   { label: '% LUCRO LÍQUIDO DO EXERCÍCIO',               field: 'lucroLiquidoExercicio',          isPct: true },
 ];
 
+function getDreLines(showGrossProfitPct = false): DreLineConfig[] {
+  if (!showGrossProfitPct) return DRE_LINES;
+  const index = DRE_LINES.findIndex(line => line.field === 'lucroPrejOperacionalBruto');
+  return [
+    ...DRE_LINES.slice(0, index + 1),
+    { label: '% Lucro Bruto', field: 'lucroPrejOperacionalBruto', isPct: true, isGrossProfitPct: true },
+    ...DRE_LINES.slice(index + 1),
+  ];
+}
+
 // ─── Campos de departamento (para somar no modo anual) ───────────────────────
 
 const DEPT_FIELDS: (keyof DreVwDept)[] = [
@@ -135,6 +147,9 @@ const DEPT_FIELDS: (keyof DreVwDept)[] = [
 // ─── Departamentos VW ─────────────────────────────────────────────────────────
 
 type DeptKey = 'novos' | 'usados' | 'direta' | 'pecas' | 'oficina' | 'funilaria' | 'adm';
+export type VwDreAccountDetailsLoader = (
+  year: number, month: number, department: DeptKey, field: keyof DreVwDept,
+) => Promise<AudiDreAccountDetail[]>;
 
 const DEPTS: { key: DeptKey; label: string; color: string }[] = [
   { key: 'novos',     label: 'Veículos Novos',         color: '#1d4ed8' },
@@ -218,11 +233,19 @@ interface VwDreTabProps {
   readOnly?: boolean;
   overlay?: (row: DreVwRow, year: number, month: number) => Promise<DreVwRow>;
   ajustada?: boolean;
+  sourceRows?: (year: number) => Promise<(DreVwRow | null)[]>;
+  sourceRowsVersion?: number;
+  dataSourceLabel?: string;
+  printTitle?: string;
+  resumoFooter?: (printTarget: HTMLElement | null, onLoadingChange: (loading: boolean) => void) => ReactNode;
+  accountDetails?: VwDreAccountDetailsLoader;
+  showGrossProfitPct?: boolean;
 }
 
-export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada }: VwDreTabProps) {
+export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada, sourceRows, sourceRowsVersion, dataSourceLabel, printTitle, resumoFooter, accountDetails, showGrossProfitPct }: VwDreTabProps) {
   const [data, setData]       = useState<DreVwRow | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sourceError, setSourceError] = useState(false);
   const [saving, setSaving]   = useState(false);
   const [dirty, setDirty]     = useState(false);
   const [activeSection, setActiveSection] = useState<'resumo' | DeptKey | 'ajustes'>('resumo');
@@ -232,11 +255,53 @@ export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada
     Array.from({ length: 12 }, (_, i) => createEmptyDreVwRow(0, i + 1))
   );
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [printFooterTarget, setPrintFooterTarget] = useState<HTMLElement | null>(null);
+  const [printFooterLoading, setPrintFooterLoading] = useState(true);
 
   // ── Load ──────────────────────────────────────────────────────────────────
   useEffect(() => {
     setLoading(true);
     setDirty(false);
+    setSourceError(false);
+
+    if (sourceRows) {
+      const loadRows = sourceRows;
+      let active = true;
+      async function loadSourceRows() {
+        try {
+          const loaded = await loadRows(year);
+          const monthRows = await Promise.all(Array.from({ length: 12 }, async (_, index) => {
+            const row = loaded[index] ?? createEmptyDreVwRow(year, index + 1);
+            return overlay && loaded[index] ? overlay(row, year, index + 1) : row;
+          }));
+          if (!active) return;
+          setAllMonthRows(monthRows);
+          if (month === 0) {
+            const summed = createEmptyDreVwRow(year, 0);
+            for (const row of monthRows) {
+              for (const department of DEPTS) {
+                for (const field of DEPT_FIELDS) {
+                  const total = parseVal(summed[department.key][field]) + parseVal(row[department.key][field]);
+                  if (total !== 0) summed[department.key][field] = String(total);
+                }
+              }
+            }
+            setData(summed);
+            setPrevData([]);
+          } else {
+            setData(monthRows[month - 1]);
+            setPrevData(monthRows.slice(0, month - 1));
+          }
+        } catch (error) {
+          console.error('Erro ao carregar a DRE VW da Simulação do Gerencial:', error);
+          if (active) setSourceError(true);
+        } finally {
+          if (active) setLoading(false);
+        }
+      }
+      void loadSourceRows();
+      return () => { active = false; };
+    }
 
     // ── MODO ANUAL ────────────────────────────────────────────────────────────
     if (month === 0) {
@@ -359,7 +424,7 @@ export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada
       setData(createEmptyDreVwRow(year, month));
       setPrevData([]);
     }).finally(() => setLoading(false));
-  }, [year, month, overlay]);
+  }, [year, month, overlay, sourceRows, sourceRowsVersion]);
 
   // ── Save ──────────────────────────────────────────────────────────────────
   const handleSave = useCallback(async () => {
@@ -448,6 +513,9 @@ export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada
     );
   }
 
+  if (sourceError) {
+    return <p role="alert" className="p-4 text-sm text-red-700">Não foi possível carregar a DRE VW da Simulação do Gerencial.</p>;
+  }
   if (!data) return null;
 
   const deptList = DEPTS.map(d => data[d.key]);
@@ -498,16 +566,17 @@ export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada
         {/* Badge de sincronização */}
         <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[0.65rem] font-medium mr-2">
           <RefreshCw className="w-3 h-3" />
-          Sincronizado com Dashboard Executivo
+          {dataSourceLabel ?? 'Sincronizado com Dashboard Executivo'}
         </div>
 
         {/* Botão Imprimir PDF */}
         <button
           onClick={() => printWithAutoFit()}
+          disabled={!!resumoFooter && printFooterLoading}
           className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors my-1.5 bg-slate-100 text-slate-600 hover:bg-slate-200 mr-1"
         >
           <Printer className="w-3.5 h-3.5" />
-          Imprimir PDF
+          {resumoFooter && printFooterLoading ? 'Calculando P.E....' : 'Imprimir PDF'}
         </button>
 
         {/* Botão Salvar */}
@@ -531,7 +600,7 @@ export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada
       <div ref={scrollContainerRef} className="flex-1 overflow-auto p-6 min-h-0">
 
         {activeSection === 'resumo' && month !== 0 && (
-          <ResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} />
+          <ResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />
         )}
         {activeSection === 'resumo' && month === 0 && (
           <div className="flex flex-col gap-4">
@@ -547,16 +616,22 @@ export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada
                 style={annualView === 'mensal' ? { backgroundColor: VW_COLOR, color: 'white' } : { backgroundColor: '#f1f5f9', color: '#64748b' }}
               >Evolução Mensal</button>
             </div>
-            {annualView === 'anual' && <ResumoTable data={data} deptList={deptList} year={year} month={0} ajustada={ajustada} />}
-            {annualView === 'mensal' && <VwEvolucaoMensalTable allMonthRows={allMonthRows} year={year} ajustada={ajustada} />}
+            {annualView === 'anual' && <ResumoTable data={data} deptList={deptList} year={year} month={0} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />}
+            {annualView === 'mensal' && <VwEvolucaoMensalTable allMonthRows={allMonthRows} year={year} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />}
+          </div>
+        )}
+
+        {resumoFooter && (
+          <div hidden={activeSection !== 'resumo' || (month === 0 && annualView !== 'anual')}>
+            {resumoFooter(printFooterTarget, setPrintFooterLoading)}
           </div>
         )}
 
         {DEPTS.map(d =>
           activeSection === d.key ? (
             month === 0
-              ? <VwDeptEvolucaoTable key={d.key} deptKey={d.key} deptLabel={d.label} allMonthRows={allMonthRows} year={year} ajustada={ajustada} />
-              : <DeptTable key={d.key} deptKey={d.key} deptLabel={d.label} dept={data[d.key]} prevDepts={prevData.map(row => row[d.key])} prevPeriods={getYtdPeriods(year, month)} year={year} month={month} onChange={(field, value) => handleCellChange(d.key, field, value)} readOnly={readOnly} ajustada={ajustada} />
+              ? <VwDeptEvolucaoTable key={d.key} deptKey={d.key} deptLabel={d.label} allMonthRows={allMonthRows} year={year} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />
+              : <DeptTable key={d.key} deptKey={d.key} deptLabel={d.label} dept={data[d.key]} prevDepts={prevData.map(row => row[d.key])} prevPeriods={getYtdPeriods(year, month)} year={year} month={month} onChange={(field, value) => handleCellChange(d.key, field, value)} readOnly={readOnly} ajustada={ajustada} accountDetails={accountDetails} showGrossProfitPct={showGrossProfitPct} />
           ) : null
         )}
 
@@ -577,7 +652,7 @@ export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada
       {/* ── Portal de Impressão ──────────────────────────────────────────── */}
       {typeof document !== 'undefined' && document.getElementById('print-root') &&
         createPortal(
-          <PrintableReport data={data} prevData={prevData} year={year} month={month} ajustada={ajustada} />,
+          <PrintableReport data={data} prevData={prevData} year={year} month={month} ajustada={ajustada} printTitle={printTitle} showGrossProfitPct={showGrossProfitPct} onPrintFooterTarget={resumoFooter ? setPrintFooterTarget : undefined} />,
           document.getElementById('print-root')!
         )
       }
@@ -605,10 +680,73 @@ function PrintAjustadaBadge() {
 
 // ─── Tabela Resumo Geral ──────────────────────────────────────────────────────
 
-function ResumoTable({ data, deptList, year, month, ajustada }: {
-  data: DreVwRow; deptList: DreVwDept[]; year: number; month: number; ajustada?: boolean;
+function ResumoTable({ data, deptList, year, month, ajustada, accountDetails, showGrossProfitPct }: {
+  data: DreVwRow; deptList: DreVwDept[]; year: number; month: number; ajustada?: boolean; accountDetails?: VwDreAccountDetailsLoader; showGrossProfitPct?: boolean;
 }) {
   const NCOLS = DEPTS.length + 2; // desc + depts + total
+  const [expandedField, setExpandedField] = useState<keyof DreVwDept | null>(null);
+  const [details, setDetails] = useState<Partial<Record<DeptKey, AudiDreAccountDetail[]>>>({});
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState(false);
+  const request = useRef(0);
+
+  useEffect(() => {
+    request.current += 1;
+    setExpandedField(null);
+    setDetails({});
+    setDetailsLoading(false);
+    setDetailsError(false);
+    return () => { request.current += 1; };
+  }, [year, month, accountDetails]);
+
+  async function toggleDetails(field: keyof DreVwDept) {
+    if (expandedField === field) {
+      request.current += 1;
+      setExpandedField(null);
+      setDetailsLoading(false);
+      return;
+    }
+    if (!accountDetails) return;
+    const requestId = ++request.current;
+    setExpandedField(field);
+    setDetailsLoading(true);
+    setDetailsError(false);
+    try {
+      const entries = await Promise.all(DEPTS.map(async department =>
+        [department.key, await accountDetails(year, month, department.key, field)] as const
+      ));
+      if (requestId === request.current) setDetails(Object.fromEntries(entries));
+    } catch (cause) {
+      console.error('Erro ao carregar contas do detalhamento da DRE VW:', cause);
+      if (requestId === request.current) {
+        setDetailsError(true);
+        toast.error('Não foi possível carregar o detalhamento das contas.');
+      }
+    } finally {
+      if (requestId === request.current) setDetailsLoading(false);
+    }
+  }
+
+  function renderDetails(accounts: AudiDreAccountDetail[]) {
+    if (detailsLoading) return <span className="text-slate-500">Carregando contas...</span>;
+    if (detailsError) return <span className="text-rose-700">Falha ao carregar.</span>;
+    if (!accounts.length) return <span className="text-slate-500">Sem contas associadas.</span>;
+    return <div className="max-h-44 min-w-[9rem] space-y-1 overflow-y-auto">
+      {accounts.map((detail, index) => (
+        <div key={`${detail.account}-${index}`} className="flex items-start justify-between gap-2 text-left">
+          <span className="break-all text-slate-700">{detail.account}</span>
+          <span className="shrink-0 font-medium text-slate-800">{formatDreAmount(detail.value)}</span>
+        </div>
+      ))}
+    </div>;
+  }
+  const totalDetails = new Map<string, number>();
+  for (const department of DEPTS) {
+    for (const detail of details[department.key] ?? []) {
+      totalDetails.set(detail.account, (totalDetails.get(detail.account) ?? 0) + detail.value);
+    }
+  }
+
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
       <div className="text-white px-6 py-3" style={{ backgroundColor: VW_COLOR }}>
@@ -629,7 +767,7 @@ function ResumoTable({ data, deptList, year, month, ajustada }: {
             </tr>
           </thead>
           <tbody>
-            {DRE_LINES.map((line, idx) => {
+            {getDreLines(showGrossProfitPct).map((line, idx) => {
               if (line.separator) {
                 return <tr key={idx}><td colSpan={NCOLS} className="h-px bg-slate-100" /></tr>;
               }
@@ -639,12 +777,14 @@ function ResumoTable({ data, deptList, year, month, ajustada }: {
                 return (
                   <tr key={idx} className="border-b border-slate-100 bg-slate-50/50 text-slate-500">
                     <td className="px-4 py-0.5 pl-7 text-[0.68rem] italic">{line.label}</td>
-                    {DEPTS.map(d => <td key={d.key} className="px-3 py-0.5 text-center text-[0.68rem] italic">{pctStr(parseVal(data[d.key][line.field]), parseVal(data[d.key].receitaOperacionalLiquida))}</td>)}
+                    {DEPTS.map(d => <td key={d.key} className="px-3 py-0.5 text-center text-[0.68rem] italic">{line.isGrossProfitPct && d.key === 'adm' ? '—' : pctStr(parseVal(data[d.key][line.field]), parseVal(data[d.key].receitaOperacionalLiquida))}</td>)}
                     <td className="px-3 py-0.5 text-center bg-slate-50 text-[0.68rem] italic font-medium">{pctStr(_vT, _rT)}</td>
                   </tr>
                 );
               }
               const isQuant = line.field === 'quant' && idx === 0;
+              const canExpand = !!accountDetails && ACCOUNT_BACKED_FIELDS.has(line.field)
+                && !line.isTotal && !line.isSubtotal && !line.isPct;
               const rowStyle = line.isTotal ? { backgroundColor: VW_COLOR } : undefined;
               const rowClass = line.isTotal
                 ? 'text-white font-bold'
@@ -653,8 +793,19 @@ function ResumoTable({ data, deptList, year, month, ajustada }: {
                 : 'hover:bg-slate-50 text-black';
 
               return (
-                <tr key={idx} className={`border-b border-slate-100 ${rowClass}`} style={rowStyle}>
-                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>{line.label}</td>
+                <Fragment key={idx}>
+                <tr className={`border-b border-slate-100 ${rowClass}`} style={rowStyle}>
+                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      {canExpand && <button type="button" onClick={() => void toggleDetails(line.field)}
+                        aria-expanded={expandedField === line.field}
+                        aria-label={`${expandedField === line.field ? 'Recolher' : 'Expandir'} contas de ${line.label}`}
+                        className="rounded p-0.5 text-slate-600 hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-400">
+                        {expandedField === line.field ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                      </button>}
+                      <span>{line.label}</span>
+                    </div>
+                  </td>
                   {DEPTS.map(d => {
                     const isAdmROL = d.key === 'adm' && line.field === 'receitaOperacionalLiquida';
                     const val = data[d.key][line.field];
@@ -681,6 +832,16 @@ function ResumoTable({ data, deptList, year, month, ajustada }: {
                     }
                   </td>
                 </tr>
+                {canExpand && expandedField === line.field && (
+                  <tr className="border-b border-slate-200 bg-slate-50">
+                    <td className="px-4 py-2 align-top text-left font-semibold text-slate-600">Contas que compõem a linha</td>
+                    {DEPTS.map(department => <td key={department.key} className="px-3 py-2 align-top text-center">{renderDetails(details[department.key] ?? [])}</td>)}
+                    <td className="bg-slate-100 px-3 py-2 align-top text-center">
+                      {renderDetails([...totalDetails].map(([account, value]) => ({ account, value })))}
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -692,7 +853,7 @@ function ResumoTable({ data, deptList, year, month, ajustada }: {
 
 // ─── Tabela por Departamento ──────────────────────────────────────────────────
 
-function DeptTable({ deptKey, deptLabel, dept, prevDepts, prevPeriods, year, month, onChange, readOnly, ajustada }: {
+function DeptTable({ deptKey, deptLabel, dept, prevDepts, prevPeriods, year, month, onChange, readOnly, ajustada, accountDetails, showGrossProfitPct }: {
   deptKey: DeptKey; deptLabel: string;
   dept: DreVwDept; prevDepts: DreVwDept[];
   prevPeriods: { year: number; month: number }[];
@@ -700,8 +861,12 @@ function DeptTable({ deptKey, deptLabel, dept, prevDepts, prevPeriods, year, mon
   onChange: (field: keyof DreVwDept, value: string) => void;
   readOnly?: boolean;
   ajustada?: boolean;
+  accountDetails?: VwDreAccountDetailsLoader;
+  showGrossProfitPct?: boolean;
 }) {
   const totalCols = 1 + prevPeriods.length + 1 + 1 + 1;
+  const [expandedField, setExpandedField] = useState<keyof DreVwDept | null>(null);
+  useEffect(() => { setExpandedField(null); }, [year, month, deptKey, accountDetails]);
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
       <div className="px-6 py-3 text-white font-bold flex items-center gap-3" style={{ backgroundColor: VW_COLOR }}>
@@ -727,7 +892,7 @@ function DeptTable({ deptKey, deptLabel, dept, prevDepts, prevPeriods, year, mon
             </tr>
           </thead>
           <tbody>
-            {DRE_LINES.map((line, idx) => {
+            {getDreLines(showGrossProfitPct).map((line, idx) => {
               if (line.separator) {
                 return <tr key={idx}><td colSpan={totalCols} className="h-px bg-slate-100" /></tr>;
               }
@@ -740,15 +905,17 @@ function DeptTable({ deptKey, deptLabel, dept, prevDepts, prevPeriods, year, mon
                 return (
                   <tr key={idx} className="border-b border-slate-100 bg-slate-50/50 text-slate-500">
                     <td className="px-4 py-0.5 pl-7 text-[0.68rem] italic">{line.label}</td>
-                    {prevDepts.map((pd, pi) => <td key={pi} className="px-3 py-0.5 text-center text-[0.68rem] italic">{pctStr(parseVal(pd[line.field]), parseVal(pd.receitaOperacionalLiquida))}</td>)}
-                    <td className="px-2 py-0.5 text-center text-[0.68rem] italic">{pctStr(parseVal(dept[line.field]), parseVal(dept.receitaOperacionalLiquida))}</td>
+                    {prevDepts.map((pd, pi) => <td key={pi} className="px-3 py-0.5 text-center text-[0.68rem] italic">{line.isGrossProfitPct && deptKey === 'adm' ? '—' : pctStr(parseVal(pd[line.field]), parseVal(pd.receitaOperacionalLiquida))}</td>)}
+                    <td className="px-2 py-0.5 text-center text-[0.68rem] italic">{line.isGrossProfitPct && deptKey === 'adm' ? '—' : pctStr(parseVal(dept[line.field]), parseVal(dept.receitaOperacionalLiquida))}</td>
                     <td className="px-2 py-0.5 text-center text-[0.68rem] border-l border-slate-200">—</td>
-                    <td className="px-3 py-0.5 text-center bg-slate-50 text-[0.68rem] italic font-medium">{pctStr(_val, _rol)}</td>
+                    <td className="px-3 py-0.5 text-center bg-slate-50 text-[0.68rem] italic font-medium">{line.isGrossProfitPct && deptKey === 'adm' ? '—' : pctStr(_val, _rol)}</td>
                   </tr>
                 );
               }
               const isQuant = line.field === 'quant' && idx === 0;
               const isAdmROL = deptKey === 'adm' && line.field === 'receitaOperacionalLiquida';
+              const canExpand = !!accountDetails && ACCOUNT_BACKED_FIELDS.has(line.field)
+                && !line.isTotal && !line.isSubtotal && !line.isPct;
               const rowStyle = line.isTotal ? { backgroundColor: VW_COLOR } : undefined;
               const rowClass = line.isTotal
                 ? 'text-white font-bold'
@@ -784,8 +951,19 @@ function DeptTable({ deptKey, deptLabel, dept, prevDepts, prevPeriods, year, mon
               }
 
               return (
-                <tr key={idx} className={`border-b border-slate-100 ${rowClass}`} style={rowStyle}>
-                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>{line.label}</td>
+                <Fragment key={idx}>
+                <tr className={`border-b border-slate-100 ${rowClass}`} style={rowStyle}>
+                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      {canExpand && <button type="button" onClick={() => setExpandedField(current => current === line.field ? null : line.field)}
+                        aria-expanded={expandedField === line.field}
+                        aria-label={`${expandedField === line.field ? 'Recolher' : 'Expandir'} contas de ${line.label}`}
+                        className="rounded p-0.5 text-slate-600 hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-400">
+                        {expandedField === line.field ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                      </button>}
+                      <span>{line.label}</span>
+                    </div>
+                  </td>
                   {prevDepts.map((pd, pi) => {
                     const v = pd[line.field];
                     const num = isQuant ? (parseInt(String(v)) || 0) : parseVal(v);
@@ -806,6 +984,11 @@ function DeptTable({ deptKey, deptLabel, dept, prevDepts, prevPeriods, year, mon
                     {totalStr}
                   </td>
                 </tr>
+                {canExpand && expandedField === line.field && accountDetails && (
+                  <DepartmentAccountDetailsRows year={year} months={[...prevPeriods.map(period => period.month), month]}
+                    department={deptKey} field={line.field} accountDetails={accountDetails} />
+                )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -1000,7 +1183,7 @@ function EditableCell({ value, onChange, isTotal = false, isNegative = false, is
 
 // ─── Evolução Mensal (Anual) ─────────────────────────────────────────────────
 
-function VwEvolucaoMensalTable({ allMonthRows, year, ajustada }: { allMonthRows: DreVwRow[]; year: number; ajustada?: boolean }) {
+function VwEvolucaoMensalTable({ allMonthRows, year, ajustada, showGrossProfitPct }: { allMonthRows: DreVwRow[]; year: number; ajustada?: boolean; showGrossProfitPct?: boolean }) {
   const monthlyTotals = allMonthRows.map(row =>
     Object.fromEntries(DEPT_FIELDS.map(f => [
       f, DEPTS.reduce((s, d) => s + parseVal(row[d.key][f]), 0)
@@ -1026,7 +1209,7 @@ function VwEvolucaoMensalTable({ allMonthRows, year, ajustada }: { allMonthRows:
             </tr>
           </thead>
           <tbody>
-            {DRE_LINES.map((line, idx) => {
+            {getDreLines(showGrossProfitPct).map((line, idx) => {
               if (line.separator) return <tr key={idx}><td colSpan={NCOLS} className="h-px bg-slate-100" /></tr>;
               if (line.isPct) return (
                 <tr key={idx} className="border-b border-slate-100 bg-slate-50/50 text-slate-500">
@@ -1057,10 +1240,12 @@ function VwEvolucaoMensalTable({ allMonthRows, year, ajustada }: { allMonthRows:
   );
 }
 
-function VwDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada }: {
-  deptKey: DeptKey; deptLabel: string; allMonthRows: DreVwRow[]; year: number; ajustada?: boolean;
+function VwDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada, accountDetails, showGrossProfitPct }: {
+  deptKey: DeptKey; deptLabel: string; allMonthRows: DreVwRow[]; year: number; ajustada?: boolean; accountDetails?: VwDreAccountDetailsLoader; showGrossProfitPct?: boolean;
 }) {
   const isAdm = deptKey === 'adm';
+  const [expandedField, setExpandedField] = useState<keyof DreVwDept | null>(null);
+  useEffect(() => { setExpandedField(null); }, [year, deptKey, accountDetails]);
   const annualTotals = Object.fromEntries(DEPT_FIELDS.map(f => [
     f, allMonthRows.reduce((s, row) => s + parseVal(row[deptKey][f]), 0)
   ])) as Record<keyof DreVwDept, number>;
@@ -1082,7 +1267,7 @@ function VwDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada 
             </tr>
           </thead>
           <tbody>
-            {DRE_LINES.map((line, idx) => {
+            {getDreLines(showGrossProfitPct).map((line, idx) => {
               if (line.separator) return <tr key={idx}><td colSpan={NCOLS} className="h-px bg-slate-100" /></tr>;
               if (line.isPct) return (
                 <tr key={idx} className="border-b border-slate-100 bg-slate-50/50 text-slate-500">
@@ -1094,14 +1279,27 @@ function VwDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada 
               );
               const isQuant = line.field === 'quant' && idx === 0;
               const isAdmROL = isAdm && line.field === 'receitaOperacionalLiquida';
+              const canExpand = !!accountDetails && ACCOUNT_BACKED_FIELDS.has(line.field)
+                && !line.isTotal && !line.isSubtotal && !line.isPct;
               const rowClass = line.isTotal ? 'text-white font-bold' : line.isSubtotal ? 'bg-slate-100 font-semibold text-black' : 'hover:bg-slate-50 text-black';
               const lastVal = parseVal(allMonthRows[allMonthRows.length - 1]?.[deptKey]?.[line.field]);
               const prevVal = parseVal(allMonthRows[allMonthRows.length - 2]?.[deptKey]?.[line.field]);
               let varMM = '';
               if (prevVal !== 0 && !isAdmROL) { const pct = ((lastVal - prevVal) / Math.abs(prevVal)) * 100; varMM = (pct >= 0 ? '+' : '') + pct.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%'; }
               return (
-                <tr key={idx} className={`border-b border-slate-100 ${rowClass}`} style={line.isTotal ? { backgroundColor: VW_COLOR } : undefined}>
-                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>{line.label}</td>
+                <Fragment key={idx}>
+                <tr className={`border-b border-slate-100 ${rowClass}`} style={line.isTotal ? { backgroundColor: VW_COLOR } : undefined}>
+                  <td className={`px-4 py-1.5 ${line.indent ? 'pl-7' : ''}`}>
+                    <div className="flex items-center gap-1">
+                      {canExpand && <button type="button" onClick={() => setExpandedField(current => current === line.field ? null : line.field)}
+                        aria-expanded={expandedField === line.field}
+                        aria-label={`${expandedField === line.field ? 'Recolher' : 'Expandir'} contas de ${line.label}`}
+                        className="rounded p-0.5 text-slate-600 hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-400">
+                        {expandedField === line.field ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                      </button>}
+                      <span>{line.label}</span>
+                    </div>
+                  </td>
                   {allMonthRows.map((row, mi) => {
                     const v = isAdmROL ? 0 : isQuant ? (parseInt(String(row[deptKey][line.field])) || 0) : parseVal(row[deptKey][line.field]);
                     return <td key={mi} className="px-2 py-1.5 text-center">{isAdmROL ? '0,00' : isQuant ? (v > 0 ? v.toString() : '—') : (v !== 0 ? formatDreAmount(v) : '—')}</td>;
@@ -1111,6 +1309,11 @@ function VwDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada 
                     {(() => { const v = isAdmROL ? 0 : annualTotals[line.field] ?? 0; return isQuant ? (Math.round(v) > 0 ? Math.round(v).toString() : '—') : (v !== 0 ? formatDreAmount(v) : '—'); })()}
                   </td>
                 </tr>
+                {canExpand && expandedField === line.field && accountDetails && (
+                  <DepartmentAccountDetailsRows year={year} months={MONTHS.map((_, index) => index + 1)}
+                    department={deptKey} field={line.field} accountDetails={accountDetails} />
+                )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -1122,12 +1325,14 @@ function VwDeptEvolucaoTable({ deptKey, deptLabel, allMonthRows, year, ajustada 
 
 // ─── Relatório Imprimível ─────────────────────────────────────────────────────
 
-function PrintableReport({ data, prevData, year, month, ajustada }: {
-  data: DreVwRow; prevData: DreVwRow[]; year: number; month: number; ajustada?: boolean;
+function PrintableReport({ data, prevData, year, month, ajustada, printTitle, showGrossProfitPct, onPrintFooterTarget }: {
+  data: DreVwRow; prevData: DreVwRow[]; year: number; month: number; ajustada?: boolean; printTitle?: string; showGrossProfitPct?: boolean;
+  onPrintFooterTarget?: (element: HTMLDivElement | null) => void;
 }) {
   const deptList = DEPTS.map(d => data[d.key]);
   const prevPeriods = getYtdPeriods(year, month);
-  const totalPages = DEPTS.length + 2; // 1 resumo + N depts + 1 ajustes
+  const adjustmentsPage = DEPTS.length + 2;
+  const totalPages = adjustmentsPage + (onPrintFooterTarget ? 1 : 0);
 
   return (
     <div style={{ fontFamily: 'Inter, sans-serif', colorScheme: 'only light' as any }}>
@@ -1146,13 +1351,15 @@ function PrintableReport({ data, prevData, year, month, ajustada }: {
 
       {/* Página 1: Resumo */}
       <div className="print-page">
-        <PrintResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} />
+        {printTitle && <div style={{ fontSize: '10pt', fontWeight: 700, marginBottom: '4px' }}>{printTitle}</div>}
+        <PrintResumoTable data={data} deptList={deptList} year={year} month={month} ajustada={ajustada} showGrossProfitPct={showGrossProfitPct} />
         <PrintFooter label="Resumo Geral" page={1} total={totalPages} />
       </div>
 
       {/* Páginas 2…N: Departamentos */}
       {DEPTS.map((d, i) => (
         <div key={d.key} className="print-page">
+          {printTitle && <div style={{ fontSize: '10pt', fontWeight: 700, marginBottom: '4px' }}>{printTitle}</div>}
           <PrintDeptTable
             deptLabel={d.label}
             deptKey={d.key}
@@ -1162,6 +1369,7 @@ function PrintableReport({ data, prevData, year, month, ajustada }: {
             year={year}
             month={month}
             ajustada={ajustada}
+            showGrossProfitPct={showGrossProfitPct}
           />
           <PrintFooter label={d.label} page={i + 2} total={totalPages} />
         </div>
@@ -1169,9 +1377,18 @@ function PrintableReport({ data, prevData, year, month, ajustada }: {
 
       {/* Última página: Ajustes */}
       <div className="print-page">
+        {printTitle && <div style={{ fontSize: '10pt', fontWeight: 700, marginBottom: '4px' }}>{printTitle}</div>}
         <PrintAjustesTable data={data} year={year} month={month} />
-        <PrintFooter label="Ajustes" page={totalPages} total={totalPages} />
+        <PrintFooter label="Ajustes" page={adjustmentsPage} total={totalPages} />
       </div>
+      {onPrintFooterTarget && (
+        <div className="print-page">
+          {printTitle && <div style={{ fontSize: '10pt', fontWeight: 700, marginBottom: '4px' }}>{printTitle}</div>}
+          <PrintHeader title="Ponto de Equilíbrio" subtitle={month === 0 ? `Ano ${year}` : `${MONTHS[month - 1]} de ${year}`} />
+          <div ref={onPrintFooterTarget} />
+          <PrintFooter label="Ponto de Equilíbrio" page={totalPages} total={totalPages} />
+        </div>
+      )}
     </div>
   );
 }
@@ -1194,11 +1411,11 @@ function PrintFooter({ label, page, total }: { label: string; page: number; tota
   );
 }
 
-function PrintResumoTable({ data, deptList, year, month, ajustada }: { data: DreVwRow; deptList: DreVwDept[]; year: number; month: number; ajustada?: boolean }) {
+function PrintResumoTable({ data, deptList, year, month, ajustada, showGrossProfitPct }: { data: DreVwRow; deptList: DreVwDept[]; year: number; month: number; ajustada?: boolean; showGrossProfitPct?: boolean }) {
   const NCOLS = DEPTS.length + 2;
   return (
     <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
-      <PrintHeader title="VW NORTE" subtitle={`${MONTHS[month - 1]} de ${year} — Demonstrativo de Resultados`} ajustada={ajustada} />
+      <PrintHeader title="VW NORTE" subtitle={`${month === 0 ? `Ano ${year}` : `${MONTHS[month - 1]} de ${year}`} — Demonstrativo de Resultados`} ajustada={ajustada} />
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '7.5pt' }}>
         <thead>
           <tr style={{ backgroundColor: '#e2e8f0', borderBottom: `2px solid ${VW_COLOR}` }}>
@@ -1210,7 +1427,7 @@ function PrintResumoTable({ data, deptList, year, month, ajustada }: { data: Dre
           </tr>
         </thead>
         <tbody>
-          {DRE_LINES.map((line, idx) => {
+          {getDreLines(showGrossProfitPct).map((line, idx) => {
             if (line.separator) return <tr key={idx}><td colSpan={NCOLS} style={{ height: '2px', backgroundColor: '#f1f5f9' }} /></tr>;
             if (line.isPct) {
               const _rT = DEPTS.reduce((s, d) => d.key === 'adm' ? s : s + parseVal(data[d.key].receitaOperacionalLiquida), 0);
@@ -1218,7 +1435,7 @@ function PrintResumoTable({ data, deptList, year, month, ajustada }: { data: Dre
               return (
                 <tr key={idx} style={{ backgroundColor: '#f8fafc', color: '#64748b', borderBottom: '1px solid #f1f5f9', fontStyle: 'italic' }}>
                   <td style={{ padding: '2px 14px', fontSize: '6.5pt' }}>{line.label}</td>
-                  {DEPTS.map(d => <td key={d.key} style={{ textAlign: 'center', padding: '2px 4px', fontSize: '6.5pt' }}>{pctStr(parseVal(data[d.key][line.field]), parseVal(data[d.key].receitaOperacionalLiquida))}</td>)}
+                  {DEPTS.map(d => <td key={d.key} style={{ textAlign: 'center', padding: '2px 4px', fontSize: '6.5pt' }}>{line.isGrossProfitPct && d.key === 'adm' ? '—' : pctStr(parseVal(data[d.key][line.field]), parseVal(data[d.key].receitaOperacionalLiquida))}</td>)}
                   <td style={{ textAlign: 'center', padding: '2px 6px', fontWeight: 700, backgroundColor: '#f8fafc', color: '#374151', fontSize: '6.5pt' }}>{pctStr(_vT, _rT)}</td>
                 </tr>
               );
@@ -1266,12 +1483,13 @@ function PrintResumoTable({ data, deptList, year, month, ajustada }: { data: Dre
   );
 }
 
-function PrintDeptTable({ deptLabel, deptKey, dept, prevDepts, prevPeriods, year, month, ajustada }: {
+function PrintDeptTable({ deptLabel, deptKey, dept, prevDepts, prevPeriods, year, month, ajustada, showGrossProfitPct }: {
   deptLabel: string; deptKey: DeptKey;
   dept: DreVwDept; prevDepts: DreVwDept[];
   prevPeriods: { year: number; month: number }[];
   year: number; month: number;
   ajustada?: boolean;
+  showGrossProfitPct?: boolean;
 }) {
   const totalCols = 1 + prevPeriods.length + 1 + 1 + 1;
   const nMonths = prevPeriods.length + 1;
@@ -1279,7 +1497,7 @@ function PrintDeptTable({ deptLabel, deptKey, dept, prevDepts, prevPeriods, year
   const monthPct = (100 - DESC_PCT - VAR_PCT - TOTAL_PCT) / nMonths;
   return (
     <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
-      <PrintHeader title={`VW NORTE — ${deptLabel}`} subtitle={`${MONTHS[month - 1]} de ${year} — Demonstrativo de Resultados`} ajustada={ajustada} />
+      <PrintHeader title={`VW NORTE — ${deptLabel}`} subtitle={`${month === 0 ? `Ano ${year}` : `${MONTHS[month - 1]} de ${year}`} — Demonstrativo de Resultados`} ajustada={ajustada} />
       <table className="vw-print-dept" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '7.5pt', tableLayout: 'fixed' }}>
         <thead>
           <tr style={{ backgroundColor: '#e2e8f0', borderBottom: `2px solid ${VW_COLOR}` }}>
@@ -1289,13 +1507,13 @@ function PrintDeptTable({ deptLabel, deptKey, dept, prevDepts, prevPeriods, year
                 {MONTHS_SHORT[p.month - 1]}/{String(p.year).slice(-2)}
               </th>
             ))}
-            <th style={{ textAlign: 'center', padding: '4px 4px', fontWeight: 700, color: '#111', width: `${monthPct}%` }}>{MONTHS_SHORT[month - 1]}/{String(year).slice(-2)}</th>
+            <th style={{ textAlign: 'center', padding: '4px 4px', fontWeight: 700, color: '#111', width: `${monthPct}%` }}>{month === 0 ? `Ano ${year}` : `${MONTHS_SHORT[month - 1]}/${String(year).slice(-2)}`}</th>
             <th style={{ textAlign: 'center', padding: '4px 4px', fontWeight: 700, color: '#111', backgroundColor: '#cbd5e1', width: `${VAR_PCT}%` }}>Var. M/M</th>
             <th style={{ textAlign: 'center', padding: '4px 6px', fontWeight: 700, color: '#111', backgroundColor: '#cbd5e1', width: `${TOTAL_PCT}%` }}>Total</th>
           </tr>
         </thead>
         <tbody>
-          {DRE_LINES.map((line, idx) => {
+          {getDreLines(showGrossProfitPct).map((line, idx) => {
             if (line.separator) return <tr key={idx}><td colSpan={totalCols} style={{ height: '2px', backgroundColor: '#f1f5f9' }} /></tr>;
             if (line.isPct) {
               const _isAdm = deptKey === 'adm';
@@ -1369,7 +1587,7 @@ function PrintAjustesTable({ data, year, month }: { data: DreVwRow; year: number
 
   return (
     <div style={{ border: '1px solid #e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
-      <PrintHeader title="VW NORTE" subtitle={`${MONTHS[month - 1]} de ${year} — Ajustes`} />
+      <PrintHeader title="VW NORTE" subtitle={`${month === 0 ? `Ano ${year}` : `${MONTHS[month - 1]} de ${year}`} — Ajustes`} />
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '7.5pt' }}>
         <thead>
           <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>

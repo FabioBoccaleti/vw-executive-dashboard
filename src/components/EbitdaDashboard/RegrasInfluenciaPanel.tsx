@@ -36,12 +36,17 @@ export function RegrasInfluenciaPanel({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [rule, setRule] = useState<InfluenciaDFRule>({ targetField: '', sign: -1, zeroedLines: [], selectedContas: [] });
   const [contas, setContas] = useState<string[]>([]);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(false);
     Promise.all([loadRule(), loadContas()])
       .then(([saved, contasList]) => {
+        if (!active) return;
         setContas(contasList);
         // undefined = regra antiga/nova → marca todas as contas por padrão.
         setRule({
@@ -49,7 +54,12 @@ export function RegrasInfluenciaPanel({
           selectedContas: saved.selectedContas ?? [...contasList],
         });
       })
-      .finally(() => setLoading(false));
+      .catch(error => {
+        console.error('Erro ao carregar a regra de influência:', error);
+        if (active) setLoadError(true);
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [loadRule, loadContas]);
 
   function toggleZeroedLine(field: DreTargetField) {
@@ -108,7 +118,7 @@ export function RegrasInfluenciaPanel({
           <span className="text-xs text-slate-400">
             {loading
               ? 'carregando...'
-              : `${rule.sign === 1 ? 'Soma' : 'Deduz'} · ${alvoLabel}`}
+              : loadError ? 'erro ao carregar' : `${rule.sign === 1 ? 'Soma' : 'Deduz'} · ${alvoLabel}`}
           </span>
         </div>
         <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -116,6 +126,7 @@ export function RegrasInfluenciaPanel({
 
       {open && (
         <div className="px-4 pb-4 pt-1 border-t border-slate-100 flex flex-col gap-3">
+          {loadError && <p role="alert" className="text-xs text-red-700">Não foi possível carregar a regra ou as contas. Reabra a aba para tentar novamente.</p>}
           <p className="text-xs text-slate-500">
             Define como o subtotal de <strong>Despesas Financeiras</strong> de cada departamento
             influencia a DRE (aba DRE deste {ebitdaLabel}). O valor de cada departamento é aplicado na
@@ -244,7 +255,7 @@ export function RegrasInfluenciaPanel({
           <div>
             <button
               onClick={handleSave}
-              disabled={saving || loading}
+              disabled={saving || loading || loadError}
               className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-white transition-colors disabled:opacity-50"
               style={{ backgroundColor: '#059669' }}
             >

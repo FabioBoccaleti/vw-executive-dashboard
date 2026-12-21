@@ -8,6 +8,12 @@ import {
   type SimulatedAudiFinanceDepartment,
 } from './ebitdaSimulacaoAudiStorage';
 import type { GrupoData } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor';
+import {
+  loadSimulatedVwFinanceDepartment,
+  loadSimulatedVwInfluenceRule,
+  saveSimulatedVwInfluenceRule,
+} from './ebitdaSimulacaoVwStorage';
+import type { InfluenciaDFRule } from './ebitdaInfluenciaStorage';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -27,21 +33,34 @@ function formatCurrency(value: number): string {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-export function DespesasFinanceiraAudiSimuladaTab() {
+export function DespesasFinanceiraAudiSimuladaTab({
+  brand = 'audi',
+  onRuleSaved,
+}: {
+  brand?: 'audi' | 'vw';
+  onRuleSaved?: (rule: InfluenciaDFRule) => void;
+} = {}) {
   const [year, setYear] = useState(CURRENT_YEAR);
   const [activeDepartment, setActiveDepartment] = useState<SimulatedAudiFinanceDepartment>('veiculos_novos');
   const [group, setGroup] = useState<GrupoData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const loadRule = useCallback(() => loadInfluenciaAudiDF('simulacao'), []);
-  const saveRule = useCallback((rule: Parameters<typeof saveInfluenciaAudiDF>[0]) =>
-    saveInfluenciaAudiDF(rule, 'simulacao'), []);
+  const loadRule = useCallback(
+    () => brand === 'vw' ? loadSimulatedVwInfluenceRule() : loadInfluenciaAudiDF('simulacao'),
+    [brand],
+  );
+  const saveRule = useCallback(async (rule: InfluenciaDFRule) => {
+    if (brand === 'vw') await saveSimulatedVwInfluenceRule(rule);
+    else await saveInfluenciaAudiDF(rule, 'simulacao');
+    onRuleSaved?.(rule);
+  }, [brand, onRuleSaved]);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(false);
-    loadSimulatedAudiFinanceDepartment(year, activeDepartment)
+    const loadDepartment = brand === 'vw' ? loadSimulatedVwFinanceDepartment : loadSimulatedAudiFinanceDepartment;
+    loadDepartment(year, activeDepartment)
       .then(result => { if (active) setGroup(result); })
       .catch(cause => {
         console.error('Erro ao carregar despesas financeiras da Simulação do Gerencial:', cause);
@@ -52,7 +71,7 @@ export function DespesasFinanceiraAudiSimuladaTab() {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [year, activeDepartment]);
+  }, [year, activeDepartment, brand]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -77,7 +96,7 @@ export function DespesasFinanceiraAudiSimuladaTab() {
         loadRule={loadRule}
         saveRule={saveRule}
         loadContas={loadSimulatedAudiFinancialAccounts}
-        ebitdaLabel="Ebitda Simulado Audi"
+        ebitdaLabel={`Ebitda Simulado ${brand === 'vw' ? 'VW' : 'Audi'}`}
       />
 
       <div className="flex items-center gap-0 border-b border-slate-200 overflow-x-auto">

@@ -233,6 +233,7 @@ function applyToDept(dept: DreVwDept, financeiras: number, rule: InfluenciaDFRul
  */
 export function makeInfluenciaOverlay(
   rule: InfluenciaDFRule,
+  calculateFinance: typeof computeFinanceirasPorDreDepto = computeFinanceirasPorDreDepto,
 ): (row: DreVwRow, year: number, month: number) => Promise<DreVwRow> {
   return async (row, year, month) => {
     const hasZero = (rule.zeroedLines?.length ?? 0) > 0;
@@ -244,7 +245,7 @@ export function makeInfluenciaOverlay(
       novos: 0, direta: 0, usados: 0, pecas: 0, oficina: 0, funilaria: 0, adm: 0,
     };
     if (hasInflu && month >= 1 && month <= 12) {
-      fin = await computeFinanceirasPorDreDepto(year, month, rule.selectedContas);
+      fin = await calculateFinance(year, month, rule.selectedContas);
     }
 
     const next: DreVwRow = { ...row };

@@ -177,7 +177,7 @@ const DEPTS: { key: DeptKey; label: string; color: string }[] = [
   { key: 'adm',      label: 'Administração',        color: '#64748b' },
 ];
 
-const ACCOUNT_BACKED_FIELDS = new Set<keyof DreAudiDept>([
+export const ACCOUNT_BACKED_FIELDS = new Set<keyof DreAudiDept>([
   'receitaOperacionalLiquida',
   'custoOperacionalReceita',
   'outrasReceitasOperacionais',
@@ -1272,7 +1272,7 @@ function DeptTable({
   );
 }
 
-function DepartmentAccountDetailsRows({
+export function DepartmentAccountDetailsRows<Department extends string>({
   year,
   months,
   department,
@@ -1281,9 +1281,9 @@ function DepartmentAccountDetailsRows({
 }: {
   year: number;
   months: number[];
-  department: DeptKey;
+  department: Department;
   field: keyof DreAudiDept;
-  accountDetails: AudiDreAccountDetailsLoader;
+  accountDetails: (year: number, month: number, department: Department, field: keyof DreAudiDept) => Promise<AudiDreAccountDetail[]>;
 }) {
   const [accounts, setAccounts] = useState<Array<{ account: string; values: number[] }>>([]);
   const [loading, setLoading] = useState(true);

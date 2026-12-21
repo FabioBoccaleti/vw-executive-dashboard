@@ -11,11 +11,24 @@ import {
   SIMULATED_AUDI_BREAK_EVEN_GROUPS,
   type SimulatedAudiAccountNature,
 } from './ebitdaSimulacaoAudiStorage';
+import {
+  initializeSimulatedVwAccountNatures,
+  loadSimulatedVwExcludedAccounts,
+  loadSimulatedVwInfluenceRule,
+  saveSimulatedVwAccountNatures,
+  saveSimulatedVwExcludedAccounts,
+} from './ebitdaSimulacaoVwStorage';
 
 type AccountGroup = Awaited<ReturnType<typeof loadSimulatedAudiAccountGroups>>[number];
 const CLASSIFIABLE_FIELDS = new Set<string>(SIMULATED_AUDI_BREAK_EVEN_GROUPS.map(group => group.field));
 
-export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
+export function ContasSimulacaoAudiTab({
+  onSaved,
+  brand = 'audi',
+}: {
+  onSaved?: (accounts?: string[]) => void;
+  brand?: 'audi' | 'vw';
+}) {
   const [groups, setGroups] = useState<AccountGroup[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
   const [draft, setDraft] = useState<string[]>([]);
@@ -33,13 +46,13 @@ export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
     setLoading(true);
     setError(false);
     Promise.all([
-      loadInfluenciaAudiDF('simulacao', { throwOnError: true }),
-      loadSimulatedAudiExcludedAccounts(),
+      brand === 'vw' ? loadSimulatedVwInfluenceRule() : loadInfluenciaAudiDF('simulacao', { throwOnError: true }),
+      brand === 'vw' ? loadSimulatedVwExcludedAccounts() : loadSimulatedAudiExcludedAccounts(),
     ])
       .then(async ([rule, excluded]) => {
         const [accountGroups, natures] = await Promise.all([
           loadSimulatedAudiAccountGroups(rule),
-          initializeSimulatedAudiAccountNatures(rule),
+          brand === 'vw' ? initializeSimulatedVwAccountNatures(rule) : initializeSimulatedAudiAccountNatures(rule),
         ]);
         if (!active) return;
         setGroups(accountGroups);
@@ -56,7 +69,7 @@ export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
         setError(true);
       });
     return () => { active = false; };
-  }, [attempt]);
+  }, [attempt, brand]);
 
   const displayedGroups = useMemo(() => {
     const knownAccounts = new Set(groups.flatMap(group => group.accounts.map(getBaseGerencialAccountId)));
@@ -94,9 +107,10 @@ export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
     if (saving || !dirty) return;
     setSaving(true);
     try {
-      await saveSimulatedAudiExcludedAccounts(draft);
+      if (brand === 'vw') await saveSimulatedVwExcludedAccounts(draft);
+      else await saveSimulatedAudiExcludedAccounts(draft);
       setSaved([...draft]);
-      onSaved?.();
+      onSaved?.([...draft]);
       toast.success('Contas salvas. A DRE será atualizada ao abrir a aba DRE.');
     } catch (cause) {
       console.error('Erro ao salvar contas da simulação:', cause);
@@ -120,7 +134,8 @@ export function ContasSimulacaoAudiTab({ onSaved }: { onSaved?: () => void }) {
     if (savingNatures || !naturesDirty) return;
     setSavingNatures(true);
     try {
-      await saveSimulatedAudiAccountNatures(draftNatures);
+      if (brand === 'vw') await saveSimulatedVwAccountNatures(draftNatures);
+      else await saveSimulatedAudiAccountNatures(draftNatures);
       setSavedNatures({ ...draftNatures });
       onSaved?.();
       toast.success('Classificações salvas. O Ponto de Equilíbrio será atualizado.');

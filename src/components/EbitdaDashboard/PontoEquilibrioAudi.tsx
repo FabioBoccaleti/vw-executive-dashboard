@@ -3,21 +3,29 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import {
   calculateSimulatedAudiBreakEven,
+  calculateSimulatedVwBreakEven,
   initializeSimulatedAudiAccountNatures,
   loadSimulatedAudiAdminAllocation,
   loadSimulatedAudiBreakEvenInclusions,
   loadSimulatedAudiBreakEvenInputs,
   isSimulatedAudiAdminAllocationComplete,
+  isSimulatedVwAdminAllocationComplete,
   normalizeSimulatedAudiAdminAllocation,
+  normalizeSimulatedVwAdminAllocation,
   saveSimulatedAudiAdminAllocation,
   saveSimulatedAudiBreakEvenInclusions,
   SIMULATED_AUDI_BREAK_EVEN_GROUPS,
-  type SimulatedAudiAdminAllocation,
   type SimulatedAudiBreakEvenDepartment,
   type SimulatedAudiBreakEvenField,
   type SimulatedAudiBreakEvenInclusions,
   type SimulatedAudiDreAccountAdjustment,
+  type SimulatedVwDreAccountAdjustment,
+  type SimulatedVwBreakEvenDepartment,
+  type SimulatedVwAdminAllocation,
+  type SimulatedAudiBreakEvenDepartmentInput,
+  type SimulatedAudiBreakEvenDepartmentResult,
 } from './ebitdaSimulacaoAudiStorage';
+import { initializeSimulatedVwAccountNatures } from './ebitdaSimulacaoVwStorage';
 import type { InfluenciaDFRule } from './ebitdaInfluenciaStorage';
 
 const DEPARTMENTS: { key: SimulatedAudiBreakEvenDepartment; label: string }[] = [
@@ -26,6 +34,11 @@ const DEPARTMENTS: { key: SimulatedAudiBreakEvenDepartment; label: string }[] = 
   { key: 'pecas', label: 'Peças e Acessórios' },
   { key: 'oficina', label: 'Oficina / Assist. Técnica' },
   { key: 'funilaria', label: 'Funilaria' },
+];
+const VW_DEPARTMENTS: { key: SimulatedVwBreakEvenDepartment; label: string }[] = [
+  DEPARTMENTS[0],
+  { key: 'direta', label: 'Venda Direta' },
+  ...DEPARTMENTS.slice(1),
 ];
 
 const CURRENCY_FORMATTER = new Intl.NumberFormat('pt-BR', {
@@ -52,11 +65,12 @@ function formatBreakEven(
   return '—';
 }
 
-function allocationsMatch(a: SimulatedAudiAdminAllocation, b: SimulatedAudiAdminAllocation): boolean {
-  return DEPARTMENTS.every(({ key }) => (a[key] ?? 0) === (b[key] ?? 0));
+function allocationsMatch(a: SimulatedVwAdminAllocation, b: SimulatedVwAdminAllocation, departments: typeof VW_DEPARTMENTS): boolean {
+  return departments.every(({ key }) => (a[key] ?? 0) === (b[key] ?? 0));
 }
 
 export function PontoEquilibrioAudi({
+  brand = 'audi',
   year,
   month,
   sourceDataVersion,
@@ -67,22 +81,27 @@ export function PontoEquilibrioAudi({
   printTarget,
   onLoadingChange,
 }: {
+  brand?: 'audi' | 'vw';
   year: number;
   month: number;
   sourceDataVersion: number;
   influenceRule: InfluenciaDFRule | null;
   excludedRevendas: readonly string[];
   excludedAccounts: readonly string[];
-  accountAdjustments?: readonly SimulatedAudiDreAccountAdjustment[];
+  accountAdjustments?: readonly SimulatedVwDreAccountAdjustment[];
   printTarget?: HTMLElement | null;
   onLoadingChange?: (loading: boolean) => void;
 }) {
   const [accountNatures, setAccountNatures] = useState<Record<string, 'fixa' | 'variavel'> | null>(null);
-  const [savedAllocation, setSavedAllocation] = useState<SimulatedAudiAdminAllocation>({});
-  const [draftAllocation, setDraftAllocation] = useState<SimulatedAudiAdminAllocation>({});
+  const departments = brand === 'vw' ? VW_DEPARTMENTS : DEPARTMENTS;
+  const [savedAllocation, setSavedAllocation] = useState<SimulatedVwAdminAllocation>({});
+  const [draftAllocation, setDraftAllocation] = useState<SimulatedVwAdminAllocation>({});
   const [savedInclusions, setSavedInclusions] = useState<SimulatedAudiBreakEvenInclusions | null>(null);
   const [draftInclusions, setDraftInclusions] = useState<SimulatedAudiBreakEvenInclusions | null>(null);
-  const [inputData, setInputData] = useState<Awaited<ReturnType<typeof loadSimulatedAudiBreakEvenInputs>> | null>(null);
+  const [inputData, setInputData] = useState<{
+    departments: Record<SimulatedAudiBreakEvenDepartment | 'adm', SimulatedAudiBreakEvenDepartmentInput> & Partial<Record<'direta', SimulatedAudiBreakEvenDepartmentInput>>;
+    unclassifiedAccounts: string[];
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -98,27 +117,27 @@ export function PontoEquilibrioAudi({
     setLoading(true);
     setError(false);
     setAccountNatures(null);
-    initializeSimulatedAudiAccountNatures(influenceRule)
+    (brand === 'vw' ? initializeSimulatedVwAccountNatures(influenceRule) : initializeSimulatedAudiAccountNatures(influenceRule))
       .then(natures => {
         if (!active) return;
         setAccountNatures(natures);
       })
       .catch(cause => {
-        console.error('Erro ao carregar as classificações padrão do Ponto de Equilíbrio da Simulação Audi:', cause);
+        console.error(`Erro ao carregar as classificações do Ponto de Equilíbrio da Simulação ${brand.toUpperCase()}:`, cause);
         if (!active) return;
         setError(true);
         setLoading(false);
       });
     return () => { active = false; };
-  }, [attempt, influenceRule]);
+  }, [attempt, influenceRule, brand]);
 
   useEffect(() => {
     let active = true;
     setSavedInclusions(null);
     setDraftInclusions(null);
     Promise.all([
-      loadSimulatedAudiAdminAllocation(),
-      loadSimulatedAudiBreakEvenInclusions(),
+      brand === 'vw' ? loadSimulatedAudiAdminAllocation('vw') : loadSimulatedAudiAdminAllocation(),
+      loadSimulatedAudiBreakEvenInclusions(brand),
     ])
       .then(([allocation, inclusions]) => {
         if (!active) return;
@@ -128,63 +147,69 @@ export function PontoEquilibrioAudi({
         setDraftInclusions(inclusions);
       })
       .catch(cause => {
-        console.error('Erro ao carregar as configurações do Ponto de Equilíbrio da Simulação Audi:', cause);
+        console.error(`Erro ao carregar as configurações do Ponto de Equilíbrio da Simulação ${brand.toUpperCase()}:`, cause);
         if (!active) return;
         setError(true);
         setLoading(false);
       });
     return () => { active = false; };
-  }, [attempt]);
+  }, [attempt, brand]);
 
   useEffect(() => {
     if (!accountNatures || !savedInclusions) return;
     let active = true;
     setLoading(true);
     setError(false);
-    loadSimulatedAudiBreakEvenInputs(
-      year,
-      month,
-      accountNatures,
-      savedInclusions,
-      influenceRule,
-      excludedRevendas,
-      excludedAccounts,
-      accountAdjustments ?? EMPTY_ACCOUNT_ADJUSTMENTS,
-    )
+    const loadInputs = async () => {
+      const adjustments = accountAdjustments ?? EMPTY_ACCOUNT_ADJUSTMENTS;
+      if (brand === 'vw') {
+        const inputs = await loadSimulatedAudiBreakEvenInputs(year, month, accountNatures, savedInclusions, influenceRule, excludedRevendas, excludedAccounts, adjustments, 'vw');
+        if (!inputs.departments.direta) throw new Error('Dados do Ponto de Equilíbrio de Venda Direta indisponíveis.');
+        return inputs;
+      }
+      const audiAdjustments = adjustments.filter((item): item is SimulatedAudiDreAccountAdjustment => item.department !== 'direta');
+      if (audiAdjustments.length !== adjustments.length) throw new Error('Ajustes de Venda Direta não são válidos para a Audi.');
+      return loadSimulatedAudiBreakEvenInputs(year, month, accountNatures, savedInclusions, influenceRule, excludedRevendas, excludedAccounts, audiAdjustments);
+    };
+    loadInputs()
       .then(inputs => {
         if (!active) return;
         setInputData(inputs);
         setLoading(false);
       })
       .catch(cause => {
-        console.error('Erro ao calcular o Ponto de Equilíbrio da Simulação Audi:', cause);
+        console.error(`Erro ao calcular o Ponto de Equilíbrio da Simulação ${brand.toUpperCase()}:`, cause);
         if (!active) return;
         setError(true);
         setLoading(false);
       });
     return () => { active = false; };
-  }, [year, month, sourceDataVersion, influenceRule, excludedRevendas, excludedAccounts, accountNatures, savedInclusions, accountAdjustments]);
+  }, [year, month, sourceDataVersion, influenceRule, excludedRevendas, excludedAccounts, accountNatures, savedInclusions, accountAdjustments, brand]);
 
   const result = useMemo(() => {
     if (!inputData) return null;
+    if (brand === 'vw') {
+      if (!inputData.departments.direta) throw new Error('Dados do Ponto de Equilíbrio de Venda Direta indisponíveis.');
+      return calculateSimulatedVwBreakEven({ ...inputData.departments, direta: inputData.departments.direta }, savedAllocation);
+    }
     return calculateSimulatedAudiBreakEven(inputData.departments, savedAllocation);
-  }, [inputData, savedAllocation]);
+  }, [inputData, savedAllocation, brand]);
 
-  const allocationTotal = DEPARTMENTS.reduce(
+  const allocationTotal = departments.reduce(
     (sum, { key }) => sum + (draftAllocation[key] ?? 0),
     0,
   );
-  const allocationComplete = isSimulatedAudiAdminAllocationComplete(draftAllocation);
-  const allocationDirty = !allocationsMatch(savedAllocation, draftAllocation);
+  const allocationComplete = brand === 'vw' ? isSimulatedVwAdminAllocationComplete(draftAllocation) : isSimulatedAudiAdminAllocationComplete(draftAllocation);
+  const allocationDirty = !allocationsMatch(savedAllocation, draftAllocation, departments);
   const inclusionDirty = savedInclusions !== null
     && draftInclusions !== null
     && SIMULATED_AUDI_BREAK_EVEN_GROUPS.some(group =>
       savedInclusions[group.field] !== draftInclusions[group.field]
     );
-  const hasSavedAllocation = isSimulatedAudiAdminAllocationComplete(savedAllocation);
+  const hasSavedAllocation = brand === 'vw' ? isSimulatedVwAdminAllocationComplete(savedAllocation) : isSimulatedAudiAdminAllocationComplete(savedAllocation);
   const canShowResults = inputData?.unclassifiedAccounts.length === 0;
 
-  function updateAllocation(department: SimulatedAudiBreakEvenDepartment, rawValue: string) {
+  function updateAllocation(department: SimulatedVwBreakEvenDepartment, rawValue: string) {
     setDraftAllocation(current => {
       const next = { ...current };
       if (rawValue === '') {
@@ -202,14 +227,15 @@ export function PontoEquilibrioAudi({
     setSaving(true);
     try {
       const allocationToSave = allocationComplete
-        ? normalizeSimulatedAudiAdminAllocation(draftAllocation)
+        ? (brand === 'vw' ? normalizeSimulatedVwAdminAllocation(draftAllocation) : normalizeSimulatedAudiAdminAllocation(draftAllocation))
         : { ...draftAllocation };
-      await saveSimulatedAudiAdminAllocation(allocationToSave);
+      if (brand === 'vw') await saveSimulatedAudiAdminAllocation(allocationToSave, 'vw');
+      else await saveSimulatedAudiAdminAllocation(allocationToSave);
       setSavedAllocation(allocationToSave);
       setDraftAllocation(allocationToSave);
       toast.success('Percentuais de rateio da Administração salvos.');
     } catch (cause) {
-      console.error('Erro ao salvar o rateio da Administração da Simulação Audi:', cause);
+      console.error(`Erro ao salvar o rateio da Administração da Simulação ${brand.toUpperCase()}:`, cause);
       toast.error('Não foi possível salvar os percentuais de rateio.');
     } finally {
       setSaving(false);
@@ -224,7 +250,7 @@ export function PontoEquilibrioAudi({
     if (savingInclusions || !inclusionDirty || !draftInclusions) return;
     setSavingInclusions(true);
     try {
-      await saveSimulatedAudiBreakEvenInclusions(draftInclusions);
+      await saveSimulatedAudiBreakEvenInclusions(draftInclusions, brand);
       setSavedInclusions({ ...draftInclusions });
       toast.success('Grupos incluídos no Ponto de Equilíbrio salvos.');
     } catch (cause) {
@@ -280,8 +306,11 @@ export function PontoEquilibrioAudi({
                 </tr>
               </thead>
               <tbody>
-                {DEPARTMENTS.map(({ key, label }) => {
+                {departments.map(({ key, label }) => {
                   const values = inputData.departments[key];
+                  const results: Partial<Record<SimulatedVwBreakEvenDepartment, SimulatedAudiBreakEvenDepartmentResult>> = result.departments;
+                  const departmentResult = results[key];
+                  if (!values || !departmentResult) throw new Error(`Dados do Ponto de Equilíbrio indisponíveis para ${label}.`);
                   const admin = inputData.departments.adm;
                   const ownContributionMargin = values.revenue
                     + values.variableOperatingRevenue
@@ -297,12 +326,12 @@ export function PontoEquilibrioAudi({
                     <tr key={key} className="border-b border-slate-100">
                       <td className="px-3 py-2 font-medium text-slate-700">{label}</td>
                       <td className="px-3 py-2 text-right">
-                        {formatBreakEven(result.departments[key].ownBreakEven, values.revenue, ownContributionMargin)}
+                        {formatBreakEven(departmentResult.ownBreakEven, values.revenue, ownContributionMargin)}
                       </td>
                       <td className="px-3 py-2 text-right">
                         {result.allocationComplete
                           ? formatBreakEven(
-                              result.departments[key].allocatedBreakEven,
+                              departmentResult.allocatedBreakEven,
                               values.revenue,
                               allocatedContributionMargin,
                             )
@@ -381,7 +410,7 @@ export function PontoEquilibrioAudi({
             Informe o percentual dos custos e despesas fixos e variáveis da Administração que será atribuído a cada departamento. Campos em branco são considerados 0% quando os percentuais informados totalizam 100%. A configuração vale para todos os períodos.
           </p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {DEPARTMENTS.map(({ key, label }) => (
+            {departments.map(({ key, label }) => (
               <label key={key} className="flex items-center justify-between gap-3 text-xs text-slate-700">
                 <span>{label}</span>
                 <div className="flex items-center gap-1">

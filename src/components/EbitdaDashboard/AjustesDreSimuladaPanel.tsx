@@ -30,7 +30,7 @@ function isAccountNumber(account: string): boolean {
 }
 
 function adjustmentKey(
-  department: SimulatedAudiDreDepartment,
+  department: string,
   field: DreTargetField,
   accountId: string,
 ): string {
@@ -50,9 +50,48 @@ export function AjustesDreSimuladaPanel({
   adjustments: readonly SimulatedAudiDreAccountAdjustment[];
   onSaved: (adjustments: SimulatedAudiDreAccountAdjustment[]) => void;
 }) {
+  return (
+    <AjustesDreSimuladaControls
+      year={year}
+      month={month}
+      departmentDetails={departmentDetails}
+      adjustments={adjustments}
+      onSaved={onSaved}
+      departments={DEPARTMENTS}
+      saveAdjustments={saveSimulatedAudiDreAccountAdjustments}
+    />
+  );
+}
+
+export interface DreAccountAdjustment<Department extends string> {
+  department: Department;
+  field: DreTargetField;
+  accountId: string;
+  percentage: number;
+}
+
+export function AjustesDreSimuladaControls<Department extends string>({
+  year,
+  month,
+  departmentDetails,
+  adjustments,
+  onSaved,
+  departments,
+  saveAdjustments,
+  adjustmentSavedMessage = 'Ajustes salvos. A DRE simulada e o P.E. foram recalculados.',
+}: {
+  year: number;
+  month: number;
+  departmentDetails: (year: number, month: number, department: Department, field: DreTargetField) => Promise<AudiDreAccountDetail[]>;
+  adjustments: readonly DreAccountAdjustment<Department>[];
+  onSaved: (adjustments: DreAccountAdjustment<Department>[]) => void;
+  departments: readonly { key: Department; label: string }[];
+  saveAdjustments: (year: number, month: number, adjustments: readonly DreAccountAdjustment<Department>[]) => Promise<void>;
+  adjustmentSavedMessage?: string;
+}) {
   const [expanded, setExpanded] = useState(false);
   const contentId = useId();
-  const [department, setDepartment] = useState<SimulatedAudiDreDepartment>('novos');
+  const [department, setDepartment] = useState<Department>(departments[0].key);
   const [field, setField] = useState<DreTargetField>('custoOperacionalReceita');
   const [accounts, setAccounts] = useState<AudiDreAccountDetail[]>([]);
   const [selectedAccounts, setSelectedAccounts] = useState<Set<string>>(new Set());
@@ -138,10 +177,10 @@ export function AjustesDreSimuladaPanel({
     });
   }
 
-  async function save(next: SimulatedAudiDreAccountAdjustment[], message: string) {
+  async function save(next: DreAccountAdjustment<Department>[], message: string) {
     setSaving(true);
     try {
-      await saveSimulatedAudiDreAccountAdjustments(year, month, next);
+      await saveAdjustments(year, month, next);
       onSaved(next);
       toast.success(message);
     } catch (cause) {
@@ -169,7 +208,7 @@ export function AjustesDreSimuladaPanel({
     for (const accountId of selectedAccounts) {
       updated.push({ department, field, accountId, percentage: signedPercentage });
     }
-    void save(updated, 'Ajustes salvos. A DRE simulada e o P.E. foram recalculados.');
+    void save(updated, adjustmentSavedMessage);
   }
 
   function removeSelectedAdjustments() {
@@ -215,7 +254,8 @@ export function AjustesDreSimuladaPanel({
             aria-label="Departamento do ajuste"
             value={department}
             onChange={event => {
-              const nextDepartment = event.target.value as SimulatedAudiDreDepartment;
+              const nextDepartment = departments.find(item => item.key === event.target.value)?.key;
+              if (!nextDepartment) return;
               setDepartment(nextDepartment);
               if (nextDepartment === 'adm' && field === 'receitaOperacionalLiquida') {
                 setField('custoOperacionalReceita');
@@ -223,7 +263,7 @@ export function AjustesDreSimuladaPanel({
             }}
             className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2"
           >
-            {DEPARTMENTS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+            {departments.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
           </select>
         </label>
         <label className="text-xs font-medium text-slate-700">
