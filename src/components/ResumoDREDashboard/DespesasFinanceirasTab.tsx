@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, FileDown } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { toast } from 'sonner';
+import { downloadExcel } from '@/lib/excelReportStyles';
+import { createDespesasFinanceirasWorkbook } from './despesasFinanceirasExcel';
 import {
   BarChart,
   Bar,
@@ -415,36 +417,20 @@ export function DespesasFinanceirasTab({ year, month }: Props) {
             <p className="text-xs text-slate-400 mt-0.5">R$ — acumulado Jan a {MONTHS_SHORT[upToMonth - 1]}/{year} · comparação com {prevYear}</p>
           </div>
           <button
-            onClick={() => {
+            onClick={async () => {
               const brandLabel = subBrand === 'vw' ? 'VW Norte' : subBrand === 'audi' ? 'Audi' : 'Consolidado';
               const monthHeaders = monthNums.map(m => MONTHS_SHORT[m - 1]);
-              const header = ['Tipo de Despesa', ...monthHeaders, 'Total YTD', `vs ${prevYear}`, 'Var R$', 'Var %'];
-              const dataRows = typeRows.map(r => [
-                r.typeLabel,
-                ...r.monthVals,
-                r.ytdCurr,
-                r.ytdPrev,
-                r.varR,
-                r.ytdPrev !== 0 ? r.varPct / 100 : null,
-              ]);
-              const totalRow = ['TOTAL', ...totalMonthVals, totalCurr, totalPrev, totalVar, totalPrev !== 0 ? totalPct / 100 : null];
-              const aoa = [header, ...dataRows, totalRow];
-              const ws = XLSX.utils.aoa_to_sheet(aoa);
-              const numCols = header.length;
-              const numDataRows = dataRows.length + 1;
-              for (let r = 1; r <= numDataRows; r++) {
-                for (let c = 1; c < numCols - 1; c++) {
-                  const cellRef = XLSX.utils.encode_cell({ r, c });
-                  if (ws[cellRef]) ws[cellRef].z = '#,##0';
-                }
-                const pctRef = XLSX.utils.encode_cell({ r, c: numCols - 1 });
-                if (ws[pctRef] && ws[pctRef].v != null) ws[pctRef].z = '+0.0%;-0.0%;0.0%';
-              }
-              ws['!cols'] = [{ wch: 32 }, ...monthNums.map(() => ({ wch: 14 })), { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 10 }];
-              const wb = XLSX.utils.book_new();
               const period = upToMonth === 12 ? `Jan-Dez${year}` : `Jan-${MONTHS_SHORT[upToMonth - 1]}${year}`;
-              XLSX.utils.book_append_sheet(wb, ws, `Desp Fin ${brandLabel} ${year}`.substring(0, 31));
-              XLSX.writeFile(wb, `Despesas_Financeiras_${brandLabel.replace(' ', '_')}_${period}.xlsx`);
+              try {
+                const workbook = createDespesasFinanceirasWorkbook({
+                  brandLabel, brandColor, brandColorDark, year, monthHeaders, rows: typeRows,
+                  totalMonthVals, totalCurr, totalPrev, totalVar, totalPct,
+                });
+                await downloadExcel(workbook, `Despesas_Financeiras_${brandLabel.replace(' ', '_')}_${period}.xlsx`);
+              } catch (error) {
+                console.error('Erro ao exportar despesas financeiras para Excel:', error);
+                toast.error('Não foi possível exportar as despesas financeiras para Excel.');
+              }
             }}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors whitespace-nowrap"
           >
