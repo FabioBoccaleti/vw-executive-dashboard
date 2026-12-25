@@ -403,7 +403,7 @@ export function AudiDreTab({
 
     // ── MODO ANUAL ────────────────────────────────────────────────────────────
     if (month === 0) {
-      const yr = year as 2024 | 2025 | 2026 | 2027;
+      const yr = year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
       Promise.all([
         Promise.all(Array.from({ length: 12 }, async (_, i) => loadCanonicalAudiRow(year, i + 1, await loadDreAudi(year, i + 1)))),
         Promise.all(DEPTS.map(d =>
@@ -450,7 +450,7 @@ export function AudiDreTab({
     // ── MODO MENSAL ───────────────────────────────────────────────────────────
     const periods = getYtdPeriods(year, month);
     const allPeriods = [...periods, { year, month }];
-    const uniqueYears = [...new Set(allPeriods.map(p => p.year))] as Array<2024 | 2025 | 2026 | 2027>;
+    const uniqueYears = [...new Set(allPeriods.map(p => p.year))] as Array<2024 | 2025 | 2026 | 2027 | 2028 | 2029>;
 
     // Busca DRE do Dashboard Executivo para cada dept × ano (em paralelo)
     const deptDrePromises = DEPTS.flatMap(d =>

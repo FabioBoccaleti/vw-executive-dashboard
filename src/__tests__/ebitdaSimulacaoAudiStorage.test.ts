@@ -805,6 +805,15 @@ describe('Ebitda Simulado Audi', () => {
     expect(await loadSimulatedAudiFinancialAccounts()).toEqual(['5.1.1']);
   });
 
+  it.each([2027, 2028, 2029])('detecta período simulado de %s', async year => {
+    vi.mocked(kvKeys).mockResolvedValue([`basegesim:${year}:M12`]);
+    vi.mocked(getBaseGerencialMes).mockResolvedValue({
+      rows: [], totalRow: null, importedAt: '', fileName: 'simulacao.txt',
+    });
+    expect(await detectLatestSimulatedAudiDrePeriod()).toEqual({ year, month: 12 });
+    expect(getBaseGerencialMes).toHaveBeenCalledWith(year, 12, 'simulacao');
+  });
+
   it('calcula despesas por departamento usando a classificação e os dados simulados', async () => {
     const result = await computeSimulatedAudiFinanceByDreDepartment(2026, 1, ['5.1.1']);
 

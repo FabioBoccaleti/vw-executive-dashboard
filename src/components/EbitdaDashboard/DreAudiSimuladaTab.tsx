@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { RefreshCw } from 'lucide-react';
@@ -34,7 +35,7 @@ import type { InfluenciaDFRule } from './ebitdaInfluenciaStorage';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const CURRENT_MONTH = new Date().getMonth() + 1;
-const YEARS = [CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2];
+const YEARS = incluirAnosDemonstrativo([CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2]).reverse();
 
 const MONTHS_LABEL = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',

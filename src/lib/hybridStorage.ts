@@ -62,7 +62,7 @@ function getCurrentBrand(brand?: Brand): Brand {
  * NÃO usa localStorage para dados de negócio
  */
 export async function loadMetricsFromCloudFirst(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand?: Brand
 ): Promise<MetricsData | null> {
@@ -100,7 +100,7 @@ export async function loadMetricsFromCloudFirst(
  * NÃO usa localStorage para dados de negócio
  */
 export async function loadDREFromCloudFirst(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand?: Brand
 ): Promise<DREData | null> {
@@ -138,7 +138,7 @@ export async function loadDREFromCloudFirst(
  * NÃO usa localStorage para dados de negócio
  */
 export async function loadSharedMetricsFromCloudFirst(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   brand?: Brand
 ): Promise<MetricsData | null> {
   const currentBrand = getCurrentBrand(brand)
@@ -176,7 +176,7 @@ export async function loadSharedMetricsFromCloudFirst(
  * NÃO salva no localStorage para dados de negócio
  */
 export async function saveMetricsToCloudAndLocal(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: MetricsData,
   department: Department,
   brand?: Brand
@@ -214,7 +214,7 @@ export async function saveMetricsToCloudAndLocal(
  * NÃO salva no localStorage para dados de negócio
  */
 export async function saveDREToCloudAndLocal(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: DREData,
   department: Department,
   brand?: Brand
@@ -252,7 +252,7 @@ export async function saveDREToCloudAndLocal(
  * NÃO salva no localStorage para dados de negócio
  */
 export async function saveSharedMetricsToCloudAndLocal(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: MetricsData,
   brand?: Brand
 ): Promise<boolean> {
@@ -309,9 +309,9 @@ export async function importAllDataToCloudAndLocal(
     
     // Processar dados por departamento
     Object.entries(backup.data).forEach(([year, depts]: [string, any]) => {
-      const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027
+      const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027 | 2028 | 2029
       
-      if (![2024, 2025, 2026, 2027].includes(fiscalYear)) return
+      if (![2024, 2025, 2026, 2027, 2028, 2029].includes(fiscalYear)) return
       
       Object.entries(depts).forEach(([dept, data]: [string, any]) => {
         const department = dept as Department
@@ -341,9 +341,9 @@ export async function importAllDataToCloudAndLocal(
     // Processar dados compartilhados
     if (backup.sharedData) {
       Object.entries(backup.sharedData).forEach(([year, data]: [string, any]) => {
-        const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027
+        const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027 | 2028 | 2029
         
-        if (![2024, 2025, 2026, 2027].includes(fiscalYear)) return
+        if (![2024, 2025, 2026, 2027, 2028, 2029].includes(fiscalYear)) return
         
         if (data.metrics) {
           const key = `${currentBrand}_metrics_shared_${fiscalYear}`

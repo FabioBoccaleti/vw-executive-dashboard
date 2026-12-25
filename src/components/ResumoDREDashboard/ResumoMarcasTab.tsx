@@ -310,7 +310,7 @@ function ResultadoTab({ year, month, periodo }: { year: number; month: number; p
   useEffect(() => {
     setLoading(true);
     const selectedMonth = month === 0 ? 12 : month;
-    const yr = year as 2024 | 2025 | 2026 | 2027;
+    const yr = year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
 
     async function loadAccumulated(untilMonth: number): Promise<ResultadoBundle> {
       const vwSyncable = VW_DEPTS.filter(key => VW_DEPT_TO_EXEC[key]);

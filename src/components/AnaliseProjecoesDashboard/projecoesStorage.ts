@@ -142,7 +142,7 @@ export function createEmptyBudgetAudi(year: number, month: number): BudgetAudiRo
 // ─── Load / Save ──────────────────────────────────────────────────────────────
 
 export async function loadBudgetVw(year: number, month: number): Promise<BudgetVwRow | null> {
-  try { return (await kvGet<BudgetVwRow>(keyVw(year, month))) ?? null; } catch { return null; }
+  return kvGet<BudgetVwRow>(keyVw(year, month), { throwOnError: true });
 }
 
 export async function saveBudgetVw(row: BudgetVwRow): Promise<void> {
@@ -154,7 +154,7 @@ export async function saveBudgetVw(row: BudgetVwRow): Promise<void> {
 }
 
 export async function loadBudgetAudi(year: number, month: number): Promise<BudgetAudiRow | null> {
-  try { return (await kvGet<BudgetAudiRow>(keyAudi(year, month))) ?? null; } catch { return null; }
+  return kvGet<BudgetAudiRow>(keyAudi(year, month), { throwOnError: true });
 }
 
 export async function saveBudgetAudi(row: BudgetAudiRow): Promise<void> {

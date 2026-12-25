@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Upload, Trash2, FileText, AlertCircle, Printer, CheckCircle2, Tag, Eye, EyeOff } from 'lucide-react';
@@ -36,7 +37,7 @@ const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julh
 
 const CURRENT_YEAR = new Date().getFullYear();
 const IMPORT_START_YEAR = 2022;
-const YEARS = Array.from({ length: CURRENT_YEAR - IMPORT_START_YEAR + 3 }, (_, i) => IMPORT_START_YEAR + i);
+const YEARS = incluirAnosDemonstrativo(Array.from({ length: CURRENT_YEAR - IMPORT_START_YEAR + 3 }, (_, i) => IMPORT_START_YEAR + i));
 
 function parseNum(s: string): number {
   const cleaned = (s ?? '0').trim().replace(',', '.');

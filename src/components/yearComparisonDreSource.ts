@@ -5,7 +5,7 @@ import {
   loadBaseGerencialDreSnapshot,
 } from '@/components/BaseGerencialDashboard/baseGerencialDataProcessor'
 
-type FiscalYear = 2024 | 2025 | 2026 | 2027
+type FiscalYear = 2024 | 2025 | 2026 | 2027 | 2028 | 2029
 type DreSnapshot = Awaited<ReturnType<typeof loadBaseGerencialDreSnapshot>>
 
 function normalizeDreLabel(value: string): string {

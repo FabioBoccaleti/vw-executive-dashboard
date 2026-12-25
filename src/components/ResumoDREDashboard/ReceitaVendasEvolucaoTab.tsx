@@ -132,8 +132,8 @@ export function ReceitaVendasEvolucaoTab({ year, month }: Props) {
   useEffect(() => {
     setLoading(true);
     const months12 = Array.from({ length: 12 }, (_, i) => i + 1);
-    const yr     = year     as 2024 | 2025 | 2026 | 2027;
-    const prevYr = prevYear as 2024 | 2025 | 2026 | 2027;
+    const yr     = year     as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
+    const prevYr = prevYear as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
 
     const vwDeptKeys   = Object.keys(VW_DEPT_TO_DEPT);
     const audiDeptKeys = Object.keys(AUDI_DEPT_TO_DEPT);

@@ -14,6 +14,8 @@ import {
   recalculateBudgetAudiRow,
   saveBudgetVw,
   saveBudgetAudi,
+  createEmptyBudgetVw,
+  createEmptyBudgetAudi,
   type BudgetVwRow,
   type BudgetAudiRow,
   type DeptBudget,
@@ -26,13 +28,14 @@ import type { DreAudiRow } from '../ResumoDREDashboard/dreAudiStorage';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
-export type CompType  = 'real2025_vs_budget2026' | 'budget2026_vs_real2026';
+export type CompType  = 'real_anterior_vs_budget' | 'budget_vs_real_atual';
 export type MarcaType = 'vw' | 'audi' | 'consolidado';
 export type PeriodoType = 'mensal' | 'bimestral' | 'trimestral' | 'semestral' | 'anual';
 
 interface PeriodoOption { label: string; months: number[] /* 0-based */ }
 
 export interface ComparativoTabProps {
+  budgetYear:        number;
   compType:          CompType;
   marca:             MarcaType;
   periodoType:       PeriodoType;
@@ -41,10 +44,10 @@ export interface ComparativoTabProps {
   editMode:          boolean;
   budgetVwMonths:    (BudgetVwRow | null)[];   // índice 0=Jan…11=Dez
   budgetAudiMonths:  (BudgetAudiRow | null)[];
-  real2025VwMonths:  (DreVwRow | null)[];
-  real2025AudiMonths:(DreAudiRow | null)[];
-  real2026VwMonths:  (DreVwRow | null)[];
-  real2026AudiMonths:(DreAudiRow | null)[];
+  realAnteriorVwMonths:  (DreVwRow | null)[];
+  realAnteriorAudiMonths:(DreAudiRow | null)[];
+  realAtualVwMonths:  (DreVwRow | null)[];
+  realAtualAudiMonths:(DreAudiRow | null)[];
   deptView:          'all' | VwDept | AudiDept;
   onBudgetVwChange:  (updated: BudgetVwRow, monthIdx: number) => void;
   onBudgetAudiChange:(updated: BudgetAudiRow, monthIdx: number) => void;
@@ -240,9 +243,9 @@ export function sumBudgetAudiFieldAcc(
 // ─── Componente Principal ─────────────────────────────────────────────────────
 
 export function ComparativoTab({
-  compType, marca, periodoType, periodoIdx, threshold, editMode,
-  budgetVwMonths, budgetAudiMonths, real2025VwMonths, real2025AudiMonths,
-  real2026VwMonths, real2026AudiMonths, deptView,
+  budgetYear, compType, marca, periodoType, periodoIdx, threshold, editMode,
+  budgetVwMonths, budgetAudiMonths, realAnteriorVwMonths, realAnteriorAudiMonths,
+  realAtualVwMonths, realAtualAudiMonths, deptView,
   onBudgetVwChange, onBudgetAudiChange, hideZeros = false,
 }: ComparativoTabProps) {
 
@@ -268,49 +271,49 @@ export function ComparativoTab({
 
   // Labels das colunas conforme tipo de comparação
   const [col1Label, col2Label] =
-    compType === 'real2025_vs_budget2026'
-      ? [formatPeriodLabel('Real', '2025'), formatPeriodLabel('Budget', '2026')]
-      : [formatPeriodLabel('Budget', '2026'), formatPeriodLabel('Real', '2026')];
+    compType === 'real_anterior_vs_budget'
+      ? [formatPeriodLabel('Real', String(budgetYear - 1)), formatPeriodLabel('Budget', String(budgetYear))]
+      : [formatPeriodLabel('Budget', String(budgetYear)), formatPeriodLabel('Real', String(budgetYear))];
 
   // Função que retorna os valores coluna1 e coluna2 para um field + dept
   const getValues = useCallback((field: keyof DeptBudget): { v1: number; v2: number } => {
     const dept = deptKey;
 
     if (marca === 'vw') {
-      if (compType === 'real2025_vs_budget2026') {
+      if (compType === 'real_anterior_vs_budget') {
         return {
-          v1: sumDreVwField(real2025VwMonths, months, field, dept),
+          v1: sumDreVwField(realAnteriorVwMonths, months, field, dept),
           v2: sumBudgetVwFieldAcc(budgetVwMonths, months, field, dept),
         };
       } else {
         return {
           v1: sumBudgetVwFieldAcc(budgetVwMonths, months, field, dept),
-          v2: sumDreVwField(real2026VwMonths, months, field, dept),
+          v2: sumDreVwField(realAtualVwMonths, months, field, dept),
         };
       }
     }
 
     if (marca === 'audi') {
       const audiDept = dept === 'direta' ? 'all' : dept; // Audi não tem "direta"
-      if (compType === 'real2025_vs_budget2026') {
+      if (compType === 'real_anterior_vs_budget') {
         return {
-          v1: sumDreAudiField(real2025AudiMonths, months, field, audiDept),
+          v1: sumDreAudiField(realAnteriorAudiMonths, months, field, audiDept),
           v2: sumBudgetAudiFieldAcc(budgetAudiMonths, months, field, audiDept),
         };
       } else {
         return {
           v1: sumBudgetAudiFieldAcc(budgetAudiMonths, months, field, audiDept),
-          v2: sumDreAudiField(real2026AudiMonths, months, field, audiDept),
+          v2: sumDreAudiField(realAtualAudiMonths, months, field, audiDept),
         };
       }
     }
 
     // Consolidado = VW + Audi
     const audiDept = dept === 'direta' ? 'all' : dept;
-    if (compType === 'real2025_vs_budget2026') {
+    if (compType === 'real_anterior_vs_budget') {
       return {
-        v1: sumDreVwField(real2025VwMonths, months, field, dept)
-          + sumDreAudiField(real2025AudiMonths, months, field, audiDept),
+        v1: sumDreVwField(realAnteriorVwMonths, months, field, dept)
+          + sumDreAudiField(realAnteriorAudiMonths, months, field, audiDept),
         v2: sumBudgetVwFieldAcc(budgetVwMonths, months, field, dept)
           + sumBudgetAudiFieldAcc(budgetAudiMonths, months, field, audiDept),
       };
@@ -318,14 +321,14 @@ export function ComparativoTab({
       return {
         v1: sumBudgetVwFieldAcc(budgetVwMonths, months, field, dept)
           + sumBudgetAudiFieldAcc(budgetAudiMonths, months, field, audiDept),
-        v2: sumDreVwField(real2026VwMonths, months, field, dept)
-          + sumDreAudiField(real2026AudiMonths, months, field, audiDept),
+        v2: sumDreVwField(realAtualVwMonths, months, field, dept)
+          + sumDreAudiField(realAtualAudiMonths, months, field, audiDept),
       };
     }
   }, [compType, marca, months, deptKey,
       budgetVwMonths, budgetAudiMonths,
-      real2025VwMonths, real2025AudiMonths,
-      real2026VwMonths, real2026AudiMonths]);
+      realAnteriorVwMonths, realAnteriorAudiMonths,
+      realAtualVwMonths, realAtualAudiMonths]);
 
   // ROL acumulado (denominador para % derivadas)
   const rol = getValues('receitaOperacionalLiquida');
@@ -351,11 +354,7 @@ export function ComparativoTab({
 
     if (brandKey === 'vw') {
       const row: BudgetVwRow = {
-        ...(budgetVwMonths[mi] ?? {
-          periodo: `2026-${String(mi + 1).padStart(2, '0')}`,
-          novos: {} as DeptBudget, usados: {} as DeptBudget, direta: {} as DeptBudget,
-          pecas: {} as DeptBudget, oficina: {} as DeptBudget, funilaria: {} as DeptBudget, adm: {} as DeptBudget,
-        }),
+        ...(budgetVwMonths[mi] ?? createEmptyBudgetVw(budgetYear, mi + 1)),
       };
       const updatedDept: DeptBudget = { ...(row[dept as VwDept] as DeptBudget) };
       updatedDept[f] = rawVal;
@@ -366,11 +365,7 @@ export function ComparativoTab({
       try { await saveBudgetVw(recalculatedRow); toast.success('Salvo'); } catch { toast.error('Erro ao salvar'); }
     } else {
       const row: BudgetAudiRow = {
-        ...(budgetAudiMonths[mi] ?? {
-          periodo: `2026-${String(mi + 1).padStart(2, '0')}`,
-          novos: {} as DeptBudget, usados: {} as DeptBudget,
-          pecas: {} as DeptBudget, oficina: {} as DeptBudget, funilaria: {} as DeptBudget, adm: {} as DeptBudget,
-        }),
+        ...(budgetAudiMonths[mi] ?? createEmptyBudgetAudi(budgetYear, mi + 1)),
       };
       const updatedDept: DeptBudget = { ...(row[dept as AudiDept] as DeptBudget) };
       updatedDept[f] = rawVal;
@@ -417,9 +412,8 @@ export function ComparativoTab({
     return <span>{val === 0 ? '—' : fmtNum(val)}</span>;
   };
 
-  // Budget é col2 na aba "Real 2025 vs Budget 2026" (col1=Real2025, col2=Budget2026)
-  // Budget é col1 na aba "Budget 2026 vs Real 2026" (col1=Budget2026, col2=Real2026)
-  const budgetIsCol2 = compType === 'real2025_vs_budget2026';
+  // O orçamento aparece na segunda coluna apenas na comparação com o ano anterior.
+  const budgetIsCol2 = compType === 'real_anterior_vs_budget';
 
   // Meses selecionados para edição inline — usa o primeiro mês da seleção em modo multi-mês
   // (edição inline só faz sentido em modo mensal; nos acumulados desabilitamos)
@@ -432,17 +426,17 @@ export function ComparativoTab({
       let budgetVal = 0, realVal = 0;
       if (marca === 'vw') {
         budgetVal = sumBudgetVwFieldAcc(budgetVwMonths, [mi], selectedLine, deptKey);
-        realVal   = compType === 'real2025_vs_budget2026'
-          ? sumDreVwField(real2025VwMonths, [mi], selectedLine, deptKey)
-          : sumDreVwField(real2026VwMonths, [mi], selectedLine, deptKey);
+        realVal   = compType === 'real_anterior_vs_budget'
+          ? sumDreVwField(realAnteriorVwMonths, [mi], selectedLine, deptKey)
+          : sumDreVwField(realAtualVwMonths, [mi], selectedLine, deptKey);
       } else if (marca === 'audi') {
         budgetVal = sumBudgetAudiFieldAcc(budgetAudiMonths, [mi], selectedLine, audiDept);
-        realVal   = compType === 'real2025_vs_budget2026'
-          ? sumDreAudiField(real2025AudiMonths, [mi], selectedLine, audiDept)
-          : sumDreAudiField(real2026AudiMonths, [mi], selectedLine, audiDept);
+        realVal   = compType === 'real_anterior_vs_budget'
+          ? sumDreAudiField(realAnteriorAudiMonths, [mi], selectedLine, audiDept)
+          : sumDreAudiField(realAtualAudiMonths, [mi], selectedLine, audiDept);
       } else {
-        const realVwData   = compType === 'real2025_vs_budget2026' ? real2025VwMonths   : real2026VwMonths;
-        const realAudiData = compType === 'real2025_vs_budget2026' ? real2025AudiMonths : real2026AudiMonths;
+        const realVwData   = compType === 'real_anterior_vs_budget' ? realAnteriorVwMonths   : realAtualVwMonths;
+        const realAudiData = compType === 'real_anterior_vs_budget' ? realAnteriorAudiMonths : realAtualAudiMonths;
         budgetVal = sumBudgetVwFieldAcc(budgetVwMonths, [mi], selectedLine, deptKey)
                  + sumBudgetAudiFieldAcc(budgetAudiMonths, [mi], selectedLine, audiDept);
         realVal   = sumDreVwField(realVwData, [mi], selectedLine, deptKey)
@@ -452,8 +446,8 @@ export function ComparativoTab({
     });
   }, [selectedLine, marca, deptKey, compType,
       budgetVwMonths, budgetAudiMonths,
-      real2025VwMonths, real2025AudiMonths,
-      real2026VwMonths, real2026AudiMonths]);
+      realAnteriorVwMonths, realAnteriorAudiMonths,
+      realAtualVwMonths, realAtualAudiMonths]);
 
   const handleExportExcel = async () => {
     const marcaLabel = marca === 'vw' ? 'VW Norte' : marca === 'audi' ? 'Audi' : 'Consolidado';
@@ -596,7 +590,6 @@ export function ComparativoTab({
             const colorStyle = (v1 !== 0 || v2 !== 0) ? { color: varColor(varPct, !!line.isNegative) } : {};
 
             // Determina cellId para edição inline
-            // Budget 2026 é col2 se compType === 'budget2026_vs_real2026', senão é col1
             const budgetCellId = (() => {
               if (!isSingleMonth || !editMode) return null;
               const mi = months[0];

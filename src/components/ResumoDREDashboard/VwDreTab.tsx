@@ -305,7 +305,7 @@ export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada
 
     // ── MODO ANUAL ────────────────────────────────────────────────────────────
     if (month === 0) {
-      const yr = year as 2024 | 2025 | 2026 | 2027;
+      const yr = year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
       const syncable = DEPTS.filter(d => DEPT_KEY_TO_DEPT[d.key]);
       Promise.all([
         Promise.all(Array.from({ length: 12 }, async (_, i) => loadCanonicalVwRow(year, i + 1, await loadDreVw(year, i + 1)))),
@@ -358,7 +358,7 @@ export function VwDreTab({ year, month, hideAjustes, readOnly, overlay, ajustada
     // ── MODO MENSAL ───────────────────────────────────────────────────────────
     const periods = getYtdPeriods(year, month);
     const allPeriods = [...periods, { year, month }];
-    const uniqueYears = [...new Set(allPeriods.map(p => p.year))] as Array<2024 | 2025 | 2026 | 2027>;
+    const uniqueYears = [...new Set(allPeriods.map(p => p.year))] as Array<2024 | 2025 | 2026 | 2027 | 2028 | 2029>;
 
     // Depts que têm equivalente no Dashboard Executivo VW
     const syncableDepts = DEPTS.filter(d => DEPT_KEY_TO_DEPT[d.key]);

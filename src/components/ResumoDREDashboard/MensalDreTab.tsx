@@ -338,7 +338,7 @@ export function MensalDreTab({ year, month }: MensalDreTabProps) {
   // ── Carrega VW ────────────────────────────────────────────────────────────
   useEffect(() => {
     setLoadingVw(true);
-    const yr = year as 2024 | 2025 | 2026 | 2027;
+    const yr = year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
 
     Promise.all([
       Promise.all(Array.from({ length: 12 }, async (_, i) => loadCanonicalVwRow(year, i + 1, await loadDreVw(year, i + 1)))),
@@ -389,7 +389,7 @@ export function MensalDreTab({ year, month }: MensalDreTabProps) {
   // ── Carrega Audi ──────────────────────────────────────────────────────────
   useEffect(() => {
     setLoadingAudi(true);
-    const yr = year as 2024 | 2025 | 2026 | 2027;
+    const yr = year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
 
     Promise.all([
       Promise.all(Array.from({ length: 12 }, async (_, i) => loadCanonicalAudiRow(year, i + 1, await loadDreAudi(year, i + 1)))),

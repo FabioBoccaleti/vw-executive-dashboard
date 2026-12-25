@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useState, useEffect, useRef } from 'react';
 import { Plus, Trash2, Edit3, X, TrendingUp, TrendingDown, BarChart2, Save, AlertCircle, Settings, Zap, ChevronDown, ChevronUp, Check, Copy, Eye, EyeOff, Lock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -33,7 +34,7 @@ type MainTab = 'vw' | 'audi' | 'configuracoes';
 type DeptoFiltro = DeptoClassificacao | 'consolidado';
 
 const CURRENT_YEAR = new Date().getFullYear();
-const YEARS = Array.from({ length: 8 }, (_, i) => CURRENT_YEAR - 5 + i);
+const YEARS = incluirAnosDemonstrativo(Array.from({ length: 8 }, (_, i) => CURRENT_YEAR - 5 + i));
 
 interface Periodo {
   year: number;

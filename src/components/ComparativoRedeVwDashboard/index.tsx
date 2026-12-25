@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { FileSpreadsheet, Trash2, Upload, CheckCircle2, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import {
   deleteComparativoRedeVwMonth,
   deleteComparativoRedeVwConcessionarias,
@@ -25,7 +26,7 @@ const EXPECTED_SHEETS = [
   'Assistência Técnica',
 ];
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
-const YEARS = Array.from({ length: 8 }, (_, index) => new Date().getFullYear() - 3 + index);
+const YEARS = incluirAnosDemonstrativo(Array.from({ length: 8 }, (_, index) => new Date().getFullYear() - 3 + index));
 const EMPTY_CONCESSIONARIAS: ComparativoRedeVwConcessionarias = {
   regiaoTotal: 0,
   regiaoSemSorana: 0,

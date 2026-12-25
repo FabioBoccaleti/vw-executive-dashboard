@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useState, useEffect } from 'react';
 import { kvKeys } from '@/lib/kvClient';
 import { loadDREDataAsync } from '@/lib/dbStorage';
@@ -95,7 +96,7 @@ export function ResumoDREDashboard({ onChangeBrand }: ResumoDREDashboardProps) {
 
         // Estratégia 2: verifica os dados do Dashboard Executivo (vw_dre_YYYY_novos)
         try {
-          const dreData = await loadDREDataAsync(yr as 2024 | 2025 | 2026 | 2027, 'novos', 'vw');
+          const dreData = await loadDREDataAsync(yr as 2024 | 2025 | 2026 | 2027 | 2028 | 2029, 'novos', 'vw');
           if (dreData && dreData.length > 0) {
             let lastMonth = 0;
             for (let m = 0; m < 12; m++) {
@@ -134,7 +135,7 @@ export function ResumoDREDashboard({ onChangeBrand }: ResumoDREDashboardProps) {
   }, [baseGerencialRevision]);
 
   const activeTabConfig = TABS.find(t => t.id === activeTab)!;
-  const YEARS = [CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2];
+  const YEARS = incluirAnosDemonstrativo([CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2]).reverse();
 
   return (
     <div className="h-screen bg-slate-50 flex flex-col overflow-hidden">

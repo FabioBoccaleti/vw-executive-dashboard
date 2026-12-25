@@ -1,4 +1,5 @@
 import { kvGet, kvKeys, kvSet } from '@/lib/kvClient';
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import {
   getActiveBaseGerencialDreAdjustments,
   getAllImportedMesesData,
@@ -971,7 +972,7 @@ const SIMULATED_VW_FINANCE_DEPARTMENTS = [
 
 export async function detectLatestSimulatedAudiDrePeriod(): Promise<{ year: number; month: number } | null> {
   const keys = await kvKeys(`${SIMULATION_PREFIX}:*`, { throwOnError: true });
-  const years = [new Date().getFullYear(), new Date().getFullYear() - 1, new Date().getFullYear() - 2];
+  const years = incluirAnosDemonstrativo([new Date().getFullYear(), new Date().getFullYear() - 1, new Date().getFullYear() - 2]);
   const periods = keys
     .map(key => {
       const match = key.match(/^basegesim:(\d{4}):M(0[1-9]|1[0-2])$/);

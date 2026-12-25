@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useState, useEffect } from 'react';
 import { Plus, X, TrendingUp, TrendingDown } from 'lucide-react';
 import {
@@ -29,7 +30,7 @@ const MESES_ABREV = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Se
 
 const CURRENT_YEAR = new Date().getFullYear();
 const CURRENT_MONTH = new Date().getMonth() + 1;
-const YEARS = Array.from({ length: 8 }, (_, i) => CURRENT_YEAR - 5 + i);
+const YEARS = incluirAnosDemonstrativo(Array.from({ length: 8 }, (_, i) => CURRENT_YEAR - 5 + i));
 
 const DEFAULT_PERIODOS: Periodo[] = [
   { year: CURRENT_YEAR - 1, mes: CURRENT_MONTH },

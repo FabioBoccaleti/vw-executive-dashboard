@@ -264,7 +264,7 @@ export function DiagnostivoTab({ year, month }: DiagnostivoTabProps) {
   useEffect(() => {
     async function loadRows() {
       setLoading(true);
-      const yr = year as 2024 | 2025 | 2026 | 2027;
+      const yr = year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
       const months = Array.from({ length: 12 }, (_, i) => i + 1);
 
       const [vwKv, audiKv, vwExec, audiExec] = await Promise.all([

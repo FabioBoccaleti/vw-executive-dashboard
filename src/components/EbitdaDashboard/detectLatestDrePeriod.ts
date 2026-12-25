@@ -6,13 +6,14 @@
 
 import { kvKeys } from '@/lib/kvClient';
 import { loadDREDataAsync } from '@/lib/dbStorage';
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
 type DreBrand = 'vw' | 'audi';
 
 export async function detectLatestDrePeriod(brand: DreBrand): Promise<{ year: number; month: number } | null> {
-  const yearsToCheck = [CURRENT_YEAR, CURRENT_YEAR - 1];
+  const yearsToCheck = incluirAnosDemonstrativo([CURRENT_YEAR, CURRENT_YEAR - 1]).reverse();
 
   for (const yr of yearsToCheck) {
     // Estratégia 1: último mês importado na Base Gerencial.
@@ -30,7 +31,7 @@ export async function detectLatestDrePeriod(brand: DreBrand): Promise<{ year: nu
 
     // Estratégia 2: dados do Dashboard Executivo (<brand>_dre_YYYY_novos).
     try {
-      const dreData = await loadDREDataAsync(yr as 2024 | 2025 | 2026 | 2027, 'novos', brand);
+      const dreData = await loadDREDataAsync(yr as 2024 | 2025 | 2026 | 2027 | 2028 | 2029, 'novos', brand);
       if (dreData && dreData.length > 0) {
         let lastMonth = 0;
         for (let m = 0; m < 12; m++) {

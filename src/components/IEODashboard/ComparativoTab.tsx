@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useState, useEffect } from 'react';
 import { Plus, X, TrendingUp, TrendingDown } from 'lucide-react';
 import {
@@ -25,7 +26,7 @@ interface Periodo {
 }
 
 const CURRENT_YEAR = new Date().getFullYear();
-const YEARS = Array.from({ length: 8 }, (_, i) => CURRENT_YEAR - 5 + i);
+const YEARS = incluirAnosDemonstrativo(Array.from({ length: 8 }, (_, i) => CURRENT_YEAR - 5 + i));
 
 const DEFAULT_PERIODOS: Periodo[] = [
   { year: CURRENT_YEAR - 1, semestre: 1 },

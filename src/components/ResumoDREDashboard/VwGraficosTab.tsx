@@ -326,7 +326,7 @@ export function VwGraficosTab({ year, month }: Props) {
 
   useEffect(() => {
     setLoading(true);
-    const yr = year as 2024 | 2025 | 2026 | 2027;
+    const yr = year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
     Promise.all([
       Promise.all(Array.from({ length: 12 }, async (_, i) => loadCanonicalVwRow(year, i + 1, await loadDreVw(year, i + 1)))),
       Promise.all(DEPTS.map(d =>

@@ -295,7 +295,7 @@ export function ConsolidadoDreTab({ year, month }: ConsolidadoDreTabProps) {
 
     // ── MODO ANUAL ────────────────────────────────────────────────────────────
     if (month === 0) {
-      const yr = year as 2024 | 2025 | 2026 | 2027;
+      const yr = year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
       const syncable = DEPTS.filter(d => DEPT_TO_DEPT_KEY[d.key]);
       Promise.all([
         Promise.all(Array.from({ length: 12 }, async (_, i) => loadCanonicalVwRow(year, i + 1, await loadDreVw(year, i + 1)))),
@@ -364,7 +364,7 @@ export function ConsolidadoDreTab({ year, month }: ConsolidadoDreTabProps) {
     const periods = getYtdPeriods(year, month);
     // Período atual PRIMEIRO para que currentVw/currentAudi sejam o índice 0
     const allPeriods = [{ year, month }, ...periods];
-    const uniqueYears = [...new Set(allPeriods.map(p => p.year))] as Array<2024 | 2025 | 2026 | 2027>;
+    const uniqueYears = [...new Set(allPeriods.map(p => p.year))] as Array<2024 | 2025 | 2026 | 2027 | 2028 | 2029>;
 
     const syncableDepts = DEPTS.filter(d => DEPT_TO_DEPT_KEY[d.key]);
 

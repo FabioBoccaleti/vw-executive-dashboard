@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 /**
  * Aba "DRE" do Ebitda VW.
  *
@@ -15,7 +16,7 @@ import { detectLatestVwDrePeriod } from './detectLatestDrePeriod';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const CURRENT_MONTH = new Date().getMonth() + 1;
-const YEARS = [CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2];
+const YEARS = incluirAnosDemonstrativo([CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2]).reverse();
 
 const MONTHS_LABEL = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',

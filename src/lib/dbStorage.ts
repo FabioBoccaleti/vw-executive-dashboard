@@ -76,7 +76,7 @@ function getCurrentBrand(brand?: Brand): Brand {
  * Carrega os dados de métricas do banco de dados
  */
 export async function loadMetricsDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027, 
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department = 'usados', 
   brand?: Brand
 ): Promise<MetricsData | null> {
@@ -105,7 +105,7 @@ export async function loadMetricsDataAsync(
  * Carrega os dados de métricas compartilhadas do banco de dados
  */
 export async function loadSharedMetricsDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027, 
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   brand?: Brand
 ): Promise<MetricsData | null> {
   const currentBrand = getCurrentBrand(brand);
@@ -128,7 +128,7 @@ export async function loadSharedMetricsDataAsync(
  * Carrega os dados de DRE do banco de dados
  */
 export async function loadDREDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027, 
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department = 'usados', 
   brand?: Brand
 ): Promise<DREData | null> {
@@ -186,7 +186,7 @@ export async function loadDREDataAsync(
  * Salva os dados de métricas no banco de dados
  */
 export async function saveMetricsDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027, 
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: MetricsData, 
   department: Department = 'usados', 
   brand?: Brand
@@ -216,7 +216,7 @@ export async function saveMetricsDataAsync(
  * Salva os dados de métricas compartilhadas no banco de dados
  */
 export async function saveSharedMetricsDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027, 
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: MetricsData, 
   brand?: Brand
 ): Promise<boolean> {
@@ -240,7 +240,7 @@ export async function saveSharedMetricsDataAsync(
  * Salva os dados de DRE no banco de dados
  */
 export async function saveDREDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027, 
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: DREData, 
   department: Department = 'usados', 
   brand?: Brand
@@ -263,7 +263,7 @@ export async function saveDREDataAsync(
 
 /** Mantém a última importação direta do Dashboard Executivo separada da Base Gerencial. */
 export async function saveDirectDREDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: DREData,
   department: Department,
   brand: Brand,
@@ -272,7 +272,7 @@ export async function saveDirectDREDataAsync(
 }
 
 export async function loadDirectDREDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand: Brand,
 ): Promise<DREData | null> {
@@ -283,7 +283,7 @@ export async function loadDirectDREDataAsync(
  * Calcula dados consolidados de todos os departamentos
  */
 async function calculateConsolidatedDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027, 
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   brand: Brand
 ): Promise<MetricsData | null> {
   const departments: Department[] = ['novos', 'vendaDireta', 'usados', 'pecas', 'oficina', 'funilaria', 'administracao'];
@@ -309,7 +309,7 @@ async function calculateConsolidatedDataAsync(
  * Calcula DRE consolidada de todos os departamentos
  */
 async function calculateConsolidatedDREAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027, 
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   brand: Brand
 ): Promise<DREData | null> {
   const departments: Department[] = ['novos', 'vendaDireta', 'usados', 'pecas', 'oficina', 'funilaria', 'administracao'];
@@ -351,7 +351,7 @@ async function calculateConsolidatedDREAsync(
  * Verifica se há dados no banco de dados
  */
 export async function hasStoredDataAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027, 
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department = 'usados', 
   brand?: Brand
 ): Promise<boolean> {
@@ -373,7 +373,7 @@ export async function listAllKeysAsync(brand?: Brand): Promise<string[]> {
  */
 export async function preloadAllDataAsync(brand?: Brand): Promise<void> {
   const currentBrand = getCurrentBrand(brand);
-  const years: (2024 | 2025 | 2026 | 2027)[] = [2024, 2025, 2026, 2027];
+  const years: (2024 | 2025 | 2026 | 2027 | 2028 | 2029)[] = [2024, 2025, 2026, 2027, 2028, 2029];
   const departments: Department[] = ['novos', 'vendaDireta', 'usados', 'pecas', 'oficina', 'funilaria', 'administracao'];
   
   console.log(`📥 [DB] Pré-carregando todos os dados para ${currentBrand}...`);

@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -255,7 +256,7 @@ export function EbitdaVwSimuladaDashboard() {
       <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-sm flex items-center gap-2">
         <label htmlFor="ebitda-vw-sim-year" className="text-xs font-semibold text-slate-500 uppercase">Período</label>
         <select id="ebitda-vw-sim-year" value={year} onChange={event => setYear(Number(event.target.value))} className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm">
-          {[CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2].map(value => <option key={value} value={value}>{value}</option>)}
+          {incluirAnosDemonstrativo([CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2]).reverse().map(value => <option key={value} value={value}>{value}</option>)}
         </select>
         <select aria-label="Mês" value={month} onChange={event => setMonth(Number(event.target.value))} className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm">
           {tab === 'dre' && <option value={0}>Ano Completo</option>}

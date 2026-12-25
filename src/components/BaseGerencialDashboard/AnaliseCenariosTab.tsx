@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useState, useEffect, useRef } from 'react';
 import { Plus, Trash2, Edit3, X, TrendingUp, TrendingDown, BarChart2, Save, AlertCircle, Settings, Zap, ChevronDown, ChevronUp, Check, Copy, Eye, EyeOff, Lock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,7 +37,7 @@ type DeptoFiltro = DeptoClassificacao | 'consolidado';
 
 const CURRENT_YEAR = new Date().getFullYear();
 const CURRENT_MONTH = new Date().getMonth() + 1;
-const YEARS = Array.from({ length: 8 }, (_, i) => CURRENT_YEAR - 5 + i);
+const YEARS = incluirAnosDemonstrativo(Array.from({ length: 8 }, (_, i) => CURRENT_YEAR - 5 + i));
 const MESES_ABREV = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
 interface Periodo {

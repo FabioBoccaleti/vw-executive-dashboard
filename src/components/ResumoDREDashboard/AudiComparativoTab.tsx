@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useState, useEffect, Fragment } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Plus, X, Printer } from 'lucide-react';
@@ -257,7 +258,7 @@ async function loadPeriodData(
   const opts   = getPeriodOptions(gran);
   const opt    = opts[Math.min(sel.periodoIndex, opts.length - 1)];
   const months = opt.months;
-  const yr     = sel.year as 2024 | 2025 | 2026 | 2027;
+  const yr     = sel.year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
 
   // Dados anuais do Dashboard Executivo como fallback por departamento
   const dreByDept: Record<string, any[] | null> = {};
@@ -359,7 +360,7 @@ export function AudiComparativoTab({ year, month }: AudiComparativoTabProps) {
     setPeriodos(prev => prev.map(p => p.id === id ? { ...p, ...changes } : p));
   }
 
-  const YEAR_OPTIONS = [CURRENT_YEAR - 2, CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
+  const YEAR_OPTIONS = incluirAnosDemonstrativo([CURRENT_YEAR - 2, CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1]);
   const periodOptions = getPeriodOptions(granularidade);
   const GRAN_LABELS: Record<Granularidade, string> = {
     mensal: 'Mensal', bimestral: 'Bimestral', trimestral: 'Trimestral',

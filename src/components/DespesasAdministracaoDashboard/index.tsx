@@ -1,3 +1,4 @@
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { Upload, Trash2, FileText, Tag, AlertCircle, CheckCircle2, Printer, FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
@@ -31,7 +32,7 @@ const MONTHS = [
 const MONTHS_SHORT = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 
 const CURRENT_YEAR = new Date().getFullYear();
-const YEARS = Array.from({ length: 5 }, (_, i) => CURRENT_YEAR - 2 + i);
+const YEARS = incluirAnosDemonstrativo(Array.from({ length: 5 }, (_, i) => CURRENT_YEAR - 2 + i));
 
 function parseNum(s: string): number {
   const cleaned = (s ?? '0').trim().replace(',', '.');

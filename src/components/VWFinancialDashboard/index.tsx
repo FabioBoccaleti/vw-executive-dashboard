@@ -287,7 +287,7 @@ export function VWFinancialDashboard({ brand, onChangeBrand }: VWFinancialDashbo
   const brandConfig = getBrandConfig(brand);
   
   // Estado para o ano fiscal selecionado e departamento
-  const [fiscalYear, setFiscalYear] = useState<2024 | 2025 | 2026 | 2027>(() => loadSelectedFiscalYear())
+  const [fiscalYear, setFiscalYear] = useState<2024 | 2025 | 2026 | 2027 | 2028 | 2029>(() => loadSelectedFiscalYear())
   const [department, setDepartment] = useState<Department>(() => loadSelectedDepartment())
   
   // Estado para controlar categorias de despesas selecionadas
@@ -343,7 +343,7 @@ export function VWFinancialDashboard({ brand, onChangeBrand }: VWFinancialDashbo
   
   // Expor funções de limpeza no console (apenas para desenvolvimento)
   useEffect(() => {
-    (window as any).clearYearData = (year: 2024 | 2025 | 2026 | 2027) => clearYearData(year, brand);
+    (window as any).clearYearData = (year: 2024 | 2025 | 2026 | 2027 | 2028 | 2029) => clearYearData(year, brand);
     (window as any).clearAllData = () => clearAllData(brand);
     (window as any).reloadDashboard = () => window.location.reload();
     
@@ -525,7 +525,7 @@ export function VWFinancialDashboard({ brand, onChangeBrand }: VWFinancialDashbo
   
   // Handler para mudança de ano fiscal
   const handleFiscalYearChange = (year: string) => {
-    const newYear = parseInt(year) as 2024 | 2025 | 2026 | 2027;
+    const newYear = parseInt(year) as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
     setFiscalYear(newYear);
   };
   
@@ -1940,6 +1940,12 @@ export function VWFinancialDashboard({ brand, onChangeBrand }: VWFinancialDashbo
                   </SelectItem>
                   <SelectItem value="2027">
                     <span className="font-semibold">Ano Fiscal 2027</span>
+                  </SelectItem>
+                  <SelectItem value="2028">
+                    <span className="font-semibold">Ano Fiscal 2028</span>
+                  </SelectItem>
+                  <SelectItem value="2029">
+                    <span className="font-semibold">Ano Fiscal 2029</span>
                   </SelectItem>
                 </SelectContent>
               </Select>

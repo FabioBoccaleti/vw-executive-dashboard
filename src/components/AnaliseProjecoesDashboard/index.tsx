@@ -4,6 +4,7 @@ import {
   BarChart2, AlertTriangle, Loader2, Settings, Eye, EyeOff, Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { incluirAnosDemonstrativo } from '@/lib/anosDemonstrativo';
 import {
   loadAllBudgetVw,
   loadAllBudgetAudi,
@@ -57,19 +58,21 @@ const MONTHS_SHORT = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out
 // ─── Componente ───────────────────────────────────────────────────────────────
 
 export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDashboardProps) {
-  const BUDGET_YEAR = 2026;
+  const [budgetYear, setBudgetYear] = useState(2026);
 
   // ── Estado de dados ────────────────────────────────────────────────────────
   const [budgetVw,     setBudgetVw]     = useState<(BudgetVwRow | null)[]>(Array(12).fill(null));
   const [budgetAudi,   setBudgetAudi]   = useState<(BudgetAudiRow | null)[]>(Array(12).fill(null));
-  const [real2025Vw,   setReal2025Vw]   = useState<(DreVwRow | null)[]>(Array(12).fill(null));
-  const [real2025Audi, setReal2025Audi] = useState<(DreAudiRow | null)[]>(Array(12).fill(null));
-  const [real2026Vw,   setReal2026Vw]   = useState<(DreVwRow | null)[]>(Array(12).fill(null));
-  const [real2026Audi, setReal2026Audi] = useState<(DreAudiRow | null)[]>(Array(12).fill(null));
+  const [realAnteriorVw,   setRealAnteriorVw]   = useState<(DreVwRow | null)[]>(Array(12).fill(null));
+  const [realAnteriorAudi, setRealAnteriorAudi] = useState<(DreAudiRow | null)[]>(Array(12).fill(null));
+  const [realAtualVw,   setRealAtualVw]   = useState<(DreVwRow | null)[]>(Array(12).fill(null));
+  const [realAtualAudi, setRealAtualAudi] = useState<(DreAudiRow | null)[]>(Array(12).fill(null));
   const [loading,      setLoading]      = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   // ── Estado de UI ───────────────────────────────────────────────────────────
-  const [activeComp,   setActiveComp]   = useState<CompType>('real2025_vs_budget2026');
+  const [activeComp,   setActiveComp]   = useState<CompType>('real_anterior_vs_budget');
   const [marca,        setMarca]        = useState<MarcaType>('vw');
   const [periodoType,  setPeriodoType]  = useState<PeriodoType>('mensal');
   const [periodoIdx,   setPeriodoIdx]   = useState<number>(new Date().getMonth());
@@ -85,31 +88,39 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
 
   // ── Carga inicial de dados ─────────────────────────────────────────────────
   useEffect(() => {
+    let active = true;
     async function load() {
       setLoading(true);
+      setLoadError(false);
       try {
         const [bvw, baudi, r25vw, r25audi, r26vw, r26audi] = await Promise.all([
-          loadAllBudgetVw(BUDGET_YEAR),
-          loadAllBudgetAudi(BUDGET_YEAR),
-          loadAllRealVw(2025),
-          loadAllRealAudi(2025),
-          loadAllRealVw(2026),
-          loadAllRealAudi(2026),
+          loadAllBudgetVw(budgetYear),
+          loadAllBudgetAudi(budgetYear),
+          loadAllRealVw(budgetYear - 1),
+          loadAllRealAudi(budgetYear - 1),
+          loadAllRealVw(budgetYear),
+          loadAllRealAudi(budgetYear),
         ]);
+        if (!active) return;
         setBudgetVw(bvw);
         setBudgetAudi(baudi);
-        setReal2025Vw(r25vw);
-        setReal2025Audi(r25audi);
-        setReal2026Vw(r26vw);
-        setReal2026Audi(r26audi);
+        setRealAnteriorVw(r25vw);
+        setRealAnteriorAudi(r25audi);
+        setRealAtualVw(r26vw);
+        setRealAtualAudi(r26audi);
       } catch (err) {
-        toast.error('Erro ao carregar dados');
+        if (active) {
+          console.error('Erro ao carregar dados de projeções:', err);
+          setLoadError(true);
+          toast.error('Erro ao carregar dados');
+        }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     load();
-  }, []);
+    return () => { active = false; };
+  }, [budgetYear, loadAttempt]);
 
   // Ao mudar tipo de período, ajusta o índice para o mês atual (ou 0)
   useEffect(() => {
@@ -143,12 +154,12 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
 
   // ── Export / Import ────────────────────────────────────────────────────────
   const handleExportTemplate = () => {
-    exportBudgetTemplate(BUDGET_YEAR);
+    exportBudgetTemplate(budgetYear);
     toast.success('Template exportado');
   };
 
   const handleExportWithData = () => {
-    exportBudgetWithData(BUDGET_YEAR, budgetVw, budgetAudi);
+    exportBudgetWithData(budgetYear, budgetVw, budgetAudi);
     toast.success('Budget exportado com dados');
   };
 
@@ -159,7 +170,7 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
 
     setImporting(true);
     try {
-      const result = await importBudgetFromExcel(file, BUDGET_YEAR);
+      const result = await importBudgetFromExcel(file, budgetYear);
 
       if (result.errors.length > 0) {
         result.errors.forEach(err => toast.error(err));
@@ -251,7 +262,7 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
   };
 
   // ── Verifica se há dados de budget ────────────────────────────────────────
-  const hasBudgetData = budgetVw.some(r => r !== null) || budgetAudi.some(r => r !== null);
+  const hasBudgetData = !loading && !loadError && (budgetVw.some(r => r !== null) || budgetAudi.some(r => r !== null));
 
   // ── Período atual ─────────────────────────────────────────────────────────
   const periodoOptions = getPeriodoOptions(periodoType);
@@ -263,9 +274,9 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
     if (periodoType === 'semestral') return `${safeIdx + 1}º Sem`;
     return null;
   })();
-  const budgetLabel = selectedPeriodLabel ? `Budget ${selectedPeriodLabel} ${BUDGET_YEAR}` : `Budget ${BUDGET_YEAR}`;
-  const real2025Label = selectedPeriodLabel ? `Real ${selectedPeriodLabel} 2025` : 'Real 2025';
-  const real2026Label = selectedPeriodLabel ? `Real ${selectedPeriodLabel} 2026` : 'Real 2026';
+  const budgetLabel = selectedPeriodLabel ? `Budget ${selectedPeriodLabel} ${budgetYear}` : `Budget ${budgetYear}`;
+  const realAnteriorLabel = selectedPeriodLabel ? `Real ${selectedPeriodLabel} ${budgetYear - 1}` : `Real ${budgetYear - 1}`;
+  const realAtualLabel = selectedPeriodLabel ? `Real ${selectedPeriodLabel} ${budgetYear}` : `Real ${budgetYear}`;
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -294,6 +305,18 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
 
         {/* Ações do header */}
         <div className="flex items-center gap-2">
+          <label className="text-xs font-semibold text-slate-600">
+            Ano do orçamento
+            <select
+              aria-label="Ano do orçamento"
+              value={budgetYear}
+              disabled={importing}
+              onChange={event => { setLoading(true); setBudgetYear(Number(event.target.value)); }}
+              className="ml-2 border border-slate-200 rounded px-2 py-1 text-sm"
+            >
+              {incluirAnosDemonstrativo([2026]).map(year => <option key={year} value={year}>{year}</option>)}
+            </select>
+          </label>
           {/* Botões Export/Import */}
           <div className="flex items-center gap-1.5 border-r border-slate-200 pr-3 mr-1">
             <button
@@ -314,7 +337,7 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
             )}
             <button
               onClick={() => fileInputRef.current?.click()}
-              disabled={importing}
+              disabled={importing || loading || loadError}
               className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] border border-orange-300 rounded text-orange-700 bg-orange-50 hover:bg-orange-100 transition-colors disabled:opacity-50"
               title="Importar budget via Excel"
             >
@@ -399,8 +422,8 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
       <div className="bg-white border-b border-slate-200 px-6">
         <div className="flex gap-0">
           {([
-            { key: 'real2025_vs_budget2026', label: '2025 Real vs Budget 2026', desc: 'Divergência entre realizado 2025 e o orçamento projetado' },
-            { key: 'budget2026_vs_real2026', label: 'Budget 2026 vs 2026 Real',   desc: 'Aderência do executado 2026 ao orçamento' },
+            { key: 'real_anterior_vs_budget', label: `${budgetYear - 1} Real vs Budget ${budgetYear}`, desc: `Divergência entre realizado ${budgetYear - 1} e o orçamento projetado` },
+            { key: 'budget_vs_real_atual', label: `Budget ${budgetYear} vs ${budgetYear} Real`, desc: `Aderência do executado ${budgetYear} ao orçamento` },
           ] as const).map(tab => (
             <button
               key={tab.key}
@@ -555,6 +578,11 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
           <div className="flex items-center justify-center py-24">
             <Loader2 size={28} className="animate-spin text-orange-400" />
           </div>
+        ) : loadError ? (
+          <div role="alert" className="p-6 text-sm text-red-700">
+            Não foi possível carregar as projeções deste ano.
+            <button onClick={() => setLoadAttempt(value => value + 1)} className="ml-2 underline">Tentar novamente</button>
+          </div>
         ) : (
           <>
             {/* Banner quando não há budget carregado */}
@@ -562,7 +590,7 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
               <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 mb-4 flex items-start gap-3">
                 <AlertTriangle size={16} className="text-amber-500 flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-xs font-semibold text-amber-800">Nenhum budget importado para {BUDGET_YEAR}</p>
+                  <p className="text-xs font-semibold text-amber-800">Nenhum budget importado para {budgetYear}</p>
                   <p className="text-xs text-amber-700 mt-0.5">
                     Clique em <strong>Template</strong> para baixar o modelo Excel, preencha e importe com <strong>Importar</strong>.
                     Você também pode editar os valores diretamente aqui com o botão <strong>Editar Budget</strong>.
@@ -577,9 +605,9 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
               <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-semibold text-slate-700">
-                    {activeComp === 'real2025_vs_budget2026'
-                      ? `Comparativo: ${real2025Label} vs ${budgetLabel}`
-                      : `Comparativo: ${budgetLabel} vs ${real2026Label}`}
+                    {activeComp === 'real_anterior_vs_budget'
+                      ? `Comparativo: ${realAnteriorLabel} vs ${budgetLabel}`
+                      : `Comparativo: ${budgetLabel} vs ${realAtualLabel}`}
                   </h2>
                   <p className="text-[11px] text-slate-400 mt-0.5">
                     {MARCAS.find(m => m.value === marca)?.label} · {anualMode ? 'Visão Anual — 12 meses' : periodoOptions[safeIdx]?.label}
@@ -596,20 +624,22 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
 
               {anualMode ? (
                 <AnualView
+                  budgetYear={budgetYear}
                   compType={activeComp}
                   marca={marca}
                   budgetVwMonths={budgetVw}
                   budgetAudiMonths={budgetAudi}
-                  real2025VwMonths={real2025Vw}
-                  real2025AudiMonths={real2025Audi}
-                  real2026VwMonths={real2026Vw}
-                  real2026AudiMonths={real2026Audi}
+                  realAnteriorVwMonths={realAnteriorVw}
+                  realAnteriorAudiMonths={realAnteriorAudi}
+                  realAtualVwMonths={realAtualVw}
+                  realAtualAudiMonths={realAtualAudi}
                   deptView={deptView}
                   threshold={threshold}
                   hideZeros={hideZeros}
                 />
               ) : (
                 <ComparativoTab
+                  budgetYear={budgetYear}
                   compType={activeComp}
                   marca={marca}
                   periodoType={periodoType}
@@ -618,10 +648,10 @@ export function AnaliseProjecoesDashboard({ onChangeBrand }: AnaliseProjecoesDas
                   editMode={editMode}
                   budgetVwMonths={budgetVw}
                   budgetAudiMonths={budgetAudi}
-                  real2025VwMonths={real2025Vw}
-                  real2025AudiMonths={real2025Audi}
-                  real2026VwMonths={real2026Vw}
-                  real2026AudiMonths={real2026Audi}
+                  realAnteriorVwMonths={realAnteriorVw}
+                  realAnteriorAudiMonths={realAnteriorAudi}
+                  realAtualVwMonths={realAtualVw}
+                  realAtualAudiMonths={realAtualAudi}
                   deptView={deptView}
                   onBudgetVwChange={handleBudgetVwChange}
                   onBudgetAudiChange={handleBudgetAudiChange}

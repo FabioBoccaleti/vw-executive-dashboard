@@ -77,7 +77,7 @@ function getFatosRelevantesKey(fiscalYear: number, department: Department, brand
  * Carrega dados de métricas do Redis
  */
 export async function loadMetricsFromCloud(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand?: Brand
 ): Promise<MetricsData | null> {
@@ -105,7 +105,7 @@ export async function loadMetricsFromCloud(
  * Carrega dados de DRE do Redis
  */
 export async function loadDREFromCloud(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand?: Brand
 ): Promise<DREData | null> {
@@ -133,7 +133,7 @@ export async function loadDREFromCloud(
  * Carrega dados compartilhados do Redis
  */
 export async function loadSharedMetricsFromCloud(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   brand?: Brand
 ): Promise<MetricsData | null> {
   const currentBrand = getCurrentBrand(brand)
@@ -159,7 +159,7 @@ export async function loadSharedMetricsFromCloud(
  * Carrega fatos relevantes do Redis
  */
 export async function loadFatosRelevantesFromCloud(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand?: Brand
 ): Promise<FatosRelevantesData> {
@@ -189,7 +189,7 @@ export async function loadFatosRelevantesFromCloud(
  * Salva dados de métricas no Redis
  */
 export async function saveMetricsToCloud(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: MetricsData,
   department: Department,
   brand?: Brand
@@ -214,7 +214,7 @@ export async function saveMetricsToCloud(
  * Salva dados de DRE no Redis
  */
 export async function saveDREToCloud(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: DREData,
   department: Department,
   brand?: Brand
@@ -239,7 +239,7 @@ export async function saveDREToCloud(
  * Salva dados compartilhados no Redis
  */
 export async function saveSharedMetricsToCloud(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   data: MetricsData,
   brand?: Brand
 ): Promise<boolean> {
@@ -263,7 +263,7 @@ export async function saveSharedMetricsToCloud(
  * Salva fatos relevantes no Redis
  */
 export async function saveFatosRelevantesToCloud(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   data: FatosRelevantesData,
   brand?: Brand
@@ -305,9 +305,9 @@ export async function importAllDataToCloud(jsonString: string, brand?: Brand): P
     
     // Preparar dados por departamento
     Object.entries(backup.data).forEach(([year, depts]: [string, any]) => {
-      const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027
+      const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027 | 2028 | 2029
       
-      if (![2024, 2025, 2026, 2027].includes(fiscalYear)) {
+      if (![2024, 2025, 2026, 2027, 2028, 2029].includes(fiscalYear)) {
         console.warn(`⚠️ Ano fiscal inválido ignorado: ${year}`)
         return
       }
@@ -332,9 +332,9 @@ export async function importAllDataToCloud(jsonString: string, brand?: Brand): P
     // Preparar dados compartilhados
     if (backup.sharedData) {
       Object.entries(backup.sharedData).forEach(([year, data]: [string, any]) => {
-        const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027
+        const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027 | 2028 | 2029
         
-        if (![2024, 2025, 2026, 2027].includes(fiscalYear)) return
+        if (![2024, 2025, 2026, 2027, 2028, 2029].includes(fiscalYear)) return
         
         if (data.metrics) {
           const key = getSharedMetricsKey(fiscalYear, currentBrand)
@@ -403,7 +403,7 @@ export async function clearAllCloudData(brand?: Brand): Promise<boolean> {
 /**
  * Limpa dados de um ano específico no Redis
  */
-export async function clearYearCloudData(fiscalYear: 2024 | 2025 | 2026 | 2027, brand?: Brand): Promise<boolean> {
+export async function clearYearCloudData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, brand?: Brand): Promise<boolean> {
   const currentBrand = getCurrentBrand(brand)
   
   try {

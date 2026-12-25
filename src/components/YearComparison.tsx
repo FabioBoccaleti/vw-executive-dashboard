@@ -13,15 +13,15 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 
 interface YearComparisonProps {
   onBack: () => void
-  initialYear1?: 2024 | 2025 | 2026 | 2027
-  initialYear2?: 2024 | 2025 | 2026 | 2027
+  initialYear1?: 2024 | 2025 | 2026 | 2027 | 2028 | 2029
+  initialYear2?: 2024 | 2025 | 2026 | 2027 | 2028 | 2029
   department?: Department
   brand: Brand
 }
 
 export function YearComparison({ onBack, initialYear1 = 2025, initialYear2 = 2024, department = 'usados', brand }: YearComparisonProps) {
-  const [year1, setYear1] = useState<2024 | 2025 | 2026 | 2027>(initialYear1)
-  const [year2, setYear2] = useState<2024 | 2025 | 2026 | 2027>(initialYear2)
+  const [year1, setYear1] = useState<2024 | 2025 | 2026 | 2027 | 2028 | 2029>(initialYear1)
+  const [year2, setYear2] = useState<2024 | 2025 | 2026 | 2027 | 2028 | 2029>(initialYear2)
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set())
   const [viewMode, setViewMode] = useState<'mensal' | 'bimestral' | 'trimestral' | 'semestral'>('mensal')
   const [comparisonTab, setComparisonTab] = useState<'dre' | 'dadosAdicionais'>('dre')
@@ -397,6 +397,8 @@ export function YearComparison({ onBack, initialYear1 = 2025, initialYear2 = 202
                   <SelectItem value="2025">2025</SelectItem>
                   <SelectItem value="2026">2026</SelectItem>
                   <SelectItem value="2027">2027</SelectItem>
+                  <SelectItem value="2028">2028</SelectItem>
+                  <SelectItem value="2029">2029</SelectItem>
                 </SelectContent>
               </Select>
               <span className="text-lg font-bold text-slate-500">vs</span>
@@ -411,6 +413,8 @@ export function YearComparison({ onBack, initialYear1 = 2025, initialYear2 = 202
                   <SelectItem value="2025">2025</SelectItem>
                   <SelectItem value="2026">2026</SelectItem>
                   <SelectItem value="2027">2027</SelectItem>
+                  <SelectItem value="2028">2028</SelectItem>
+                  <SelectItem value="2029">2029</SelectItem>
                 </SelectContent>
               </Select>
               <Badge className="bg-blue-100 text-blue-800 border-blue-200 px-4 py-2 text-sm">
@@ -3657,8 +3661,8 @@ export function YearComparison({ onBack, initialYear1 = 2025, initialYear2 = 202
 
 // Componente auxiliar para comparação de dados adicionais
 interface DadosAdicionaisComparisonProps {
-  year1: 2024 | 2025 | 2026 | 2027
-  year2: 2024 | 2025 | 2026 | 2027
+  year1: 2024 | 2025 | 2026 | 2027 | 2028 | 2029
+  year2: 2024 | 2025 | 2026 | 2027 | 2028 | 2029
   brand: Brand
   department: Department | 'consolidado'
   viewMode: 'mensal' | 'bimestral' | 'trimestral' | 'semestral'

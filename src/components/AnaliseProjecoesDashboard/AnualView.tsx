@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { toast } from 'sonner';
 import { AlertTriangle, BarChart2, X, Download } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import {
@@ -26,14 +27,15 @@ type ShowMode = 'budget' | 'real' | 'varpct';
 const MONTHS_SHORT = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 
 export interface AnualViewProps {
+  budgetYear:         number;
   compType:           CompType;
   marca:              MarcaType;
   budgetVwMonths:     (BudgetVwRow | null)[];
   budgetAudiMonths:   (BudgetAudiRow | null)[];
-  real2025VwMonths:   (DreVwRow | null)[];
-  real2025AudiMonths: (DreAudiRow | null)[];
-  real2026VwMonths:   (DreVwRow | null)[];
-  real2026AudiMonths: (DreAudiRow | null)[];
+  realAnteriorVwMonths:   (DreVwRow | null)[];
+  realAnteriorAudiMonths: (DreAudiRow | null)[];
+  realAtualVwMonths:   (DreVwRow | null)[];
+  realAtualAudiMonths: (DreAudiRow | null)[];
   deptView:           string;
   threshold:          number;
   hideZeros:          boolean;
@@ -42,10 +44,10 @@ export interface AnualViewProps {
 // ─── Componente ───────────────────────────────────────────────────────────────
 
 export function AnualView({
-  compType, marca,
+  budgetYear, compType, marca,
   budgetVwMonths, budgetAudiMonths,
-  real2025VwMonths, real2025AudiMonths,
-  real2026VwMonths, real2026AudiMonths,
+  realAnteriorVwMonths, realAnteriorAudiMonths,
+  realAtualVwMonths, realAtualAudiMonths,
   deptView, threshold, hideZeros,
 }: AnualViewProps) {
   const [showMode, setShowMode] = useState<ShowMode>('varpct');
@@ -53,7 +55,7 @@ export function AnualView({
 
   const dept     = deptView;
   const audiDept = dept === 'direta' ? 'all' : dept;
-  const realYear = compType === 'real2025_vs_budget2026' ? '2025' : '2026';
+  const realYear = compType === 'real_anterior_vs_budget' ? budgetYear - 1 : budgetYear;
   const marcaColor = marca === 'vw' ? '#001e50' : marca === 'audi' ? '#bb0a30' : '#4c1d95';
 
   // ── Helpers de valor ────────────────────────────────────────────────────────
@@ -71,8 +73,8 @@ export function AnualView({
   }
 
   function getR(mi: number, field: keyof DeptBudget): number {
-    const realVw   = compType === 'real2025_vs_budget2026' ? real2025VwMonths   : real2026VwMonths;
-    const realAudi = compType === 'real2025_vs_budget2026' ? real2025AudiMonths : real2026AudiMonths;
+    const realVw   = compType === 'real_anterior_vs_budget' ? realAnteriorVwMonths   : realAtualVwMonths;
+    const realAudi = compType === 'real_anterior_vs_budget' ? realAnteriorAudiMonths : realAtualAudiMonths;
     if (marca === 'vw')   return sumDreVwField(realVw, [mi], field, dept);
     if (marca === 'audi') return sumDreAudiField(realAudi, [mi], field, audiDept);
     return sumDreVwField(realVw, [mi], field, dept)
@@ -103,12 +105,12 @@ export function AnualView({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLine, marca, deptView, compType,
       budgetVwMonths, budgetAudiMonths,
-      real2025VwMonths, real2025AudiMonths,
-      real2026VwMonths, real2026AudiMonths]);
+      realAnteriorVwMonths, realAnteriorAudiMonths,
+      realAtualVwMonths, realAtualAudiMonths]);
 
   const handleExportExcel = async () => {
     const marcaLabel = marca === 'vw' ? 'VW Norte' : marca === 'audi' ? 'Audi' : 'Consolidado';
-    const modeLabel = showMode === 'budget' ? 'Budget 2026' : showMode === 'real' ? `Real ${realYear}` : 'Var %';
+    const modeLabel = showMode === 'budget' ? `Budget ${budgetYear}` : showMode === 'real' ? `Real ${realYear}` : 'Var %';
     const rows = DRE_LINES.map(line => {
       if (line.separator) {
         return { values: Array(14).fill(''), separator: true as const };
@@ -196,7 +198,7 @@ export function AnualView({
       <div className="px-4 py-2 border-b border-slate-100 flex items-center gap-3 flex-wrap">
         <span className="text-[10px] text-slate-400 uppercase font-medium">Exibir:</span>
         {([
-          { v: 'budget' as ShowMode, label: 'Budget 2026' },
+          { v: 'budget' as ShowMode, label: `Budget ${budgetYear}` },
           { v: 'real'   as ShowMode, label: `Real ${realYear}` },
           { v: 'varpct' as ShowMode, label: 'Var %' },
         ]).map(m => (

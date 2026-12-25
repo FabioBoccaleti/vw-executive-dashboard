@@ -163,7 +163,7 @@ export async function initializeFromDatabase(brand?: Brand): Promise<boolean> {
     console.log(`✅ [DB] Banco de dados já inicializado para ${currentBrand}`);
     return true;
   }
-  const years: (2024 | 2025 | 2026 | 2027)[] = [2024, 2025, 2026, 2027];
+  const years: (2024 | 2025 | 2026 | 2027 | 2028 | 2029)[] = [2024, 2025, 2026, 2027, 2028, 2029];
   // Inclui 'consolidado' para carregar dados DRE importados para esse departamento
   const departments: Department[] = ['novos', 'vendaDireta', 'usados', 'pecas', 'oficina', 'funilaria', 'administracao', 'consolidado'];
   
@@ -502,7 +502,7 @@ function isVWBrand(brand: Brand): boolean {
  * Função auxiliar para obter dados padrão por departamento e ano
  * Apenas VW tem dados padrão pré-carregados, outras marcas começam zeradas
  */
-function getDefaultDataForDepartment(department: Department, fiscalYear: 2024 | 2025 | 2026 | 2027, brand?: Brand): MetricsData {
+function getDefaultDataForDepartment(department: Department, fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, brand?: Brand): MetricsData {
   const currentBrand = getCurrentBrand(brand);
   
   // Apenas VW tem dados padrão pré-carregados
@@ -588,15 +588,15 @@ function getDefaultDataForDepartment(department: Department, fiscalYear: 2024 | 
     return calculateConsolidatedData(fiscalYear);
   }
   
-  // Fallback
-  return businessMetricsDataNovos2024;
+  // Anos sem dados iniciais devem começar zerados.
+  return createEmptyMetricsData(fiscalYear);
 }
 
 /**
  * Cria dados de métricas zerados para marcas que não são VW
  * Mantém a estrutura completa mas com todos os valores zerados
  */
-function createEmptyMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027): MetricsData {
+function createEmptyMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029): MetricsData {
   const emptyArray = (): number[] => Array(12).fill(0);
   const yearSuffix = fiscalYear.toString().slice(-2);
   
@@ -647,7 +647,7 @@ function createEmptyMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027): MetricsD
 /**
  * Calcula os dados consolidados somando todos os departamentos
  */
-function calculateConsolidatedData(fiscalYear: 2024 | 2025 | 2026 | 2027, brand?: Brand): MetricsData {
+function calculateConsolidatedData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, brand?: Brand): MetricsData {
   const currentBrand = getCurrentBrand(brand);
   const departments: Department[] = ['novos', 'vendaDireta', 'usados', 'pecas', 'oficina', 'funilaria', 'administracao'];
   
@@ -835,11 +835,11 @@ function calculateConsolidatedData(fiscalYear: 2024 | 2025 | 2026 | 2027, brand?
  * Carrega os dados de métricas de um ano fiscal específico e departamento
  * IMPORTANTE: Dados vêm EXCLUSIVAMENTE do banco de dados Redis (cache)
  * NÃO usa localStorage para dados de negócio
- * @param fiscalYear - Ano fiscal (2024-2027)
+ * @param fiscalYear - Ano fiscal (2024-2029)
  * @param department - Departamento
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
-export function loadMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027, department: Department = 'usados', brand?: Brand): MetricsData {
+export function loadMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, department: Department = 'usados', brand?: Brand): MetricsData {
   const currentBrand = getCurrentBrand(brand);
   
   try {
@@ -878,10 +878,10 @@ export function loadMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027, departmen
  * Carrega os dados de métricas compartilhadas (Dados Adicionais) que são iguais para todos os departamentos
  * IMPORTANTE: Dados vêm EXCLUSIVAMENTE do banco de dados Redis (cache)
  * NÃO usa localStorage para dados de negócio
- * @param fiscalYear - Ano fiscal (2024-2027)
+ * @param fiscalYear - Ano fiscal (2024-2029)
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
-export function loadSharedMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027, brand?: Brand): MetricsData {
+export function loadSharedMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, brand?: Brand): MetricsData {
   const currentBrand = getCurrentBrand(brand);
   
   try {
@@ -915,12 +915,12 @@ export function loadSharedMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027, bra
  * Salva os dados de métricas de um ano fiscal específico e departamento
  * IMPORTANTE: Salva EXCLUSIVAMENTE no banco de dados Redis
  * NÃO salva no localStorage para dados de negócio
- * @param fiscalYear - Ano fiscal (2024-2027)
+ * @param fiscalYear - Ano fiscal (2024-2029)
  * @param data - Dados de métricas
  * @param department - Departamento
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
-export function saveMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027, data: MetricsData, department: Department = 'usados', brand?: Brand): boolean {
+export function saveMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, data: MetricsData, department: Department = 'usados', brand?: Brand): boolean {
   const currentBrand = getCurrentBrand(brand);
   
   try {
@@ -960,11 +960,11 @@ export function saveMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027, data: Met
  * Salva os dados de métricas compartilhadas (Dados Adicionais) que são iguais para todos os departamentos
  * IMPORTANTE: Salva EXCLUSIVAMENTE no banco de dados Redis
  * NÃO salva no localStorage para dados de negócio
- * @param fiscalYear - Ano fiscal (2024-2027)
+ * @param fiscalYear - Ano fiscal (2024-2029)
  * @param data - Dados de métricas
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
-export function saveSharedMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027, data: MetricsData, brand?: Brand): boolean {
+export function saveSharedMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, data: MetricsData, brand?: Brand): boolean {
   const currentBrand = getCurrentBrand(brand);
   
   try {
@@ -998,11 +998,11 @@ export function saveSharedMetricsData(fiscalYear: 2024 | 2025 | 2026 | 2027, dat
  * Carrega os dados de DRE de um ano fiscal específico e departamento
  * IMPORTANTE: Dados vêm EXCLUSIVAMENTE do banco de dados Redis (cache)
  * NÃO usa localStorage para dados de negócio
- * @param fiscalYear - Ano fiscal (2024-2027)
+ * @param fiscalYear - Ano fiscal (2024-2029)
  * @param department - Departamento
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
-export function loadDREData(fiscalYear: 2024 | 2025 | 2026 | 2027, department: Department = 'usados', brand?: Brand): DREData | null {
+export function loadDREData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, department: Department = 'usados', brand?: Brand): DREData | null {
   const currentBrand = getCurrentBrand(brand);
   
   try {
@@ -1078,7 +1078,7 @@ export function loadDREData(fiscalYear: 2024 | 2025 | 2026 | 2027, department: D
 /**
  * Calcula DRE consolidada somando todos os departamentos
  */
-function calculateConsolidatedDRE(fiscalYear: 2024 | 2025 | 2026 | 2027, brand?: Brand): DREData | null {
+function calculateConsolidatedDRE(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, brand?: Brand): DREData | null {
   const currentBrand = getCurrentBrand(brand);
   const departments: Department[] = ['novos', 'vendaDireta', 'usados', 'pecas', 'oficina', 'funilaria', 'administracao'];
   const allDREs = departments.map(dept => loadDREData(fiscalYear, dept, currentBrand)).filter(dre => dre !== null) as DREData[];
@@ -1111,13 +1111,13 @@ function calculateConsolidatedDRE(fiscalYear: 2024 | 2025 | 2026 | 2027, brand?:
  * Salva os dados de DRE de um ano fiscal específico e departamento
  * IMPORTANTE: Salva EXCLUSIVAMENTE no banco de dados Redis
  * NÃO salva no localStorage para dados de negócio
- * @param fiscalYear - Ano fiscal (2024-2027)
+ * @param fiscalYear - Ano fiscal (2024-2029)
  * @param data - Dados de DRE
  * @param department - Departamento
  * @param forceConsolidated - Permite salvar consolidado (para dados importados)
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
-export function saveDREData(fiscalYear: 2024 | 2025 | 2026 | 2027, data: DREData, department: Department = 'usados', forceConsolidated: boolean = false, brand?: Brand): boolean {
+export function saveDREData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, data: DREData, department: Department = 'usados', forceConsolidated: boolean = false, brand?: Brand): boolean {
   const currentBrand = getCurrentBrand(brand);
   
   try {
@@ -1157,13 +1157,13 @@ export function saveDREData(fiscalYear: 2024 | 2025 | 2026 | 2027, data: DREData
  * Carrega o ano fiscal selecionado
  * NOTA: Este é um dado de preferência LOCAL do usuário - pode usar localStorage
  */
-export function loadSelectedFiscalYear(): 2024 | 2025 | 2026 | 2027 {
+export function loadSelectedFiscalYear(): 2024 | 2025 | 2026 | 2027 | 2028 | 2029 {
   try {
     const stored = localStorage.getItem(STORAGE_KEYS.SELECTED_YEAR);
     if (stored) {
       const year = parseInt(stored, 10);
-      if (year === 2024 || year === 2025 || year === 2026 || year === 2027) {
-        return year as 2024 | 2025 | 2026 | 2027;
+      if (year === 2024 || year === 2025 || year === 2026 || year === 2027 || year === 2028 || year === 2029) {
+        return year as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
       }
     }
     return 2025; // Padrão: 2025
@@ -1176,7 +1176,7 @@ export function loadSelectedFiscalYear(): 2024 | 2025 | 2026 | 2027 {
 /**
  * Salva o ano fiscal selecionado
  */
-export function saveSelectedFiscalYear(fiscalYear: 2024 | 2025 | 2026 | 2027): boolean {
+export function saveSelectedFiscalYear(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029): boolean {
   try {
     localStorage.setItem(STORAGE_KEYS.SELECTED_YEAR, fiscalYear.toString());
     return true;
@@ -1221,7 +1221,7 @@ export function saveSelectedDepartment(department: Department): boolean {
  * @param department - Departamento (opcional, limpa todos se não fornecido)
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
-export function clearFiscalYearData(fiscalYear: 2024 | 2025 | 2026 | 2027, department?: Department, brand?: Brand): boolean {
+export function clearFiscalYearData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, department?: Department, brand?: Brand): boolean {
   const currentBrand = getCurrentBrand(brand);
   
   try {
@@ -1253,7 +1253,7 @@ export function clearFiscalYearData(fiscalYear: 2024 | 2025 | 2026 | 2027, depar
  * @param department - Departamento
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
-export function hasStoredData(fiscalYear: 2024 | 2025 | 2026 | 2027, department: Department = 'usados', brand?: Brand): boolean {
+export function hasStoredData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, department: Department = 'usados', brand?: Brand): boolean {
   const currentBrand = getCurrentBrand(brand);
   
   const metricsKey = `${currentBrand}_metrics_${fiscalYear}_${department}`;
@@ -1284,7 +1284,7 @@ export async function migrateToDatabase(): Promise<boolean> {
 export async function exportAllDataAsync(brand?: Brand): Promise<string> {
   const currentBrand = getCurrentBrand(brand);
   const departments: Department[] = ['novos', 'vendaDireta', 'usados', 'pecas', 'oficina', 'funilaria', 'administracao', 'consolidado'];
-  const years: (2024 | 2025 | 2026 | 2027)[] = [2024, 2025, 2026, 2027];
+  const years: (2024 | 2025 | 2026 | 2027 | 2028 | 2029)[] = [2024, 2025, 2026, 2027, 2028, 2029];
   
   console.log(`📤 [EXPORT] Iniciando exportação para ${currentBrand}...`);
   console.log(`📤 [EXPORT] Ambiente: ${isProduction() ? 'PRODUÇÃO (DB)' : 'DESENVOLVIMENTO (localStorage)'}`);
@@ -1361,7 +1361,7 @@ export async function exportAllDataAsync(brand?: Brand): Promise<string> {
 export function exportAllData(brand?: Brand): string {
   const currentBrand = getCurrentBrand(brand);
   const departments: Department[] = ['novos', 'vendaDireta', 'usados', 'pecas', 'oficina', 'funilaria', 'administracao', 'consolidado'];
-  const years: (2024 | 2025 | 2026 | 2027)[] = [2024, 2025, 2026, 2027];
+  const years: (2024 | 2025 | 2026 | 2027 | 2028 | 2029)[] = [2024, 2025, 2026, 2027, 2028, 2029];
   
   const data: any = {
     selectedYear: loadSelectedFiscalYear(),
@@ -1421,9 +1421,9 @@ export async function importAllDataAsync(jsonString: string, brand?: Brand): Pro
     
     // Preparar dados por departamento
     Object.entries(backup.data).forEach(([year, depts]: [string, any]) => {
-      const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027;
+      const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
       
-      if (![2024, 2025, 2026, 2027].includes(fiscalYear)) {
+      if (![2024, 2025, 2026, 2027, 2028, 2029].includes(fiscalYear)) {
         console.warn(`⚠️ [IMPORT] Ano fiscal inválido ignorado: ${year}`);
         return;
       }
@@ -1448,9 +1448,9 @@ export async function importAllDataAsync(jsonString: string, brand?: Brand): Pro
     // Preparar dados compartilhados
     if (backup.sharedData) {
       Object.entries(backup.sharedData).forEach(([year, data]: [string, any]) => {
-        const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027;
+        const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
         
-        if (![2024, 2025, 2026, 2027].includes(fiscalYear)) {
+        if (![2024, 2025, 2026, 2027, 2028, 2029].includes(fiscalYear)) {
           return;
         }
         
@@ -1543,9 +1543,9 @@ export function importAllData(jsonString: string, brand?: Brand): boolean {
     
     // Importar dados por departamento
     Object.entries(backup.data).forEach(([year, depts]: [string, any]) => {
-      const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027;
+      const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
       
-      if (![2024, 2025, 2026, 2027].includes(fiscalYear)) {
+      if (![2024, 2025, 2026, 2027, 2028, 2029].includes(fiscalYear)) {
         console.warn(`⚠️ Ano fiscal inválido ignorado: ${year}`);
         return;
       }
@@ -1577,9 +1577,9 @@ export function importAllData(jsonString: string, brand?: Brand): boolean {
     if (backup.sharedData) {
       console.log('📤 Importando dados compartilhados...');
       Object.entries(backup.sharedData).forEach(([year, data]: [string, any]) => {
-        const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027;
+        const fiscalYear = parseInt(year) as 2024 | 2025 | 2026 | 2027 | 2028 | 2029;
         
-        if (![2024, 2025, 2026, 2027].includes(fiscalYear)) {
+        if (![2024, 2025, 2026, 2027, 2028, 2029].includes(fiscalYear)) {
           console.warn(`⚠️ Ano fiscal inválido ignorado nos dados compartilhados: ${year}`);
           return;
         }
@@ -1643,7 +1643,7 @@ export function importAllData(jsonString: string, brand?: Brand): boolean {
  * @param fiscalYear - Ano fiscal
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
-export function clearYearData(fiscalYear: 2024 | 2025 | 2026 | 2027, brand?: Brand): void {
+export function clearYearData(fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029, brand?: Brand): void {
   const currentBrand = getCurrentBrand(brand);
   
   try {
@@ -1765,7 +1765,7 @@ export function clearAllBrandsData(): void {
  * @returns Array de fatos relevantes
  */
 export function loadFatosRelevantes(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand?: Brand
 ): FatosRelevantesData {
@@ -1798,7 +1798,7 @@ export function loadFatosRelevantes(
  * @returns Promise com array de fatos relevantes
  */
 export async function loadFatosRelevantesAsync(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand?: Brand
 ): Promise<FatosRelevantesData> {
@@ -1832,7 +1832,7 @@ export async function loadFatosRelevantesAsync(
  * @param brand - Marca (opcional, usa a marca salva se não fornecida)
  */
 export function saveFatosRelevantes(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   data: FatosRelevantesData,
   brand?: Brand
@@ -1885,7 +1885,7 @@ function getProjectionKey(brand: Brand, fiscalYear: number, department: Departme
  * @param brand - Marca (opcional)
  */
 export async function loadProjectionData(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand?: Brand
 ): Promise<ProjectionData | null> {
@@ -1924,7 +1924,7 @@ export async function loadProjectionData(
  * @param brand - Marca (opcional)
  */
 export async function saveProjectionData(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   data: ProjectionData,
   brand?: Brand
@@ -1954,7 +1954,7 @@ export async function saveProjectionData(
  * @param brand - Marca (opcional)
  */
 export async function deleteProjectionData(
-  fiscalYear: 2024 | 2025 | 2026 | 2027,
+  fiscalYear: 2024 | 2025 | 2026 | 2027 | 2028 | 2029,
   department: Department,
   brand?: Brand
 ): Promise<boolean> {
