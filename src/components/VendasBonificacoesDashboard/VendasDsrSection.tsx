@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Plus, Pencil, Trash2, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { incluirAnosCentral } from './anosCentralVendas';
 import {
   loadVendasDsr,
   saveVendasDsr,
@@ -13,7 +14,7 @@ const MONTHS = [
   'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro',
 ];
 
-const AVAILABLE_YEARS = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 2 + i);
+const AVAILABLE_YEARS = incluirAnosCentral(Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 2 + i));
 
 function emptyDsr(): VendasDsrConfig {
   return {

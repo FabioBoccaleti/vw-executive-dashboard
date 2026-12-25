@@ -7,6 +7,7 @@ import {
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { type VendasRow } from './vendasStorage';
+import { anosDisponiveisAnalise } from './anosAnalise';
 import { TrendingUp, TrendingDown, Minus, Plus, X, Check, Download } from 'lucide-react';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -465,9 +466,7 @@ export function VendasAnalise({ rows, onUpdateRow }: VendasAnaliseProps) {
 
   // Anos disponíveis nos dados
   const availableYears = useMemo(() => {
-    const years = [...new Set(rows.map(getRowYear).filter(y => y > 2000))].sort();
-    if (!years.includes(currentYear)) years.push(currentYear);
-    return years.sort();
+    return anosDisponiveisAnalise(rows.map(getRowYear).filter(y => y > 2000), currentYear);
   }, [rows, currentYear]);
 
   // Linhas pré-filtradas por marca

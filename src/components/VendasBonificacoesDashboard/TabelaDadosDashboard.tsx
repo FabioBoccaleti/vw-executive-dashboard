@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useRef, useMemo } from 'react';
+import { incluirAnosCentral } from './anosCentralVendas';
 import {
   Pencil, Trash2, Check, X, Plus, Search, FilterX, Download, TableProperties, ChevronDown,
 } from 'lucide-react';
@@ -280,7 +281,7 @@ export function TabelaDadosDashboard({ onBack, embedded = false }: TabelaDadosDa
 
   // Garante que filterYear é válido quando availableYears muda
   useEffect(() => {
-    if (availableYears.length > 0 && !availableYears.includes(filterYear)) {
+    if (availableYears.length > 0 && !incluirAnosCentral(availableYears).includes(filterYear)) {
       setFilterYear(availableYears[0]);
     }
   }, [availableYears]);
@@ -536,7 +537,7 @@ export function TabelaDadosDashboard({ onBack, embedded = false }: TabelaDadosDa
             onChange={e => setFilterYear(Number(e.target.value))}
             className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer"
           >
-            {availableYears.map(y => <option key={y} value={y}>{y}</option>)}
+            {incluirAnosCentral(availableYears).reverse().map(y => <option key={y} value={y}>{y}</option>)}
           </select>
           <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
         </div>

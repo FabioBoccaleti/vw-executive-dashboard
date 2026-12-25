@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Download, FileSpreadsheet, ChevronDown, BarChart2, List, TrendingUp, TrendingDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -226,7 +227,7 @@ export default function VendaProdutosDashboard() {
     const years = new Set<number>();
     rows.forEach(r => { const p = rowPeriod(r); if (p) years.add(p.year); });
     const sorted = Array.from(years).sort((a, b) => b - a);
-    return sorted.length ? sorted : [new Date().getFullYear()];
+    return incluirAnosCentral(sorted.length ? sorted : [new Date().getFullYear()]).reverse();
   }, [rows]);
 
   const monthCounts = useMemo(() => {

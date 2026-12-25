@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { incluirAnosCentral } from './anosCentralVendas';
 import { ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import type { VPecasSegRow } from './vPecasSeguradoraStorage';
 
@@ -105,7 +106,7 @@ export default function VPecasSegComparativo({ allRows }: Props) {
   const availYears = useMemo(() => {
     const s = new Set(allRows.map(getYr).filter(y => y > 2000));
     [curYear - 1, curYear].forEach(y => s.add(y));
-    return [...s].sort();
+    return incluirAnosCentral(s);
   }, [allRows, curYear]);
 
   const [slots, setSlots] = useState<PeriodSlot[]>([

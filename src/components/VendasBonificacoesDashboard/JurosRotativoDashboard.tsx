@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 import { useState, useEffect, useMemo, useRef, Fragment } from 'react';
 import { Download, FileSpreadsheet, FileText, ChevronDown, AlertTriangle, Pencil, Trash2, Highlighter, StickyNote, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -210,7 +211,7 @@ export function JurosRotativoDashboard() {
       }
     });
     const sorted = Array.from(years).sort((a, b) => b - a);
-    return sorted.length ? sorted : [new Date().getFullYear()];
+    return incluirAnosCentral(sorted.length ? sorted : [new Date().getFullYear()]).reverse();
   }, [rows]);
 
   const monthCounts = useMemo(() => {

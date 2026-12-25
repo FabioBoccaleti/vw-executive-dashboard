@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 import { useEffect, useMemo, useState } from 'react';
 import { loadVPecasItemRows, loadVPecasItemDevolucaoRows, type VPecasItemRow } from './vPecasItemStorage';
 import { loadVPecasSegRows } from './vPecasSeguradoraStorage';
@@ -79,7 +80,7 @@ export default function VPecasItemSeguradoraAnalise() {
   const availYears = useMemo(() => {
     const s = new Set(allItemRows.map(getItemYr).filter(y => y > 2000));
     [curYear - 1, curYear].forEach(y => s.add(y));
-    return [...s].sort();
+    return incluirAnosCentral(s);
   }, [allItemRows, curYear]);
 
   // Filtra: ano/mês + seguradora + departamento 103/108

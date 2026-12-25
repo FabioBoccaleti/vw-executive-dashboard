@@ -29,6 +29,7 @@ import { ConcilicacaoPIVAReceberView } from './ConcilicacaoPIVAReceberView';
 import { ConcilicacaoPIVRecebidosView } from './ConcilicacaoPIVRecebidosView';
 import { ConcilicacaoPIVChassisDuvidososView } from './ConcilicacaoPIVChassisDuvidososView';
 import { appendTabelaDadosRows } from './tabelaDadosStorage';
+import { incluirAnosCentral } from './anosCentralVendas';
 import type { TabelaDadosRow } from './tabelaDadosStorage';
 
 // Vite resolve este path para a URL correta do worker (dev e build)
@@ -858,7 +859,7 @@ export function ImportarPDFPage({ onBack }: ImportarPDFPageProps) {
                         onChange={e => setPivFilterYear(Number(e.target.value))}
                         className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer"
                       >
-                        {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map(y => (
+                        {incluirAnosCentral(Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i)).reverse().map(y => (
                           <option key={y} value={y}>{y}</option>
                         ))}
                       </select>
@@ -907,7 +908,7 @@ export function ImportarPDFPage({ onBack }: ImportarPDFPageProps) {
                         onChange={e => setArquivoPivFilterYear(Number(e.target.value))}
                         className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer"
                       >
-                        {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map(y => (
+                        {incluirAnosCentral(Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i)).reverse().map(y => (
                           <option key={y} value={y}>{y}</option>
                         ))}
                       </select>
@@ -956,7 +957,7 @@ export function ImportarPDFPage({ onBack }: ImportarPDFPageProps) {
                         onChange={e => setConciliacaoPivYear(Number(e.target.value))}
                         className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer"
                       >
-                        {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map(y => (
+                        {incluirAnosCentral(Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i)).reverse().map(y => (
                           <option key={y} value={y}>{y}</option>
                         ))}
                       </select>
@@ -1155,7 +1156,7 @@ export function ImportarPDFPage({ onBack }: ImportarPDFPageProps) {
                     onChange={e => setImportacaoFilterYear(Number(e.target.value))}
                     className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer"
                   >
-                    {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map(y => (
+                    {incluirAnosCentral(Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i)).reverse().map(y => (
                       <option key={y} value={y}>{y}</option>
                     ))}
                   </select>
@@ -1195,7 +1196,7 @@ export function ImportarPDFPage({ onBack }: ImportarPDFPageProps) {
                     onChange={e => setResumoComprasFilterYear(Number(e.target.value))}
                     className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer"
                   >
-                    {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map(y => (
+                    {incluirAnosCentral(Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i)).reverse().map(y => (
                       <option key={y} value={y}>{y}</option>
                     ))}
                   </select>
@@ -1243,7 +1244,7 @@ export function ImportarPDFPage({ onBack }: ImportarPDFPageProps) {
                     onChange={e => setItensFornFilterYear(Number(e.target.value))}
                     className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer"
                   >
-                    {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map(y => (
+                    {incluirAnosCentral(Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i)).reverse().map(y => (
                       <option key={y} value={y}>{y}</option>
                     ))}
                   </select>

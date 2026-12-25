@@ -3,6 +3,7 @@ import { Upload, X, ChevronDown, AlertCircle, FileDown, Trash2 } from 'lucide-re
 import * as XLSX from 'xlsx';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { incluirAnosCentral } from './anosCentralVendas';
 import {
   type EntradaPecasItemLite,
   loadEntradaPecasItens,
@@ -36,7 +37,7 @@ function PeriodModal({ onConfirm, onCancel }: PeriodModalProps) {
   const now = new Date();
   const [mes, setMes] = useState(now.getMonth() + 1);
   const [ano, setAno] = useState(now.getFullYear());
-  const years = Array.from({ length: 5 }, (_, i) => now.getFullYear() - i);
+  const years = incluirAnosCentral(Array.from({ length: 5 }, (_, i) => now.getFullYear() - i)).reverse();
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">

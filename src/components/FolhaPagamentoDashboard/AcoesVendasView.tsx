@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, Fragment } from 'react';
 import { ChevronRight, ChevronLeft, ChevronDown, Printer, PenLine, ShieldCheck, DollarSign, LockOpen, ClipboardList, FileText, BarChart2, Search, Check } from 'lucide-react';
 import { toast } from 'sonner';
+import { anosFolhaPagamento } from './anosFolhaPagamento';
 import { useAuth } from '@/contexts/useAuth';
 import { apiLogin } from '@/lib/authClient';
 import {
@@ -39,7 +40,6 @@ const MONTH_NAMES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
   'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro',
 ];
-const AVAILABLE_YEARS = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 
 const periodValue = (pk: string): number => {
   const [y, m] = pk.split('-').map(Number);
@@ -670,7 +670,7 @@ export function AcoesVendasView() {
             onChange={e => setFilterYear(Number(e.target.value))}
             className="border border-slate-200 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
           >
-            {AVAILABLE_YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            {anosFolhaPagamento(new Date().getFullYear()).map(y => <option key={y} value={y}>{y}</option>)}
           </select>
           <div className="flex items-center gap-0.5 flex-wrap">
             {MONTHS.map((m, i) => (

@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 import { useState, useEffect, useMemo, useRef, Fragment } from 'react';
 import { Upload, Download, FileSpreadsheet, ChevronDown, AlertTriangle, Pencil, Trash2, Highlighter, StickyNote, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -189,7 +190,7 @@ export function VPecasSeguradoraDashboard() {
     const years = new Set<number>();
     allRows.forEach(r => { const d = getRowPeriod(r); if (d) years.add(d.year); });
     const sorted = Array.from(years).sort((a, b) => b - a);
-    return sorted.length ? sorted : [new Date().getFullYear()];
+    return incluirAnosCentral(sorted.length ? sorted : [new Date().getFullYear()]).reverse();
   }, [allRows]);
 
   const monthCounts = useMemo(() => {
@@ -404,7 +405,7 @@ export function VPecasSeguradoraDashboard() {
                 <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Ano</label>
                 <select value={importPeriodYear} onChange={e => setImportPeriodYear(Number(e.target.value))}
                   className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400">
-                  {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i).map(y => (
+                  {incluirAnosCentral(Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i)).map(y => (
                     <option key={y} value={y}>{y}</option>
                   ))}
                 </select>
@@ -443,7 +444,7 @@ export function VPecasSeguradoraDashboard() {
                 <label className="block text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Ano</label>
                 <select value={devolPeriodYear} onChange={e => setDevolPeriodYear(Number(e.target.value))}
                   className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400">
-                  {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i).map(y => (
+                  {incluirAnosCentral(Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i)).map(y => (
                     <option key={y} value={y}>{y}</option>
                   ))}
                 </select>

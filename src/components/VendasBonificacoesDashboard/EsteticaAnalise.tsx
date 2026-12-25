@@ -5,6 +5,7 @@ import {
 } from 'recharts';
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { type EsteticaRow } from './esteticaStorage';
+import { anosDisponiveisAnalise } from './anosAnalise';
 import {
   loadEsteticaDsr, type DsrConfig,
   loadEsteticaCustoPreparacao, type CustoPreparacaoConfig,
@@ -396,11 +397,12 @@ export function EsteticaAnalise({ rows }: EsteticaAnaliseProps) {
   }, [baseRows]);
 
   // Anos disponíveis
-  const availableYears = useMemo(() => {
+  const dataYears = useMemo(() => {
     const years = [...new Set(baseRows.map(getRowYear).filter(y => y > 2000))].sort();
     if (!years.includes(currentYear)) years.push(currentYear);
     return years.sort();
   }, [baseRows, currentYear]);
+  const availableYears = useMemo(() => anosDisponiveisAnalise(dataYears, currentYear), [dataYears, currentYear]);
 
   // Linhas filtradas
   const filteredRows = useMemo(
@@ -409,8 +411,8 @@ export function EsteticaAnalise({ rows }: EsteticaAnaliseProps) {
   );
 
   const metrics = useMemo(
-    () => calcMetrics(filteredRows, dsrList, custoPreparacaoList, monthsForFilter(selectedYear, monthChip, availableYears), salariosFixosList),
-    [filteredRows, dsrList, custoPreparacaoList, selectedYear, monthChip, availableYears, salariosFixosList]
+    () => calcMetrics(filteredRows, dsrList, custoPreparacaoList, monthsForFilter(selectedYear, monthChip, dataYears), salariosFixosList),
+    [filteredRows, dsrList, custoPreparacaoList, selectedYear, monthChip, dataYears, salariosFixosList]
   );
 
   // Métricas mês anterior (para deltas)
@@ -431,7 +433,7 @@ export function EsteticaAnalise({ rows }: EsteticaAnaliseProps) {
       const m = mi + 1;
       const mRows = filterRows(baseRows, selectedYear, m);
       // Meses futuros não entram (evita contar Folha Fixa antes do mês acontecer)
-      const months = monthsForFilter(selectedYear, m, availableYears)
+      const months = monthsForFilter(selectedYear, m, dataYears)
         .filter(({ ano, mes }) => toComparable(ano, mes) <= nowComparable);
       const mm = calcMetrics(mRows, dsrList, custoPreparacaoList, months, salariosFixosList);
       return {
@@ -445,7 +447,7 @@ export function EsteticaAnalise({ rows }: EsteticaAnaliseProps) {
         qtd: mm.qtd,
       };
     });
-  }, [baseRows, selectedYear, monthChip, availableYears, dsrList, custoPreparacaoList, salariosFixosList]);
+  }, [baseRows, selectedYear, monthChip, dataYears, dsrList, custoPreparacaoList, salariosFixosList]);
 
   // Por produto
   const produtoData = useMemo(() => {

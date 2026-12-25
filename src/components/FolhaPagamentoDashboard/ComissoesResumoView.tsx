@@ -10,6 +10,7 @@ import { loadMatriculas, saveMatriculas } from './comissoesMatriculasStorage';
 import type { MatriculasMap } from './comissoesMatriculasStorage';
 import type { VendasResultadoRow } from '@/components/VendasBonificacoesDashboard/vendasResultadoStorage';
 import { kvGet } from '@/lib/kvClient';
+import { anosFolhaPagamento } from './anosFolhaPagamento';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -17,8 +18,6 @@ const MONTHS_NAMES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
   'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro',
 ];
-
-const AVAILABLE_YEARS = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 
 const fmtBRL = (v: number) =>
   v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -413,7 +412,7 @@ tfoot td { font-weight: bold; background: #f8fafc; border-top: 2px solid #cbd5e1
             onChange={e => setYear(Number(e.target.value))}
             className="border border-slate-200 rounded px-2 py-1 text-sm focus:outline-none focus:border-blue-400"
           >
-            {AVAILABLE_YEARS.map(y => (
+            {anosFolhaPagamento(new Date().getFullYear()).map(y => (
               <option key={y} value={y}>{y}</option>
             ))}
           </select>

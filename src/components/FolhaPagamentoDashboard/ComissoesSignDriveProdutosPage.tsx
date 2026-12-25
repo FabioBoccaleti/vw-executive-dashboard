@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FileText, BarChart2, Package, Calculator } from 'lucide-react';
 import { PeriodoSelector } from './PeriodoSelector';
 import { SignDriveDemonstrativoView } from './SignDriveDemonstrativoView';
+import { anosFolhaPagamento } from './anosFolhaPagamento';
 
 type MainTab = 'signdrive' | 'produtos';
 type SignDriveSubTab = 'demonstrativo' | 'resumo';
@@ -27,6 +28,7 @@ function Placeholder({ title }: { title: string }) {
 export function ComissoesSignDriveProdutosPage({ onBack }: ComissoesSignDriveProdutosPageProps) {
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth() + 1;
+  const availableYears = anosFolhaPagamento(currentYear);
 
   const [mainTab, setMainTab] = useState<MainTab>('signdrive');
   const [signDriveSubTab, setSignDriveSubTab] = useState<SignDriveSubTab>('demonstrativo');
@@ -90,6 +92,7 @@ export function ComissoesSignDriveProdutosPage({ onBack }: ComissoesSignDrivePro
             month={signDriveMonth}
             onYearChange={setSignDriveYear}
             onMonthChange={setSignDriveMonth}
+            availableYears={availableYears}
           />
 
           {/* Sub-abas */}
@@ -129,6 +132,7 @@ export function ComissoesSignDriveProdutosPage({ onBack }: ComissoesSignDrivePro
             month={produtosMonth}
             onYearChange={setProdutosYear}
             onMonthChange={setProdutosMonth}
+            availableYears={availableYears}
           />
 
           <Placeholder title="Produtos" />

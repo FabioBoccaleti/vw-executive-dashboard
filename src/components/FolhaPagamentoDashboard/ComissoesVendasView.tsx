@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { ChevronDown, Plus, Pencil, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { anosFolhaPagamento } from './anosFolhaPagamento';
 import {
   loadVendasResultadoRows,
   saveVendasResultadoRows,
@@ -15,7 +16,6 @@ import {
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 const MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'] as const;
-const AVAILABLE_YEARS = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function n(v: string | undefined): number {
@@ -305,7 +305,7 @@ export function ComissoesVendasView({ tab }: ComissoesVendasViewProps) {
             onChange={e => setFilterYear(Number(e.target.value))}
             className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer"
           >
-            {AVAILABLE_YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            {anosFolhaPagamento(new Date().getFullYear()).map(y => <option key={y} value={y}>{y}</option>)}
           </select>
           <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
         </div>

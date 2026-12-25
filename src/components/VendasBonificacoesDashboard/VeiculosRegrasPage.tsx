@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { incluirAnosCentral } from './anosCentralVendas';
 import { Plus, Pencil, Trash2, Check, X, AlertTriangle, Copy, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -83,7 +84,7 @@ export function VeiculosRegrasPage() {
     regras.forEach(r => years.add(r.ano));
     const cur = new Date().getFullYear();
     [cur - 1, cur, cur + 1].forEach(y => years.add(y));
-    return Array.from(years).sort((a, b) => b - a);
+    return incluirAnosCentral(years).reverse();
   }, [regras]);
 
   // ─── Modelos filtrados pela marca selecionada ──────────────────────────────

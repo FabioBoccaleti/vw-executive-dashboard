@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { Plus, Trash2, Download, Pencil, Check, X, MessageSquare, Highlighter } from 'lucide-react';
@@ -789,7 +790,7 @@ export default function VendasResultadoDashboard() {
     }).filter(Boolean) as number[]);
     const cur = new Date().getFullYear();
     [cur - 1, cur, cur + 1].forEach(y => yrs.add(y));
-    return [...yrs].sort();
+    return incluirAnosCentral(yrs);
   }, [rows]);
 
   // Retorna {year, month} preferindo periodoImport sobre dataVenda

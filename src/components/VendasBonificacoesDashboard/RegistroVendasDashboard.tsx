@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 import { useState, useEffect, useMemo, useRef, Fragment } from 'react';
 import { Upload, Download, FileSpreadsheet, ChevronDown, AlertTriangle, Pencil, Trash2, Highlighter, StickyNote, Check, X, Package } from 'lucide-react';
 import { VPecasDashboard } from './VPecasDashboard';
@@ -231,7 +232,7 @@ export function RegistroVendasDashboard() {
       if (d) years.add(d.year);
     });
     const sorted = Array.from(years).sort((a, b) => b - a);
-    return sorted.length ? sorted : [new Date().getFullYear()];
+    return incluirAnosCentral(sorted.length ? sorted : [new Date().getFullYear()]).reverse();
   }, [rows]);
 
   // Contagem por mês para o filtro
@@ -428,7 +429,7 @@ export function RegistroVendasDashboard() {
                   onChange={e => setImportPeriodYear(Number(e.target.value))}
                   className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
                 >
-                  {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i).map(y => (
+                  {incluirAnosCentral(Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i)).map(y => (
                     <option key={y} value={y}>{y}</option>
                   ))}
                 </select>

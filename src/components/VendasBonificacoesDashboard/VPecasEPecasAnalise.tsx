@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -230,7 +231,7 @@ export default function VPecasEPecasAnalise() {
   const availYears = useMemo(() => {
     const s = new Set(allRows.map(getYr).filter(y => y > 2000));
     [curYear - 1, curYear].forEach(y => s.add(y));
-    return [...s].sort();
+    return incluirAnosCentral(s);
   }, [allRows, curYear]);
 
   // ─── Taxa EP lookup: TITULO → soma VAL_TITULO (no período filtrado) ──────

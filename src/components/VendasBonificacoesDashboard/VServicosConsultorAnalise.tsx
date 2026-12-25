@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 ﻿import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
@@ -138,7 +139,7 @@ export default function VServicosConsultorAnalise({ servicosRows, pecasDepts }: 
   const availYears = useMemo(() => {
     const s = new Set([...pecasRows, ...servicosRows].map(getYr).filter(y => y > 2000));
     [curYear - 1, curYear].forEach(y => s.add(y));
-    return [...s].sort();
+    return incluirAnosCentral(s);
   }, [pecasRows, servicosRows, curYear]);
 
   const filteredPecas = useMemo(

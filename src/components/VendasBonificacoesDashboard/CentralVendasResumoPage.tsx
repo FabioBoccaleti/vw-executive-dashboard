@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { incluirAnosCentral } from './anosCentralVendas';
 import domtoimage from 'dom-to-image-more';
 import { kvGet, kvSet } from '@/lib/kvClient';
 import {
@@ -390,7 +391,7 @@ export function CentralVendasResumoPage() {
     [...rowsNovos, ...rowsUsados, ...rowsDireta].forEach(r => { const { yr } = getYrMo(r); if (yr > 2000) ys.add(yr); });
     rowsVPecas.forEach(r => { const { yr } = getYrMoVPecas(r); if (yr > 2000) ys.add(yr); });
     if (!ys.size) ys.add(CURRENT_YEAR);
-    return [...ys].sort((a, b) => b - a);
+    return incluirAnosCentral(ys).reverse();
   }, [rowsNovos, rowsUsados, rowsDireta, rowsVPecas]);
 
   // ── Cor do LB% ──────────────────────────────────────────────────────────

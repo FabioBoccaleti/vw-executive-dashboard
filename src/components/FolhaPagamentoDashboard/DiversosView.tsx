@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/contexts/useAuth';
 import { apiLogin } from '@/lib/authClient';
 import { periodoKey } from './comissoesCalculoPeriodoStorage';
+import { anosFolhaPagamento } from './anosFolhaPagamento';
 import type { CampoAssinaturaComissao, AssinaturaDigital } from './comissoesLancamentosStorage';
 import {
   loadColaboradores, saveColaboradores,
@@ -22,7 +23,6 @@ const MONTH_NAMES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
   'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro',
 ];
-const AVAILABLE_YEARS = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 
 const CAMPO_LABELS: Record<CampoAssinaturaComissao, string> = {
   financeiro:         'Financeiro',
@@ -279,7 +279,7 @@ export function DiversosView({ onCompetencia }: { onCompetencia?: (year: number,
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Ano</span>
           <select value={filterYear} onChange={e => setFilterYear(Number(e.target.value))} className="border border-slate-200 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-400">
-            {AVAILABLE_YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            {anosFolhaPagamento(new Date().getFullYear()).map(y => <option key={y} value={y}>{y}</option>)}
           </select>
           <div className="flex items-center gap-0.5 flex-wrap">
             {MONTHS.map((m, i) => (

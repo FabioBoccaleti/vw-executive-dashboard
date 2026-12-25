@@ -5,6 +5,7 @@ import {
 } from 'recharts';
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { type PeliculasRow } from './peliculasStorage';
+import { anosDisponiveisAnalise } from './anosAnalise';
 import { loadPeliculasDsr, type DsrConfig } from '@/components/CadastrosPage/cadastrosStorage';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -276,9 +277,7 @@ export function PeliculasAnalise({ rows }: PeliculasAnaliseProps) {
 
   // Anos disponíveis
   const availableYears = useMemo(() => {
-    const years = [...new Set(baseRows.map(getRowYear).filter(y => y > 2000))].sort();
-    if (!years.includes(currentYear)) years.push(currentYear);
-    return years.sort();
+    return anosDisponiveisAnalise(baseRows.map(getRowYear).filter(y => y > 2000), currentYear);
   }, [baseRows, currentYear]);
 
   // Linhas filtradas

@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -209,7 +210,7 @@ function ServicoPanel({ rows, color, depts }: { rows: VPecasRow[]; color: string
   const availYears = useMemo(() => {
     const s = new Set(rows.map(getYr).filter(y => y > 2000));
     [curYear - 1, curYear].forEach(y => s.add(y));
-    return [...s].sort();
+    return incluirAnosCentral(s);
   }, [rows, curYear]);
 
   const yearRows = useMemo(() => rows.filter(r => getYr(r) === year), [rows, year]);

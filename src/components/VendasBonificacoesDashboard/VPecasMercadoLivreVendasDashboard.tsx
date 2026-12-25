@@ -1,3 +1,4 @@
+import { incluirAnosCentral } from './anosCentralVendas';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
 import { Pencil, Check, X, Download, Highlighter, MessageSquare } from 'lucide-react';
@@ -280,7 +281,7 @@ export default function VPecasMercadoLivreVendasDashboard() {
     });
     const cur = new Date().getFullYear();
     [cur - 1, cur, cur + 1].forEach(y => yrs.add(y));
-    return [...yrs].sort();
+    return incluirAnosCentral(yrs);
   }, [allRows]);
 
   const monthCounts = useMemo(() => {

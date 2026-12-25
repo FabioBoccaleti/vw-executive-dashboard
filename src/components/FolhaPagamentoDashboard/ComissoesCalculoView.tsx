@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { ChevronDown, Save, Check, ChevronRight, RefreshCw, Lock, LockOpen, Printer, PenLine, ShieldCheck, UserX, UserCheck } from 'lucide-react';
 import { kvGet, kvSet } from '@/lib/kvClient';
 import { toast } from 'sonner';
+import { anosFolhaPagamento } from './anosFolhaPagamento';
 import { useAuth } from '@/contexts/useAuth';
 import { apiLogin } from '@/lib/authClient';
 import {
@@ -36,7 +37,6 @@ import {
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 const MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'] as const;
-const AVAILABLE_YEARS = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i);
 const MONTH_NAMES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
   'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro',
@@ -1175,7 +1175,7 @@ export function ComissoesCalculoView({ tab }: ComissoesCalculoViewProps) {
             onChange={e => { setFilterYear(Number(e.target.value)); setSaved(false); }}
             className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer"
           >
-            {AVAILABLE_YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+            {anosFolhaPagamento(new Date().getFullYear()).map(y => <option key={y} value={y}>{y}</option>)}
           </select>
           <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
         </div>

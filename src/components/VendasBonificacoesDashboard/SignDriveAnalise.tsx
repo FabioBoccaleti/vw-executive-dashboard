@@ -5,6 +5,7 @@ import {
 } from 'recharts';
 import { TrendingUp, DollarSign, Wrench, Package, Users, Tag } from 'lucide-react';
 import type { AssinaturaRow } from './assinaturaStorage';
+import { anosDisponiveisAnalise } from './anosAnalise';
 import { SignDriveRemuneracaoVendedores, useSignDriveRemuneracao } from './SignDriveRemuneracaoVendedores';
 
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -81,9 +82,7 @@ export function SignDriveAnalise({ rows }: { rows: AssinaturaRow[] }) {
       const p = parseDataBR(r.dataVenda);
       if (p) set.add(p.y);
     }
-    // O ano corrente sempre está disponível para seleção (abrimos nele por padrão).
-    set.add(new Date().getFullYear());
-    return [...set].sort((a, b) => b - a);
+    return anosDisponiveisAnalise([...set], new Date().getFullYear()).reverse();
   }, [efetivadas]);
 
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
