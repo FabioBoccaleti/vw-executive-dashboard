@@ -76,7 +76,7 @@ function calcRow(d: Record<string, string>): Calc {
   const cofins        = n(d['VAL_COFINS']);
   const difal         = n(d['VAL_ICMS_PARTIL_UF_DEST']) + n(d['VAL_ICMS_COMB_POBREZA']);
   const totalImpostos = iss + icms + pis + cofins + difal;
-  const recLiq        = valorVenda - totalImpostos;
+  const recLiq        = valorVenda - icms - pis - cofins - difal;
   return { valorVenda, iss, icms, pis, cofins, difal, totalImpostos, recLiq };
 }
 

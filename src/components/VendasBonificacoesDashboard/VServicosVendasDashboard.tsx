@@ -93,7 +93,7 @@ function calcServicosRow(d: Record<string, string>, ov: ServicosOverride): Servi
   const difal      = n(d['VAL_ICMS_PARTIL_UF_DEST']) + n(d['VAL_ICMS_COMB_POBREZA']);
   const taxaML     = n(ov.taxaML);
   const taxaEPecas = n(ov.taxaEPecas);
-  const recLiq     = valorVenda - iss - icms - pis - cofins - difal;
+  const recLiq     = valorVenda - icms - pis - cofins - difal;
   const custo      = n(d['TOT_CUSTO_MEDIO']);
   const lucroBruto = recLiq - taxaML - taxaEPecas - custo;
   const lucroBrutoPct = recLiq !== 0 ? (lucroBruto / recLiq) * 100 : 0;
@@ -414,7 +414,7 @@ export default function VServicosVendasDashboard() {
         <span className="mt-0.5 shrink-0">ℹ️</span>
         <span>
           <strong>Transações consideradas:</strong> apenas notas com <strong>SERIE = RPS</strong>.
-          O ISS (<span className="font-mono">VAL_ISS</span>) é deduzido da receita bruta no cálculo da receita líquida.
+          O ISS (<span className="font-mono">VAL_ISS</span>) não é deduzido da receita bruta no cálculo da receita líquida.
         </span>
       </div>
 

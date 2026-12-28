@@ -119,12 +119,11 @@ function calcPecasRow(d: Record<string, string>): { recLiq: number; lb: number; 
 
 function calcServicosRow(d: Record<string, string>): { recLiq: number } {
   const valorVenda    = n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
-  const iss           = n(d['VAL_ISS']);
   const icms          = n(d['VAL_ICMS']);
   const pis           = n(d['VAL_PIS']);
   const cofins        = n(d['VAL_COFINS']);
   const difal         = n(d['VAL_ICMS_PARTIL_UF_DEST']) + n(d['VAL_ICMS_COMB_POBREZA']);
-  const totalImpostos = iss + icms + pis + cofins + difal;
+  const totalImpostos = icms + pis + cofins + difal;
   return { recLiq: valorVenda - totalImpostos };
 }
 

@@ -55,12 +55,11 @@ function calcPecas(d: Record<string, string>) {
 
 function calcServicos(d: Record<string, string>) {
   const recBruta = n(d['LIQ_NOTA_FISCAL']);
-  const iss      = n(d['VAL_ISS']);
   const icms     = n(d['VAL_ICMS']);
   const pis      = n(d['VAL_PIS']);
   const cofins   = n(d['VAL_COFINS']);
   const difal    = n(d['VAL_ICMS_PARTIL_UF_DEST']) + n(d['VAL_ICMS_COMB_POBREZA']);
-  const recLiq   = recBruta - iss - icms - pis - cofins - difal;
+  const recLiq   = recBruta - icms - pis - cofins - difal;
   return { recBruta, recLiq };
 }
 
