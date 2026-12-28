@@ -10,6 +10,7 @@ import { TrendingUp, TrendingDown, Printer, ChevronDown, ChevronUp, AlertCircle 
 import { loadVendasResultadoRows, type VendasResultadoRow } from './vendasResultadoStorage';
 import { loadVPecasRows, loadVPecasDevolucaoRows, type VPecasRow } from './vPecasStorage';
 import { loadAliquotas } from './vendedoresRemuneracaoStorage';
+import { calcServicoValorVenda } from './vServicosCalculos';
 
 // ─── Helpers numéricos ────────────────────────────────────────────────────────
 const n = (v?: string | null) => parseFloat(String(v ?? '').replace(',', '.')) || 0;
@@ -118,7 +119,7 @@ function calcPecasRow(d: Record<string, string>): { recLiq: number; lb: number; 
 }
 
 function calcServicosRow(d: Record<string, string>): { recLiq: number } {
-  const valorVenda    = n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
+  const valorVenda    = calcServicoValorVenda(d);
   const icms          = n(d['VAL_ICMS']);
   const pis           = n(d['VAL_PIS']);
   const cofins        = n(d['VAL_COFINS']);
@@ -248,8 +249,7 @@ export function CentralVendasResumoPage() {
       });
       let oficinaRecBruta = 0;
       for (const r of oficinaRows) {
-        const d = r.data;
-        oficinaRecBruta += n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
+        oficinaRecBruta += calcServicoValorVenda(r.data);
       }
 
       // — Funilaria — depts 106+129, somente RPS (igual ao VServicosAnalise)
@@ -261,8 +261,7 @@ export function CentralVendasResumoPage() {
       });
       let funitariaRecBruta = 0;
       for (const r of funitariaRows) {
-        const d = r.data;
-        funitariaRecBruta += n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
+        funitariaRecBruta += calcServicoValorVenda(r.data);
       }
 
       // — Acessórios — dept 107, somente RPS (igual ao VServicosAnalise)
@@ -274,8 +273,7 @@ export function CentralVendasResumoPage() {
       });
       let acessoriosRecBruta = 0;
       for (const r of acessoriosRows) {
-        const d = r.data;
-        acessoriosRecBruta += n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
+        acessoriosRecBruta += calcServicoValorVenda(r.data);
       }
 
       const make = (id: string, label: string, vol: number, recLiq: number, lb: number | null, hasLB: boolean): DeptResult => ({
@@ -359,13 +357,13 @@ export function CentralVendasResumoPage() {
             map[dia].pecas += n(d['LIQ_NOTA_FISCAL']);
           } else if (['104', '122'].includes(dept)) {
             // Oficina: RPS, depts 104+122 → valorVenda bruta (igual ao VServicosAnalise)
-            map[dia].oficina += n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
+            map[dia].oficina += calcServicoValorVenda(d);
           } else if (['106', '129'].includes(dept)) {
             // Funilaria: RPS, depts 106+129 → valorVenda bruta
-            map[dia].funilaria += n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
+            map[dia].funilaria += calcServicoValorVenda(d);
           } else if (dept === '107') {
             // Acessórios: RPS, dept 107 → valorVenda bruta
-            map[dia].acessorios += n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
+            map[dia].acessorios += calcServicoValorVenda(d);
           }
         }
       });

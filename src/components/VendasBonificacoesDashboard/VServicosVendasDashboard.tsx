@@ -7,6 +7,7 @@ import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { kvGet, kvSet } from '@/lib/kvClient';
 import { loadVPecasRows, type VPecasRow } from './vPecasStorage';
+import { calcServicoValorVenda } from './vServicosCalculos';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function n(v: string | undefined): number {
@@ -82,14 +83,6 @@ interface ServicosCalc {
   lucroBruto: number;
   lucroBrutoPct: number;
   resultado: number;
-}
-
-export function calcServicoValorVenda(d: Record<string, string>): number {
-  return n(d['LIQ_NOTA_FISCAL'])
-    + n(d['VAL_PIS_ST'])
-    + n(d['VAL_COFINS_ST'])
-    + n(d['VAL_CSLL'])
-    + n(d['VAL_ISS_RETIDO']);
 }
 
 function calcServicosRow(d: Record<string, string>, ov: ServicosOverride): ServicosCalc {
@@ -325,7 +318,7 @@ export default function VServicosVendasDashboard() {
       const d = r.data;
       const ov = overrides[ovKey(d)] ?? emptyOv();
       const c = calcServicosRow(d, ov);
-      valorVenda  += n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
+      valorVenda  += calcServicoValorVenda(d);
       iss         += c.iss;
       icms        += n(d['VAL_ICMS']);
       pis         += n(d['VAL_PIS']);

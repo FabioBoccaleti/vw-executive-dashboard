@@ -4,6 +4,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
 import { loadVPecasRows, loadVPecasDevolucaoRows, type VPecasRow } from './vPecasStorage';
+import { calcServicoValorVenda } from './vServicosCalculos';
 
 // ─── Constantes ────────────────────────────────────────────────────────────────
 const MS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
@@ -54,7 +55,7 @@ function calcPecas(d: Record<string, string>) {
 }
 
 function calcServicos(d: Record<string, string>) {
-  const recBruta = n(d['LIQ_NOTA_FISCAL']);
+  const recBruta = calcServicoValorVenda(d);
   const icms     = n(d['VAL_ICMS']);
   const pis      = n(d['VAL_PIS']);
   const cofins   = n(d['VAL_COFINS']);
@@ -292,7 +293,7 @@ export default function VServicosConsultorAnalise({ servicosRows, pecasDepts }: 
         : sFiltered.filter(r => getDia(r) === period);
       let pecas = 0, servicos = 0;
       for (const r of pRows) pecas += n(r.data['LIQ_NOTA_FISCAL']);
-      for (const r of sRows) servicos += n(r.data['LIQ_NOTA_FISCAL']);
+      for (const r of sRows) servicos += calcServicoValorVenda(r.data);
       return {
         dia: month === 0 ? MS[period - 1] : String(period).padStart(2, '0'),
         pecas,
@@ -357,7 +358,7 @@ export default function VServicosConsultorAnalise({ servicosRows, pecasDepts }: 
       const filtered = month === 0 ? rows.filter(r2 => getMo(r2) === period) : rows.filter(r2 => getDia(r2) === period);
       for (const r of filtered) {
         const t = r.data['TIPO_TRANSACAO']?.trim() || '(sem tipo)';
-        obj[t] = (obj[t] ?? 0) + n(r.data['LIQ_NOTA_FISCAL']);
+        obj[t] = (obj[t] ?? 0) + calcServicoValorVenda(r.data);
       }
       return obj;
     });
@@ -385,7 +386,7 @@ export default function VServicosConsultorAnalise({ servicosRows, pecasDepts }: 
       const sRows = sFiltered.filter(r => getDia(r) === day);
       let pecas = 0, servicos = 0;
       for (const r of pRows) pecas += n(r.data['LIQ_NOTA_FISCAL']);
-      for (const r of sRows) servicos += n(r.data['LIQ_NOTA_FISCAL']);
+      for (const r of sRows) servicos += calcServicoValorVenda(r.data);
       return { pecas, servicos, total: pecas + servicos };
     });
   }, [cmpActive, daysInMonth, filteredPecasCmp, filteredServicosCmp, selConsultor, cmpYear, cmpMonth]);
@@ -451,7 +452,7 @@ export default function VServicosConsultorAnalise({ servicosRows, pecasDepts }: 
       if (cmpActive && day <= maxDay) {
         for (const r of rows.filter(r2 => getDia(r2) === day)) {
           const t = r.data['TIPO_TRANSACAO']?.trim() || '(sem tipo)';
-          obj[`${t}_cmp`] = (obj[`${t}_cmp`] ?? 0) + n(r.data['LIQ_NOTA_FISCAL']);
+          obj[`${t}_cmp`] = (obj[`${t}_cmp`] ?? 0) + calcServicoValorVenda(r.data);
         }
       }
       return obj;

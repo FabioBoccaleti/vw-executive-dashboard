@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calcServicoValorVenda } from '@/components/VendasBonificacoesDashboard/VServicosVendasDashboard';
+import { calcServicoValorVenda } from '@/components/VendasBonificacoesDashboard/vServicosCalculos';
 
 describe('cálculo do valor de venda de serviços', () => {
   it('soma VAL_ISS_RETIDO aos componentes já considerados', () => {
