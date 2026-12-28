@@ -84,8 +84,16 @@ interface ServicosCalc {
   resultado: number;
 }
 
+export function calcServicoValorVenda(d: Record<string, string>): number {
+  return n(d['LIQ_NOTA_FISCAL'])
+    + n(d['VAL_PIS_ST'])
+    + n(d['VAL_COFINS_ST'])
+    + n(d['VAL_CSLL'])
+    + n(d['VAL_ISS_RETIDO']);
+}
+
 function calcServicosRow(d: Record<string, string>, ov: ServicosOverride): ServicosCalc {
-  const valorVenda = n(d['LIQ_NOTA_FISCAL']) + n(d['VAL_PIS_ST']) + n(d['VAL_COFINS_ST']) + n(d['VAL_CSLL']);
+  const valorVenda = calcServicoValorVenda(d);
   const iss        = n(d['VAL_ISS']);
   const icms       = n(d['VAL_ICMS']);
   const pis        = n(d['VAL_PIS']);
