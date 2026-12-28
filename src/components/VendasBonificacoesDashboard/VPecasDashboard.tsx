@@ -21,9 +21,25 @@ import {
   appendVPecasDevolucaoRows,
   parsePecasDevolucaoTxt,
 } from './vPecasStorage';
+import {
+  createInitialVPecasTransactionRules,
+  getVPecasTransactionStatus,
+  loadVPecasTransactionRules,
+  saveVPecasTransactionRules,
+  setVPecasTransactionStatus,
+  type VPecasTransactionRules,
+  type VPecasTransactionStatus,
+} from './vPecasTransactionRules';
 
 const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const KPI_FIELDS = ['TOT_NOTA_FISCAL', 'LIQ_NOTA_FISCAL', 'TOT_CUSTO_MEDIO', 'VALDESCONTO', 'VAL_ICMS'] as const;
+
+interface SalesImportDraft {
+  rows: Omit<VPecasRow, 'id'>[];
+  mode: 'append' | 'replace';
+  periodo?: string;
+  description: string;
+}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function parseDate(raw: string): { year: number; month: number } | null {
@@ -166,6 +182,9 @@ export function VPecasDashboard() {
   const [editModal, setEditModal]                 = useState<VPecasRow | null>(null);
   const [editValues, setEditValues]               = useState<Record<string, string> | null>(null);
   const [expandedAnnotations, setExpandedAnnotations] = useState<Set<string>>(new Set());
+  const [transactionRules, setTransactionRules] = useState<VPecasTransactionRules | null>(null);
+  const [importDraft, setImportDraft] = useState<SalesImportDraft | null>(null);
+  const [importDraftRules, setImportDraftRules] = useState<VPecasTransactionRules | null>(null);
 
   // Colunas dinamicas: NF_HEADERS + extras presentes nos dados
   const allColumns = useMemo(() => {
@@ -178,9 +197,24 @@ export function VPecasDashboard() {
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([loadVPecasRows(), loadVPecasDevolucaoRows()]).then(([data, devol]) => {
+    Promise.all([loadVPecasRows({ includeIgnoredTransactions: true }), loadVPecasDevolucaoRows(), loadVPecasTransactionRules()]).then(async ([data, devol, savedRules]) => {
       setRows(data);
       setDevolucaoRows(devol);
+      let rules = savedRules;
+      if (!rules) {
+        rules = createInitialVPecasTransactionRules([...data, ...devol].map(row => row.data['TIPO_TRANSACAO'] ?? ''));
+        try {
+          await saveVPecasTransactionRules(rules);
+        } catch (error) {
+          console.error('Erro ao salvar a configuração inicial de transações:', error);
+          toast.error('Não foi possível salvar a configuração inicial de transações.');
+        }
+      }
+      setTransactionRules(rules);
+      setLoading(false);
+    }).catch(error => {
+      console.error('Erro ao carregar dados/configuração de vendas de peças:', error);
+      toast.error('Não foi possível carregar os dados ou as regras de transações.');
       setLoading(false);
     });
   }, []);
@@ -302,22 +336,89 @@ export function VPecasDashboard() {
     toast.success(`Linhas de ${MONTHS[(filterMonth ?? 1) - 1]}/${filterYear} excluidas.`);
   }
 
+  async function reviewSalesImport(
+    parsedRows: Omit<VPecasRow, 'id'>[],
+    mode: SalesImportDraft['mode'],
+    description: string,
+    periodo?: string,
+  ) {
+    if (parsedRows.length === 0) {
+      toast.warning('Nenhuma NF reconhecida no arquivo.');
+      return;
+    }
+
+    try {
+      let rules = transactionRules;
+      if (!rules) {
+        rules = await loadVPecasTransactionRules()
+          ?? createInitialVPecasTransactionRules([...rows, ...devolucaoRows].map(row => row.data['TIPO_TRANSACAO'] ?? ''));
+      }
+      setTransactionRules(rules);
+      setImportDraft({ rows: parsedRows, mode, description, periodo });
+      setImportDraftRules(rules);
+    } catch (error) {
+      console.error('Erro ao preparar a revisão das transações:', error);
+      toast.error('Não foi possível carregar as regras de transações para revisar o arquivo.');
+    }
+  }
+
+  function updateImportTransactionStatus(
+    code: string,
+    status: Exclude<VPecasTransactionStatus, 'pendente'>,
+  ) {
+    setImportDraftRules(current => current ? setVPecasTransactionStatus(current, code, status) : current);
+  }
+
+  async function confirmSalesImport() {
+    if (!importDraft || !importDraftRules) return;
+    const consideredRows = importDraft.rows.filter(row =>
+      getVPecasTransactionStatus(row.data['TIPO_TRANSACAO'] ?? '', importDraftRules) === 'considerada',
+    );
+    try {
+      await saveVPecasTransactionRules(importDraftRules);
+      setTransactionRules(importDraftRules);
+      if (consideredRows.length === 0) {
+        toast.warning('Nenhum registro foi importado porque todas as transações foram marcadas como não consideradas.');
+      } else if (importDraft.mode === 'append') {
+        const { added } = await appendVPecasRows(consideredRows.map(row => ({ ...row, periodoImport: importDraft.periodo })));
+        const updated = await loadVPecasRows({ includeIgnoredTransactions: true });
+        setRows(updated);
+        toast.success(`${added} NF(s) importada(s); ${importDraft.rows.length - added} não considerada(s) — ${importDraft.description}.`);
+      } else {
+        const { total } = await replaceVPecasRows(consideredRows);
+        const updated = await loadVPecasRows({ includeIgnoredTransactions: true });
+        setRows(updated);
+        toast.success(`${total} registro(s) importado(s); ${importDraft.rows.length - total} não considerado(s) — dados anteriores substituídos.`);
+      }
+      setImportDraft(null);
+      setImportDraftRules(null);
+      if (txtInputRef.current) txtInputRef.current.value = '';
+      if (xlsxInputRef.current) xlsxInputRef.current.value = '';
+    } catch (error) {
+      console.error('Erro ao importar vendas de peças:', error);
+      toast.error(`Não foi possível concluir a importação: ${String(error)}`);
+    }
+  }
+
+  function cancelSalesImport() {
+    setImportDraft(null);
+    setImportDraftRules(null);
+    if (txtInputRef.current) txtInputRef.current.value = '';
+    if (xlsxInputRef.current) xlsxInputRef.current.value = '';
+  }
+
   async function handleTxtImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    const parsed = parsePecasTxt(text);
-    if (parsed.length === 0) {
-      toast.warning('Nenhuma NF reconhecida no arquivo.');
-      if (txtInputRef.current) txtInputRef.current.value = '';
-      return;
-    }
+    const parsed = parsePecasTxt(text, { includeIgnoredTransactions: true });
     const periodo = `${importPeriodYear}-${String(importPeriodMonth).padStart(2, '0')}`;
-    const { added } = await appendVPecasRows(parsed.map(r => ({ ...r, periodoImport: periodo })));
-    const updated = await loadVPecasRows();
-    setRows(updated);
-    toast.success(`${added} NF(s) importada(s) - ${MONTHS[importPeriodMonth - 1]}/${importPeriodYear}.`);
-    if (txtInputRef.current) txtInputRef.current.value = '';
+    await reviewSalesImport(
+      parsed.map(row => ({ ...row, periodoImport: periodo })),
+      'append',
+      `${MONTHS[importPeriodMonth - 1]}/${importPeriodYear}`,
+      periodo,
+    );
   }
 
   function handleXlsxClick() { setConfirmImport(true); }
@@ -353,17 +454,8 @@ export function VPecasDashboard() {
     const file = e.target.files?.[0];
     if (!file) return;
     const buffer = await file.arrayBuffer();
-    const parsed = parsePecasExcel(buffer);
-    if (parsed.length === 0) {
-      toast.warning('Nenhum registro encontrado no Excel.');
-      if (xlsxInputRef.current) xlsxInputRef.current.value = '';
-      return;
-    }
-    const { total } = await replaceVPecasRows(parsed);
-    const updated = await loadVPecasRows();
-    setRows(updated);
-    toast.success(`${total} registro(s) importado(s) - dados anteriores substituidos.`);
-    if (xlsxInputRef.current) xlsxInputRef.current.value = '';
+    const parsed = parsePecasExcel(buffer, { includeIgnoredTransactions: true });
+    await reviewSalesImport(parsed, 'replace', file.name);
   }
 
   async function handleExport() {
@@ -495,6 +587,85 @@ export function VPecasDashboard() {
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="outline" onClick={() => setConfirmDeleteAll(false)}>Nao</Button>
               <Button size="sm" className="bg-red-600 hover:bg-red-700 text-white" onClick={handleDeleteAll}>Sim, excluir</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {importDraft && importDraftRules && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white p-6 shadow-xl">
+            <div className="mb-4">
+              <p className="text-sm font-semibold text-slate-800">Revisar transações — {importDraft.description}</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Somente as consideradas serão salvas. As novas precisam ser classificadas para continuar.
+              </p>
+            </div>
+            <div className="mb-3 flex flex-wrap gap-3 text-[11px]">
+              <span className="font-medium text-emerald-700">Consideradas: {
+                [...new Set(importDraft.rows.map(row => row.data['TIPO_TRANSACAO'] ?? ''))]
+                  .filter(code => getVPecasTransactionStatus(code, importDraftRules) === 'considerada').length
+              }</span>
+              <span className="font-medium text-red-700">Não consideradas: {
+                [...new Set(importDraft.rows.map(row => row.data['TIPO_TRANSACAO'] ?? ''))]
+                  .filter(code => getVPecasTransactionStatus(code, importDraftRules) === 'naoConsiderada').length
+              }</span>
+              <span className="font-medium text-amber-700">Pendentes: {
+                [...new Set(importDraft.rows.map(row => row.data['TIPO_TRANSACAO'] ?? ''))]
+                  .filter(code => getVPecasTransactionStatus(code, importDraftRules) === 'pendente').length
+              }</span>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-slate-200">
+              {[...new Set(importDraft.rows.map(row => (row.data['TIPO_TRANSACAO'] ?? '').trim().toUpperCase()).filter(Boolean))]
+                .sort()
+                .map(code => {
+                  const status = getVPecasTransactionStatus(code, importDraftRules);
+                  const count = importDraft.rows.filter(row =>
+                    (row.data['TIPO_TRANSACAO'] ?? '').trim().toUpperCase() === code,
+                  ).length;
+                  return (
+                    <div key={code} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 last:border-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-slate-700">{code}</span>
+                        <span className="text-[10px] text-slate-400">{count} registro(s)</span>
+                        <span className={`rounded px-1.5 py-0.5 text-[10px] ${
+                          status === 'considerada' ? 'bg-emerald-50 text-emerald-700'
+                            : status === 'naoConsiderada' ? 'bg-red-50 text-red-700'
+                              : 'bg-amber-50 text-amber-700'
+                        }`}>
+                          {status === 'considerada' ? 'Considerada' : status === 'naoConsiderada' ? 'Não considerada' : 'Nova — classifique'}
+                        </span>
+                      </div>
+                      <div className="flex gap-1">
+                        {status !== 'considerada' && (
+                          <button
+                            onClick={() => updateImportTransactionStatus(code, 'considerada')}
+                            className="rounded border border-emerald-200 px-2 py-1 text-[10px] font-medium text-emerald-700 hover:bg-emerald-50"
+                          >Considerar</button>
+                        )}
+                        {status !== 'naoConsiderada' && (
+                          <button
+                            onClick={() => updateImportTransactionStatus(code, 'naoConsiderada')}
+                            className="rounded border border-red-200 px-2 py-1 text-[10px] font-medium text-red-700 hover:bg-red-50"
+                          >Não considerar</button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button size="sm" variant="outline" onClick={cancelSalesImport}>Cancelar</Button>
+              <Button
+                size="sm"
+                className="bg-violet-600 text-white hover:bg-violet-700"
+                disabled={importDraft.rows.some(row =>
+                  getVPecasTransactionStatus(row.data['TIPO_TRANSACAO'] ?? '', importDraftRules) === 'pendente',
+                )}
+                onClick={confirmSalesImport}
+              >
+                Importar transações consideradas
+              </Button>
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 import { incluirAnosCentral } from './anosCentralVendas';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
-import { Pencil, Check, X, Download, Highlighter, MessageSquare } from 'lucide-react';
+import { Pencil, Check, X, Download, Highlighter, MessageSquare, Settings2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
@@ -11,6 +11,16 @@ import { loadTaxaMLRows } from './taxaMercadoLivreStorage';
 import type { TaxaMLRow } from './taxaMercadoLivreStorage';
 import { loadTaxaEPecasRows } from './taxaEPecasStorage';
 import type { TaxaEPecasRow } from './taxaEPecasStorage';
+import {
+  DEFAULT_IGNORED_TRANSACTIONS,
+  createInitialVPecasTransactionRules,
+  getVPecasTransactionStatus,
+  loadVPecasTransactionRules,
+  saveVPecasTransactionRules,
+  setVPecasTransactionStatus,
+  type VPecasTransactionRules,
+  type VPecasTransactionStatus,
+} from './vPecasTransactionRules';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function n(v: string | undefined): number {
@@ -269,51 +279,125 @@ export default function VPecasVendasDashboard() {
   const [taxaMLRows, setTaxaMLRows] = useState<TaxaMLRow[]>([]);
   const [taxaEPRows, setTaxaEPRows] = useState<TaxaEPecasRow[]>([]);
   const [overrides, setOverrides] = useState<Record<string, PecasOverride>>({});
+  const [transactionRules, setTransactionRules] = useState<VPecasTransactionRules | null>(null);
+  const [showTransactionSettings, setShowTransactionSettings] = useState(false);
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
   const [filterMonth, setFilterMonth] = useState<number | null>(new Date().getMonth() + 1);
   const [editingAnnotation, setEditingAnnotation] = useState<string | null>(null);
   const [annotationDraft, setAnnotationDraft] = useState('');
 
   useEffect(() => {
-    Promise.all([loadVPecasRows(), loadVPecasDevolucaoRows(), loadOverrides(), loadTaxaMLRows(), loadTaxaEPecasRows()]).then(([rows, devol, ov, taxaRows, taxaEPRws]) => {
+    Promise.all([
+      loadVPecasRows({ includeIgnoredTransactions: true }),
+      loadVPecasDevolucaoRows(),
+      loadOverrides(),
+      loadTaxaMLRows(),
+      loadTaxaEPecasRows(),
+    ]).then(async ([rows, devol, ov, taxaRows, taxaEPRws]) => {
       const combined = [...rows, ...devol];
-      setAllRows(combined.filter(r => r.data['SERIE_NOTA_FISCAL'] !== 'RPS'));
+      const salesRows = combined.filter(r => r.data['SERIE_NOTA_FISCAL'] !== 'RPS');
+      setAllRows(salesRows);
       setOverrides(ov);
       setTaxaMLRows(taxaRows as TaxaMLRow[]);
       setTaxaEPRows(taxaEPRws as TaxaEPecasRow[]);
+      try {
+        let rules = await loadVPecasTransactionRules();
+        if (!rules) {
+          rules = createInitialVPecasTransactionRules(salesRows.map(row => row.data['TIPO_TRANSACAO'] ?? ''));
+          try {
+            await saveVPecasTransactionRules(rules);
+          } catch (error) {
+            console.error('Erro ao salvar a configuração inicial de transações:', error);
+            toast.error('Não foi possível salvar a configuração inicial de transações.');
+          }
+        }
+        setTransactionRules(rules);
+      } catch (error) {
+        console.error('Erro ao carregar a configuração de transações:', error);
+        toast.error('Não foi possível carregar as configurações de transações. Aplicando o padrão atual.');
+        setTransactionRules(createInitialVPecasTransactionRules(salesRows.map(row => row.data['TIPO_TRANSACAO'] ?? '')));
+      }
     });
   }, []);
 
+  const consideredRows = useMemo(() => allRows.filter(row => {
+    const code = row.data['TIPO_TRANSACAO'] ?? '';
+    if (transactionRules) return getVPecasTransactionStatus(code, transactionRules) === 'considerada';
+    const normalized = code.trim().toUpperCase();
+    return !DEFAULT_IGNORED_TRANSACTIONS.includes(normalized as (typeof DEFAULT_IGNORED_TRANSACTIONS)[number])
+      && !normalized.startsWith('L');
+  }), [allRows, transactionRules]);
+
+  const transactionCodes = useMemo(() => [...new Set([
+    ...DEFAULT_IGNORED_TRANSACTIONS,
+    ...(transactionRules?.consideradas ?? []),
+    ...(transactionRules?.naoConsideradas ?? []),
+    ...allRows.map(row => (row.data['TIPO_TRANSACAO'] ?? '').trim().toUpperCase()).filter(Boolean),
+  ])].sort(), [allRows, transactionRules]);
+
+  const transactionGroups = useMemo(() => {
+    const groups: Record<VPecasTransactionStatus, string[]> = {
+      considerada: [],
+      naoConsiderada: [],
+      pendente: [],
+    };
+    transactionCodes.forEach(code => {
+      const status = transactionRules
+        ? getVPecasTransactionStatus(code, transactionRules)
+        : createInitialVPecasTransactionRules([code]).consideradas.includes(code)
+          ? 'considerada'
+          : 'naoConsiderada';
+      groups[status].push(code);
+    });
+    return groups;
+  }, [transactionCodes, transactionRules]);
+
   const availableYears = useMemo(() => {
     const yrs = new Set<number>();
-    allRows.forEach(r => {
+    consideredRows.forEach(r => {
       const p = rowPeriod(r);
       if (p) yrs.add(p.year);
     });
     const cur = new Date().getFullYear();
     [cur - 1, cur, cur + 1].forEach(y => yrs.add(y));
     return incluirAnosCentral(yrs);
-  }, [allRows]);
+  }, [consideredRows]);
 
   const monthCounts = useMemo(() => {
     const counts: Record<number, number> = {};
-    allRows.forEach(r => {
+    consideredRows.forEach(r => {
       const p = rowPeriod(r);
       if (!p || p.year !== filterYear) return;
       counts[p.month] = (counts[p.month] || 0) + 1;
     });
     return counts;
-  }, [allRows, filterYear]);
+  }, [consideredRows, filterYear]);
 
   const filteredRows = useMemo(() => {
-    return allRows.filter(r => {
+    return consideredRows.filter(r => {
       const p = rowPeriod(r);
       if (!p) return false;
       if (p.year !== filterYear) return false;
       if (filterMonth !== null && p.month !== filterMonth) return false;
       return true;
     });
-  }, [allRows, filterYear, filterMonth]);
+  }, [consideredRows, filterYear, filterMonth]);
+
+  async function updateTransactionStatus(
+    code: string,
+    status: Exclude<VPecasTransactionStatus, 'pendente'>,
+  ) {
+    if (!transactionRules) return;
+    const updated = setVPecasTransactionStatus(transactionRules, code, status);
+    try {
+      await saveVPecasTransactionRules(updated);
+      setTransactionRules(updated);
+      toast.success(`Transação ${code} ${status === 'considerada' ? 'incluída' : 'excluída'} dos cálculos.`);
+    } catch (error) {
+      console.error(`Erro ao atualizar a transação ${code}:`, error);
+      toast.error(`Não foi possível salvar a regra da transação ${code}.`);
+    }
+  }
 
   // Lookup Taxa ML: TITULO -> TaxaMLRow (mesmo período)
   const taxaMLLookup = useMemo(() => {
@@ -471,12 +555,70 @@ export default function VPecasVendasDashboard() {
       <div className="mx-4 mb-2 mt-1 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-800">
         <span className="mt-0.5 shrink-0">ℹ️</span>
         <span>
-          <strong>Transações consideradas:</strong> todas exceto{' '}
-          <span className="font-mono">V21, U21, I02, I21, C41, C21, V42, V29, V23, U25, U27, P64, P65, P66, P68, P37, P30, G23, P27, O25, ST1, A52, O29</span>{' '}
-          e as iniciadas com <span className="font-mono">L</span>.
-          Também são excluídas notas com <strong>SERIE = RPS</strong>.
+          <strong>Transações consideradas:</strong> {transactionGroups.considerada.length} consideradas,{' '}
+          {transactionGroups.naoConsiderada.length} não consideradas e {transactionGroups.pendente.length} novas para classificar.
+          Mantido o padrão atual: códigos iniciados com <span className="font-mono">L</span> e notas com <strong>SERIE = RPS</strong> não entram nos cálculos.
         </span>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={showTransactionSettings}
+          onClick={() => setShowTransactionSettings(open => !open)}
+          className="ml-auto h-7 shrink-0 gap-1.5 border-blue-300 bg-white text-blue-800 hover:bg-blue-100"
+        >
+          <Settings2 className="h-3.5 w-3.5" />
+          {showTransactionSettings ? 'Fechar' : 'Configurar transações'}
+        </Button>
       </div>
+
+      {showTransactionSettings && (
+        <div className="mx-4 mb-3 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="mb-3 text-xs text-slate-600">
+            Padrão atual preservado: as demais transações são consideradas, exceto as listadas e as iniciadas com L.
+            As alterações são salvas para todos os períodos; transações novas ficam fora dos cálculos até serem classificadas.
+          </p>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {([
+              ['considerada', 'Transações consideradas', 'text-emerald-700'],
+              ['naoConsiderada', 'Transações não consideradas', 'text-red-700'],
+              ['pendente', 'Novas transações para classificar', 'text-amber-700'],
+            ] as const).map(([status, title, titleColor]) => (
+              <section key={status} className="min-w-0 rounded-md border border-slate-200">
+                <h3 className={`border-b border-slate-100 px-3 py-2 text-xs font-semibold ${titleColor}`}>
+                  {title} ({transactionGroups[status].length})
+                </h3>
+                <div className="max-h-52 overflow-y-auto p-2">
+                  {transactionGroups[status].length === 0 ? (
+                    <p className="px-1 py-2 text-xs text-slate-400">Nenhuma transação nesta lista.</p>
+                  ) : transactionGroups[status].map(code => (
+                    <div key={code} className="flex items-center justify-between gap-2 border-b border-slate-50 px-1 py-1.5 last:border-0">
+                      <span className="font-mono text-xs text-slate-700">{code}</span>
+                      <div className="flex shrink-0 gap-1">
+                        {status !== 'considerada' && (
+                          <button
+                            onClick={() => updateTransactionStatus(code, 'considerada')}
+                            className="rounded border border-emerald-200 px-2 py-1 text-[10px] font-medium text-emerald-700 hover:bg-emerald-50"
+                          >
+                            Considerar
+                          </button>
+                        )}
+                        {status !== 'naoConsiderada' && (
+                          <button
+                            onClick={() => updateTransactionStatus(code, 'naoConsiderada')}
+                            className="rounded border border-red-200 px-2 py-1 text-[10px] font-medium text-red-700 hover:bg-red-50"
+                          >
+                            Não considerar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Tabela */}
       <div className="flex flex-col flex-1" style={{ minHeight: 0 }}>

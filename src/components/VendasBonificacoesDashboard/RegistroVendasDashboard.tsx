@@ -1,6 +1,6 @@
 import { incluirAnosCentral } from './anosCentralVendas';
 import { useState, useEffect, useMemo, useRef, Fragment } from 'react';
-import { Upload, Download, FileSpreadsheet, ChevronDown, AlertTriangle, Pencil, Trash2, Highlighter, StickyNote, Check, X, Package } from 'lucide-react';
+import { Upload, Download, FileSpreadsheet, ChevronDown, AlertTriangle, Pencil, Trash2, Highlighter, StickyNote, Check, X, Package, Settings2 } from 'lucide-react';
 import { VPecasDashboard } from './VPecasDashboard';
 import { VPecasItemDashboard } from './VPecasItemDashboard';
 import { VPecasSeguradoraDashboard } from './VPecasSeguradoraDashboard';
@@ -23,6 +23,14 @@ import {
   saveRegistroRows,
   parseTxtLines,
   TRANSACAO_MAP,
+  createDefaultRegistroTransacaoRegras,
+  getRegistroTransacaoStatus,
+  getTransacaoLabel,
+  loadRegistroTransacaoRegras,
+  saveRegistroTransacaoRegras,
+  setRegistroTransacaoDestino,
+  type RegistroTransacaoDestino,
+  type RegistroTransacaoRegras,
 } from './registroVendasStorage';
 
 const MONTHS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
@@ -32,6 +40,18 @@ const SUB_TABS: { id: RegistroSubTab; label: string }[] = [
   { id: 'frotista', label: 'Veículos VD / Frotista' },
   { id: 'usados',   label: 'Veículos Usados' },
 ];
+
+const TRANSACTION_DESTINATIONS: { id: RegistroTransacaoDestino; label: string }[] = [
+  { id: 'novos', label: 'Veículos Novos' },
+  { id: 'frotista', label: 'Veículos VD / Frotista' },
+  { id: 'usados', label: 'Veículos Usados' },
+  { id: 'naoConsiderada', label: 'Não considerada' },
+];
+
+interface RegistroImportDraft {
+  rows: Omit<RegistroVendasRow, 'id'>[];
+  description: string;
+}
 
 function parseDate(raw: string): { year: number; month: number } | null {
   if (!raw) return null;
@@ -213,6 +233,23 @@ export function RegistroVendasDashboard() {
   const [showTaxaEP, setShowTaxaEP]               = useState(false);
   const [showVPecasEP, setShowVPecasEP]             = useState(false);
   const [showProdutos, setShowProdutos]             = useState(false);
+  const [transactionRules, setTransactionRules] = useState<RegistroTransacaoRegras | null>(null);
+  const [showTransactionRules, setShowTransactionRules] = useState(false);
+  const [importDraft, setImportDraft] = useState<RegistroImportDraft | null>(null);
+  const [importDraftRules, setImportDraftRules] = useState<RegistroTransacaoRegras | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadRegistroTransacaoRegras().then(async savedRules => {
+      const rules = savedRules ?? createDefaultRegistroTransacaoRegras();
+      if (!savedRules) await saveRegistroTransacaoRegras(rules);
+      if (active) setTransactionRules(rules);
+    }).catch(error => {
+      console.error('Erro ao carregar as regras de transações dos veículos:', error);
+      toast.error('Não foi possível carregar as regras de transações dos veículos.');
+    });
+    return () => { active = false; };
+  }, []);
 
   // Carrega dados ao trocar de aba
   useEffect(() => {
@@ -255,6 +292,18 @@ export function RegistroVendasDashboard() {
       return true;
     });
   }, [rows, filterYear, filterMonth]);
+
+  const groupedTransactionRules = useMemo(() => {
+    const groups: Record<RegistroTransacaoDestino, string[]> = {
+      novos: [],
+      frotista: [],
+      usados: [],
+      naoConsiderada: [],
+    };
+    Object.entries(transactionRules ?? {}).forEach(([code, destination]) => groups[destination].push(code));
+    Object.values(groups).forEach(codes => codes.sort());
+    return groups;
+  }, [transactionRules]);
 
   // KPIs
   const totalVenda = useMemo(() => sumField(filteredRows, 'valVenda'), [filteredRows]);
@@ -314,6 +363,91 @@ export function RegistroVendasDashboard() {
     toast.success(`Linhas de ${MONTHS[filterMonth! - 1]}/${filterYear} excluídas.`);
   }
 
+  async function updateTransactionDestination(code: string, destination: RegistroTransacaoDestino) {
+    if (!transactionRules) return;
+    const updated = setRegistroTransacaoDestino(transactionRules, code, destination);
+    try {
+      await saveRegistroTransacaoRegras(updated);
+      setTransactionRules(updated);
+      const destinationLabel = TRANSACTION_DESTINATIONS.find(option => option.id === destination)?.label;
+      const action = destination === 'naoConsiderada' ? 'ignorada' : `direcionada para ${destinationLabel}`;
+      toast.success(`A transação ${getTransacaoLabel(code)} será ${action} nas próximas importações.`);
+    } catch (error) {
+      console.error(`Erro ao salvar o destino da transação ${code}:`, error);
+      toast.error(`Não foi possível salvar o destino da transação ${getTransacaoLabel(code)}.`);
+    }
+  }
+
+  function updateImportDestination(code: string, destination: RegistroTransacaoDestino) {
+    setImportDraftRules(current => current
+      ? setRegistroTransacaoDestino(current, code, destination)
+      : current);
+  }
+
+  async function confirmTxtImport() {
+    if (!importDraft || !importDraftRules) return;
+    const groupedRows: Record<RegistroSubTab, Omit<RegistroVendasRow, 'id'>[]> = {
+      novos: [],
+      frotista: [],
+      usados: [],
+    };
+    let ignored = 0;
+    for (const row of importDraft.rows) {
+      const destination = getRegistroTransacaoStatus(row.transacao, importDraftRules);
+      if (destination === 'pendente') {
+        toast.error(`Classifique a transação ${getTransacaoLabel(row.transacao)} antes de importar.`);
+        return;
+      }
+      if (destination === 'naoConsiderada') {
+        ignored++;
+      } else {
+        groupedRows[destination].push(row);
+      }
+    }
+
+    try {
+      await saveRegistroTransacaoRegras(importDraftRules);
+      setTransactionRules(importDraftRules);
+    } catch (error) {
+      console.error('Erro ao salvar as regras da importação:', error);
+      toast.error(`Não foi possível salvar as regras: ${String(error)}`);
+      return;
+    }
+
+    try {
+      const tabs: RegistroSubTab[] = ['novos', 'frotista', 'usados'];
+      const counts = await Promise.all(tabs.map(async tab => ({
+        tab,
+        added: groupedRows[tab].length > 0
+          ? (await appendRegistroRows(tab, groupedRows[tab])).added
+          : 0,
+      })));
+      const updated = await loadRegistroRows(activeTab);
+      setRows(updated);
+      const parts = counts
+        .filter(({ added }) => added > 0)
+        .map(({ tab, added }) => `${added} ${SUB_TABS.find(item => item.id === tab)?.label}`);
+      const summary = parts.length > 0 ? parts.join(' · ') : 'nenhum registro considerado';
+      if (parts.length === 0) toast.warning(`Importação concluída sem registros considerados. ${ignored} ignorado(s).`);
+      else toast.success(`Importado (${importDraft.description}): ${summary}${ignored > 0 ? ` · ${ignored} não considerado(s)` : ''}.`);
+      setImportDraft(null);
+      setImportDraftRules(null);
+      if (txtInputRef.current) txtInputRef.current.value = '';
+    } catch (error) {
+      console.error('Erro ao salvar registros importados:', error);
+      toast.error(`Falha ao salvar todos os destinos. Verifique as abas antes de repetir a importação: ${String(error)}`);
+      setImportDraft(null);
+      setImportDraftRules(null);
+      if (txtInputRef.current) txtInputRef.current.value = '';
+    }
+  }
+
+  function cancelTxtImport() {
+    setImportDraft(null);
+    setImportDraftRules(null);
+    if (txtInputRef.current) txtInputRef.current.value = '';
+  }
+
   // ─── Importar TXT ─────────────────────────────────────────────────
   async function handleTxtImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -321,7 +455,7 @@ export function RegistroVendasDashboard() {
     const text = await file.text();
     const parsed = parseTxtLines(text);
 
-    const total = parsed.novos.length + parsed.frotista.length + parsed.usados.length;
+    const total = parsed.todas.length;
     if (total === 0) {
       toast.warning('Nenhum registro reconhecido no arquivo.');
       if (txtInputRef.current) txtInputRef.current.value = '';
@@ -330,27 +464,17 @@ export function RegistroVendasDashboard() {
 
     // Aplica o período declarado em todos os registros
     const periodo = `${importPeriodYear}-${String(importPeriodMonth).padStart(2, '0')}`;
-    const applyPeriod = <T extends object>(items: T[]) =>
-      items.map(r => ({ ...r, periodoImport: periodo }));
-
-    const tabs: RegistroSubTab[] = ['novos', 'frotista', 'usados'];
-    await Promise.all(tabs.map(t =>
-      parsed[t].length > 0
-        ? appendRegistroRows(t, applyPeriod(parsed[t]))
-        : Promise.resolve({ added: 0 })
-    ));
-
-    // Recarrega a aba atual
-    const updated = await loadRegistroRows(activeTab);
-    setRows(updated);
-
-    const parts = [
-      parsed.novos.length    > 0 ? `${parsed.novos.length} Novos`       : null,
-      parsed.frotista.length > 0 ? `${parsed.frotista.length} VD/Frotista` : null,
-      parsed.usados.length   > 0 ? `${parsed.usados.length} Usados`     : null,
-    ].filter(Boolean);
-    toast.success(`Importado (${MONTHS[importPeriodMonth - 1]}/${importPeriodYear}): ${parts.join(' · ')}`);
-    if (txtInputRef.current) txtInputRef.current.value = '';
+    const rowsWithPeriod = parsed.todas.map(row => ({ ...row, periodoImport: periodo }));
+    try {
+      const rules = transactionRules ?? await loadRegistroTransacaoRegras() ?? createDefaultRegistroTransacaoRegras();
+      setTransactionRules(rules);
+      setImportDraft({ rows: rowsWithPeriod, description: `${MONTHS[importPeriodMonth - 1]}/${importPeriodYear}` });
+      setImportDraftRules(rules);
+    } catch (error) {
+      console.error('Erro ao preparar a revisão das transações:', error);
+      toast.error('Não foi possível carregar as regras de transações. O arquivo não foi importado.');
+      if (txtInputRef.current) txtInputRef.current.value = '';
+    }
   }
 
   // ─── Importar Excel ───────────────────────────────────────────────────────────
@@ -439,6 +563,83 @@ export function RegistroVendasDashboard() {
               <Button size="sm" variant="outline" onClick={() => setImportPeriodModal(false)}>Cancelar</Button>
               <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => { setImportPeriodModal(false); txtInputRef.current?.click(); }}>
                 Confirmar e selecionar arquivo
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {importDraft && importDraftRules && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-xl bg-white p-6 shadow-xl">
+            <div className="mb-4">
+              <p className="text-sm font-semibold text-slate-800">Revisar transações — {importDraft.description}</p>
+              <p className="mt-1 text-xs text-slate-500">
+                O padrão atual já está aplicado. Escolha um único destino para cada código novo; transações não consideradas não serão salvas.
+              </p>
+            </div>
+            <div className="mb-3 flex flex-wrap gap-3 text-[11px]">
+              {TRANSACTION_DESTINATIONS.map(destination => (
+                <span key={destination.id} className="font-medium text-slate-600">
+                  {destination.label}: {
+                    [...new Set(importDraft.rows.map(row => row.transacao.trim().toUpperCase()))]
+                      .filter(code => getRegistroTransacaoStatus(code, importDraftRules) === destination.id).length
+                  }
+                </span>
+              ))}
+              <span className="font-medium text-amber-700">Novas para classificar: {
+                [...new Set(importDraft.rows.map(row => row.transacao.trim().toUpperCase()))]
+                  .filter(code => getRegistroTransacaoStatus(code, importDraftRules) === 'pendente').length
+              }</span>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-slate-200">
+              {[...new Set(importDraft.rows.map(row => row.transacao.trim().toUpperCase()))]
+                .sort((a, b) => getTransacaoLabel(a).localeCompare(getTransacaoLabel(b), 'pt-BR'))
+                .map(code => {
+                  const status = getRegistroTransacaoStatus(code, importDraftRules);
+                  const count = importDraft.rows.filter(row => row.transacao.trim().toUpperCase() === code).length;
+                  return (
+                    <div key={code || 'sem-transacao'} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 last:border-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-slate-700">{getTransacaoLabel(code)}</span>
+                        <span className="text-[10px] text-slate-400">{count} registro(s)</span>
+                        <span className={`rounded px-1.5 py-0.5 text-[10px] ${
+                          status === 'pendente' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'
+                        }`}>
+                          {status === 'pendente'
+                            ? 'Nova — classifique'
+                            : TRANSACTION_DESTINATIONS.find(option => option.id === status)?.label}
+                        </span>
+                      </div>
+                      <select
+                        aria-label={`Destino da transação ${getTransacaoLabel(code)}`}
+                        value={status === 'pendente' ? '' : status}
+                        onChange={event => {
+                          const destination = event.target.value as RegistroTransacaoDestino;
+                          updateImportDestination(code, destination);
+                        }}
+                        className="rounded border border-slate-300 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      >
+                        <option value="" disabled>Selecione o destino</option>
+                        {TRANSACTION_DESTINATIONS.map(destination => (
+                          <option key={destination.id} value={destination.id}>{destination.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })}
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button size="sm" variant="outline" onClick={cancelTxtImport}>Cancelar</Button>
+              <Button
+                size="sm"
+                className="bg-emerald-600 text-white hover:bg-emerald-700"
+                disabled={importDraft.rows.some(row =>
+                  getRegistroTransacaoStatus(row.transacao, importDraftRules) === 'pendente',
+                )}
+                onClick={confirmTxtImport}
+              >
+                Confirmar importação
               </Button>
             </div>
           </div>
@@ -535,7 +736,7 @@ export function RegistroVendasDashboard() {
       )}
 
       {/* Barra superior — Importar TXT (apenas veículos, alimenta as 3 abas) */}
-      {!showVPecas && !showVPecasItem && !showVPecasSeg && !showTaxaEP && !showProdutos && (
+      {!showVPecas && !showVPecasItem && !showVPecasSeg && !showVPecasML && !showTaxaML && !showTaxaEP && !showVPecasEP && !showProdutos && (
       <div className="bg-white border-b border-slate-100 px-6 py-3 flex items-center gap-3 flex-shrink-0">
         <Button
           size="sm"
@@ -545,8 +746,54 @@ export function RegistroVendasDashboard() {
           <Upload className="w-4 h-4" />
           Importar TXT
         </Button>
-        <span className="text-xs text-slate-400">Os dados serão distribuídos automaticamente entre as abas pelo tipo de transação.</span>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={showTransactionRules}
+          onClick={() => setShowTransactionRules(open => !open)}
+          className="flex items-center gap-2 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+        >
+          <Settings2 className="h-4 w-4" />
+          {showTransactionRules ? 'Fechar regras' : 'Regras de transações'}
+        </Button>
+        <span className="text-xs text-slate-400">A distribuição usa um destino por transação; códigos novos são revisados antes de salvar.</span>
       </div>
+      )}
+
+      {showTransactionRules && transactionRules && !showVPecas && !showVPecasItem && !showVPecasSeg && !showVPecasML && !showTaxaML && !showTaxaEP && !showVPecasEP && !showProdutos && (
+        <div className="border-b border-slate-200 bg-slate-50 p-4">
+          <p className="mb-3 text-xs text-slate-600">
+            Regras iniciais copiadas do padrão atual. Alterações de destino valem para as próximas importações; registros já importados não são movidos automaticamente.
+          </p>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {TRANSACTION_DESTINATIONS.map(destination => (
+              <section key={destination.id} className="min-w-0 rounded-md border border-slate-200 bg-white">
+                <h3 className="border-b border-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">
+                  {destination.label} ({groupedTransactionRules[destination.id].length})
+                </h3>
+                <div className="max-h-44 overflow-y-auto p-2">
+                  {groupedTransactionRules[destination.id].length === 0 ? (
+                    <p className="px-1 py-2 text-xs text-slate-400">Nenhuma transação nesta lista.</p>
+                  ) : groupedTransactionRules[destination.id].map(code => (
+                    <div key={code} className="flex items-center justify-between gap-2 border-b border-slate-50 px-1 py-1.5 last:border-0">
+                      <span className="font-mono text-xs text-slate-700">{getTransacaoLabel(code)}</span>
+                      <select
+                        aria-label={`Destino da transação ${getTransacaoLabel(code)}`}
+                        value={destination.id}
+                        onChange={event => updateTransactionDestination(code, event.target.value as RegistroTransacaoDestino)}
+                        className="max-w-40 rounded border border-slate-300 px-1.5 py-1 text-[10px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      >
+                        {TRANSACTION_DESTINATIONS.map(option => (
+                          <option key={option.id} value={option.id}>{option.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Sub-abas + botões de Excel por aba */}

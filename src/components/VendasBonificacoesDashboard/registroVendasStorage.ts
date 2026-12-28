@@ -6,6 +6,12 @@ const KEY_FROTISTA = 'registro_vendas_frotista';
 const KEY_USADOS   = 'registro_vendas_usados';
 
 export type RegistroSubTab = 'novos' | 'frotista' | 'usados';
+export type RegistroTransacaoDestino = RegistroSubTab | 'naoConsiderada';
+export type RegistroTransacaoStatus = RegistroTransacaoDestino | 'pendente';
+export type RegistroTransacaoRegras = Record<string, RegistroTransacaoDestino>;
+
+const KEY_TRANSACAO_REGRAS = 'registro_vendas_transacao_regras';
+const TRANSACAO_SEM_CODIGO = '__SEM_TRANSACAO__';
 
 /** Valores de TIPO_TRANSACAO que pertencem a cada aba */
 export const TRANSACAO_MAP: Record<RegistroSubTab, string[]> = {
@@ -13,6 +19,61 @@ export const TRANSACAO_MAP: Record<RegistroSubTab, string[]> = {
   frotista: ['VD'],
   usados:   ['U21', 'U07'],
 };
+
+function normalizeTransacao(code: string): string {
+  return code.trim().toUpperCase() || TRANSACAO_SEM_CODIGO;
+}
+
+export function getTransacaoLabel(code: string): string {
+  return normalizeTransacao(code) === TRANSACAO_SEM_CODIGO ? '(sem transação)' : code.trim().toUpperCase();
+}
+
+export function createDefaultRegistroTransacaoRegras(): RegistroTransacaoRegras {
+  return Object.fromEntries(
+    Object.entries(TRANSACAO_MAP).flatMap(([tab, codes]) => codes.map(code => [normalizeTransacao(code), tab])),
+  ) as RegistroTransacaoRegras;
+}
+
+export function getRegistroTransacaoStatus(
+  code: string,
+  rules: RegistroTransacaoRegras,
+): RegistroTransacaoStatus {
+  return rules[normalizeTransacao(code)] ?? 'pendente';
+}
+
+export function setRegistroTransacaoDestino(
+  rules: RegistroTransacaoRegras,
+  code: string,
+  destination: RegistroTransacaoDestino,
+): RegistroTransacaoRegras {
+  return { ...rules, [normalizeTransacao(code)]: destination };
+}
+
+export async function loadRegistroTransacaoRegras(): Promise<RegistroTransacaoRegras | null> {
+  const value = await kvGet<unknown>(KEY_TRANSACAO_REGRAS, { throwOnError: true });
+  if (value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value) || !('destinos' in value)) {
+    throw new Error('Configuração de transações de veículos inválida no armazenamento.');
+  }
+  const destinos = (value as { destinos: unknown }).destinos;
+  if (typeof destinos !== 'object' || destinos === null || Array.isArray(destinos)) {
+    throw new Error('Lista de destinos de transações inválida no armazenamento.');
+  }
+  const validDestinations = new Set<RegistroTransacaoDestino>(['novos', 'frotista', 'usados', 'naoConsiderada']);
+  const rules: RegistroTransacaoRegras = {};
+  for (const [code, destination] of Object.entries(destinos)) {
+    if (typeof destination !== 'string' || !validDestinations.has(destination as RegistroTransacaoDestino)) {
+      throw new Error(`Destino inválido para a transação ${code}.`);
+    }
+    rules[normalizeTransacao(code)] = destination as RegistroTransacaoDestino;
+  }
+  return rules;
+}
+
+export async function saveRegistroTransacaoRegras(rules: RegistroTransacaoRegras): Promise<void> {
+  const saved = await kvSet(KEY_TRANSACAO_REGRAS, { destinos: rules });
+  if (!saved) throw new Error('O servidor não confirmou o salvamento das regras de transações.');
+}
 
 export interface RegistroVendasRow {
   id: string;
@@ -49,7 +110,8 @@ export async function loadRegistroRows(tab: RegistroSubTab): Promise<RegistroVen
 
 export async function saveRegistroRows(tab: RegistroSubTab, rows: RegistroVendasRow[]): Promise<boolean> {
   try {
-    await kvSet(keyFor(tab), rows);
+    const saved = await kvSet(keyFor(tab), rows);
+    if (!saved) return false;
     // Sincroniza automaticamente com a aba de Vendas correspondente
     syncVendasFromRegistro(tab, rows).catch(() => { /* não bloqueia o save */ });
     return true;
@@ -65,7 +127,8 @@ export async function appendRegistroRows(
 ): Promise<{ added: number }> {
   const existing = await loadRegistroRows(tab);
   const toAdd: RegistroVendasRow[] = newRows.map(r => ({ ...r, id: crypto.randomUUID() }));
-  await saveRegistroRows(tab, [...existing, ...toAdd]);
+  const saved = await saveRegistroRows(tab, [...existing, ...toAdd]);
+  if (!saved) throw new Error(`Não foi possível salvar as vendas da aba ${tab}.`);
   return { added: toAdd.length };
 }
 
@@ -75,7 +138,8 @@ export async function replaceRegistroRows(
   rows: Omit<RegistroVendasRow, 'id'>[],
 ): Promise<{ total: number }> {
   const withIds: RegistroVendasRow[] = rows.map(r => ({ ...r, id: crypto.randomUUID() }));
-  await saveRegistroRows(tab, withIds);
+  const saved = await saveRegistroRows(tab, withIds);
+  if (!saved) throw new Error(`Não foi possível substituir as vendas da aba ${tab}.`);
   return { total: withIds.length };
 }
 
@@ -96,7 +160,11 @@ function col(fields: string[], name: string): string {
  * Parseia todas as linhas de um arquivo TXT (separador `;`)
  * e distribui por sub-aba conforme TIPO_TRANSACAO.
  */
-export function parseTxtLines(content: string): Record<RegistroSubTab, Omit<RegistroVendasRow, 'id'>[]> {
+export type ParsedRegistroVendasTxt = Record<RegistroSubTab, Omit<RegistroVendasRow, 'id'>[]> & {
+  todas: Omit<RegistroVendasRow, 'id'>[];
+};
+
+export function parseTxtLines(content: string): ParsedRegistroVendasTxt {
   // Um novo registro (ou o cabeçalho) começa sempre com letra ou dígito.
   // Linhas iniciando com espaço, tab ou ';' são continuação do registro anterior
   // (campo de descrição multi-linha do ERP ou colunas extras na mesma linha lógica).
@@ -110,25 +178,20 @@ export function parseTxtLines(content: string): Record<RegistroSubTab, Omit<Regi
       lines[lines.length - 1] += raw;
     }
   }
-  if (lines.length < 2) return { novos: [], frotista: [], usados: [] };
+  if (lines.length < 2) return { novos: [], frotista: [], usados: [], todas: [] };
 
   initColMap(lines[0].split(';'));
 
   const result: Record<RegistroSubTab, Omit<RegistroVendasRow, 'id'>[]> = {
     novos: [], frotista: [], usados: [],
   };
+  const todas: Omit<RegistroVendasRow, 'id'>[] = [];
 
   for (let i = 1; i < lines.length; i++) {
     const fields = lines[i].split(';');
     const transacao = col(fields, 'TIPO_TRANSACAO').toUpperCase().trim();
 
-    let tab: RegistroSubTab | null = null;
-    for (const [key, values] of Object.entries(TRANSACAO_MAP) as [RegistroSubTab, string[]][]) {
-      if (values.includes(transacao)) { tab = key; break; }
-    }
-    if (!tab) continue;
-
-    result[tab].push({
+    const row: Omit<RegistroVendasRow, 'id'> = {
       chassi:       col(fields, 'CHASSI'),
       modelo:       col(fields, 'DES_MODELO'),
       nomeCliente:  col(fields, 'CLIENTE') || col(fields, 'NOME_CLIENTE') || col(fields, 'DES_CLIENTE'),
@@ -141,8 +204,13 @@ export function parseTxtLines(content: string): Record<RegistroSubTab, Omit<Regi
       nomeCor:      col(fields, 'NOME_COR'),
       nomeVendedor: col(fields, 'NOME_VENDEDOR'),
       transacao,
-    });
+    };
+    todas.push(row);
+
+    const tab = (Object.entries(TRANSACAO_MAP) as [RegistroSubTab, string[]][])
+      .find(([, values]) => values.includes(transacao))?.[0];
+    if (tab) result[tab].push(row);
   }
 
-  return result;
+  return { ...result, todas };
 }

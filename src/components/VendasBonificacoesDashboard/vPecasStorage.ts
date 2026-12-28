@@ -1,5 +1,6 @@
 import { kvGet, kvSet, kvKeys, kvDelete } from '@/lib/kvClient';
 import * as XLSX from 'xlsx';
+import { DEFAULT_IGNORED_TRANSACTIONS } from './vPecasTransactionRules';
 
 const KEY_VPECAS = 'registro_vpecas';
 const KEY_VPECAS_DEVOLUCAO = 'registro_vpecas_devolucao';
@@ -95,28 +96,33 @@ async function getAllVPecasPeriods(): Promise<string[]> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-export async function loadVPecasRows(): Promise<VPecasRow[]> {
+export async function loadVPecasRows(options: { includeIgnoredTransactions?: boolean } = {}): Promise<VPecasRow[]> {
   try {
+    let rows: VPecasRow[];
     // Novo: carrega do storage por período em chunks
     const periods = await getAllVPecasPeriods();
     if (periods.length > 0) {
       const arrays = await Promise.all(periods.map(loadPeriodRows));
-      return arrays.flat();
+      rows = arrays.flat();
+    } else {
+      // Fallback: chave legada (backward compat)
+      const rawData = await kvGet(KEY_VPECAS);
+      if (!Array.isArray(rawData)) return [];
+      rows = (rawData as Record<string, unknown>[]).map(item => {
+        if (item.data && typeof item.data === 'object') return item as unknown as VPecasRow;
+        const { id, periodoImport, highlight, annotation, ...fields } = item as Record<string, unknown>;
+        return {
+          id: String(id ?? crypto.randomUUID()),
+          periodoImport: periodoImport as string | undefined,
+          highlight: highlight as boolean | undefined,
+          annotation: annotation as string | undefined,
+          data: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, String(v ?? '')])),
+        } as VPecasRow;
+      });
     }
-    // Fallback: chave legada (backward compat)
-    const rawData = await kvGet(KEY_VPECAS);
-    if (!Array.isArray(rawData)) return [];
-    return (rawData as Record<string, unknown>[]).map(item => {
-      if (item.data && typeof item.data === 'object') return item as unknown as VPecasRow;
-      const { id, periodoImport, highlight, annotation, ...fields } = item as Record<string, unknown>;
-      return {
-        id: String(id ?? crypto.randomUUID()),
-        periodoImport: periodoImport as string | undefined,
-        highlight: highlight as boolean | undefined,
-        annotation: annotation as string | undefined,
-        data: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, String(v ?? '')])),
-      } as VPecasRow;
-    });
+    return options.includeIgnoredTransactions
+      ? rows
+      : rows.filter(row => !isIgnoredTransacao(row.data['TIPO_TRANSACAO'] ?? ''));
   } catch {
     return [];
   }
@@ -174,15 +180,9 @@ export async function replaceVPecasRows(
 }
 
 // ─── Transações ignoradas na importação (case-insensitive) ───────────────────
-const IGNORED_TRANSACOES_EXACT = new Set([
-  'V21', 'U21', 'I02', 'I21', 'C41', 'C21',
-  'V42', 'V29', 'V23', 'U25', 'U27', 'P68', 'P37', 'P30',
-  'G23', 'P27', 'O25', 'ST1', 'P64', 'P65', 'P66',
-  'A52', 'O29',
-]);
 function isIgnoredTransacao(t: string): boolean {
   const upper = t.toUpperCase();
-  return IGNORED_TRANSACOES_EXACT.has(upper) || upper.startsWith('L');
+  return DEFAULT_IGNORED_TRANSACTIONS.includes(upper as (typeof DEFAULT_IGNORED_TRANSACTIONS)[number]) || upper.startsWith('L');
 }
 
 // ─── Parser TXT ───────────────────────────────────────────────────────────────
@@ -190,7 +190,10 @@ function isIgnoredTransacao(t: string): boolean {
 // Linha 1: cabeçalho dos itens (começa com ";TIPO;...")
 // Linhas de dados de NF: começam com dígito (EMPRESA = "1")
 // Linhas de itens: começam com ";"
-export function parsePecasTxt(content: string): Omit<VPecasRow, 'id'>[] {
+export function parsePecasTxt(
+  content: string,
+  options: { includeIgnoredTransactions?: boolean } = {},
+): Omit<VPecasRow, 'id'>[] {
 
   const rawLines = content.split(/\r?\n/);
   const lines: string[] = [];
@@ -236,7 +239,9 @@ export function parsePecasTxt(content: string): Omit<VPecasRow, 'id'>[] {
     result.push({ data: rowData });
   }
 
-  return result.filter(r => !isIgnoredTransacao(r.data['TIPO_TRANSACAO'] ?? ''));
+  return options.includeIgnoredTransactions
+    ? result
+    : result.filter(r => !isIgnoredTransacao(r.data['TIPO_TRANSACAO'] ?? ''));
 }
 
 // ─── Devoluções (P07 / A07) ───────────────────────────────────────────────────
@@ -402,7 +407,10 @@ export function parsePecasDevolucaoTxt(content: string): Omit<VPecasRow, 'id'>[]
 }
 
 // ─── Parser Excel ─────────────────────────────────────────────────────────────
-export function parsePecasExcel(buffer: ArrayBuffer): Omit<VPecasRow, 'id'>[] {
+export function parsePecasExcel(
+  buffer: ArrayBuffer,
+  options: { includeIgnoredTransactions?: boolean } = {},
+): Omit<VPecasRow, 'id'>[] {
   const wb = XLSX.read(buffer, { type: 'array' });
   const ws = wb.Sheets[wb.SheetNames[0]];
   const raw: Record<string, unknown>[] = XLSX.utils.sheet_to_json(ws, { defval: '' });
@@ -412,5 +420,5 @@ export function parsePecasExcel(buffer: ArrayBuffer): Omit<VPecasRow, 'id'>[] {
         Object.entries(r).map(([k, v]) => [k.trim(), String(v ?? '')])
       ),
     }))
-    .filter(r => !isIgnoredTransacao(r.data['TIPO_TRANSACAO'] ?? ''));
+    .filter(r => options.includeIgnoredTransactions || !isIgnoredTransacao(r.data['TIPO_TRANSACAO'] ?? ''));
 }

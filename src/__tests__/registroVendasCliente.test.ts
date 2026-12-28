@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseTxtLines } from '@/components/VendasBonificacoesDashboard/registroVendasStorage';
+import {
+  createDefaultRegistroTransacaoRegras,
+  getRegistroTransacaoStatus,
+  parseTxtLines,
+  setRegistroTransacaoDestino,
+} from '@/components/VendasBonificacoesDashboard/registroVendasStorage';
 
 describe('Registro de vendas - coluna Cliente', () => {
   it('carrega o campo CLIENTE nas abas novos, usados e frotista', () => {
@@ -29,5 +34,40 @@ describe('Registro de vendas - coluna Cliente', () => {
 
     expect(parseTxtLines(txtNome).novos[0].nomeCliente).toBe('ANA LIMA');
     expect(parseTxtLines(txtDescricao).usados[0].nomeCliente).toBe('CARLOS ALVES');
+  });
+
+  it('mantem o mapeamento atual e disponibiliza códigos novos para revisão', () => {
+    const parsed = parseTxtLines([
+      'CHASSI;TIPO_TRANSACAO',
+      'NOVO123;V21',
+      'VD123;VD',
+      'USADO123;U21',
+      'OUTRO123;X99',
+    ].join('\n'));
+
+    expect(parsed.novos.map(row => row.transacao)).toEqual(['V21']);
+    expect(parsed.frotista.map(row => row.transacao)).toEqual(['VD']);
+    expect(parsed.usados.map(row => row.transacao)).toEqual(['U21']);
+    expect(parsed.todas.map(row => row.transacao)).toEqual(['V21', 'VD', 'U21', 'X99']);
+  });
+});
+
+describe('Regras de destino das transações de veículos', () => {
+  it('inicia com as regras atuais e deixa códigos novos pendentes', () => {
+    const rules = createDefaultRegistroTransacaoRegras();
+
+    expect(getRegistroTransacaoStatus('V21', rules)).toBe('novos');
+    expect(getRegistroTransacaoStatus('VD', rules)).toBe('frotista');
+    expect(getRegistroTransacaoStatus('U21', rules)).toBe('usados');
+    expect(getRegistroTransacaoStatus('X99', rules)).toBe('pendente');
+  });
+
+  it('permite direcionar um código novo para uma única aba ou ignorá-lo', () => {
+    const initial = createDefaultRegistroTransacaoRegras();
+    const routed = setRegistroTransacaoDestino(initial, 'X99', 'usados');
+    const ignored = setRegistroTransacaoDestino(routed, 'X99', 'naoConsiderada');
+
+    expect(getRegistroTransacaoStatus('X99', routed)).toBe('usados');
+    expect(getRegistroTransacaoStatus('X99', ignored)).toBe('naoConsiderada');
   });
 });
