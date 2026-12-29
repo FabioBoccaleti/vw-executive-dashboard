@@ -9,8 +9,8 @@ import {
   ChevronLeft, Eye, EyeOff, Check, AlertCircle, RefreshCw,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { PublicUser, AccessLogEntry, ModuleId, BrandId, UserRole, VendasSubModuleId, CentralVendasVWSubModuleId, FolhaSubModuleId, EbitdaSubModuleId } from '@/lib/authTypes';
-import { ALL_MODULES, ALL_BRANDS, MODULE_LABELS, BRAND_LABELS, VENDAS_SUB_MODULE_LABELS, CENTRAL_VENDAS_VW_SUB_MODULE_LABELS, FOLHA_SUB_MODULE_LABELS, ALL_EBITDA_SUB_MODULES, EBITDA_SUB_MODULE_LABELS } from '@/lib/authTypes';
+import type { PublicUser, AccessLogEntry, ModuleId, BrandId, UserRole, VendasSubModuleId, CentralVendasVWSubModuleId, CentralVendasAudiSubModuleId, FolhaSubModuleId, EbitdaSubModuleId } from '@/lib/authTypes';
+import { ALL_MODULES, ALL_BRANDS, MODULE_LABELS, BRAND_LABELS, VENDAS_SUB_MODULE_LABELS, CENTRAL_VENDAS_VW_SUB_MODULE_LABELS, CENTRAL_VENDAS_AUDI_SUB_MODULE_IDS, CENTRAL_VENDAS_AUDI_SUB_MODULE_LABELS, FOLHA_SUB_MODULE_LABELS, ALL_EBITDA_SUB_MODULES, EBITDA_SUB_MODULE_LABELS } from '@/lib/authTypes';
 import {
   apiListUsers, apiCreateUser, apiUpdateUser, apiDeleteUser, apiGetLogs,
 } from '@/lib/authClient';
@@ -47,6 +47,7 @@ interface UserFormData {
   brands: BrandId[];
   vendasSubModules: VendasSubModuleId[];
   centralVendasVWSubModules: CentralVendasVWSubModuleId[];
+  centralVendasAudiSubModules: CentralVendasAudiSubModuleId[];
   folhaSubModules: FolhaSubModuleId[];
   ebitdaSubModules: EbitdaSubModuleId[];
   active: boolean;
@@ -54,7 +55,7 @@ interface UserFormData {
 
 const defaultForm = (): UserFormData => ({
   name: '', username: '', password: '', role: 'leitura',
-  modules: [], brands: [], vendasSubModules: [], centralVendasVWSubModules: [], folhaSubModules: [], ebitdaSubModules: [], active: true,
+  modules: [], brands: [], vendasSubModules: [], centralVendasVWSubModules: [], centralVendasAudiSubModules: [], folhaSubModules: [], ebitdaSubModules: [], active: true,
 });
 
 interface UserFormProps {
@@ -96,6 +97,14 @@ function UserForm({ initial, onSave, onCancel, isEdit }: UserFormProps) {
       centralVendasVWSubModules: f.centralVendasVWSubModules.includes(s)
         ? f.centralVendasVWSubModules.filter(x => x !== s)
         : [...f.centralVendasVWSubModules, s],
+    }));
+
+  const toggleCentralVendasAudiSub = (s: CentralVendasAudiSubModuleId) =>
+    setForm(f => ({
+      ...f,
+      centralVendasAudiSubModules: f.centralVendasAudiSubModules.includes(s)
+        ? f.centralVendasAudiSubModules.filter(x => x !== s)
+        : [...f.centralVendasAudiSubModules, s],
     }));
 
   const toggleFolhaSub = (s: FolhaSubModuleId) =>
@@ -510,6 +519,32 @@ function UserForm({ initial, onSave, onCancel, isEdit }: UserFormProps) {
         </div>
       )}
 
+      {/* Subpermissões Central de Vendas Audi */}
+      {!isAdmin && form.modules.includes('central_vendas_audi') && (
+        <div className="space-y-3 rounded-lg border border-sky-200 bg-sky-50/50 dark:bg-sky-950/10 dark:border-sky-800 p-4">
+          <Label className="text-sm font-semibold text-sky-800 dark:text-sky-300">
+            Permissões — Central de Vendas Audi
+          </Label>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {CENTRAL_VENDAS_AUDI_SUB_MODULE_IDS.map(s => (
+              <button
+                key={s} type="button"
+                onClick={() => toggleCentralVendasAudiSub(s)}
+                className={cn(
+                  'flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs transition-colors',
+                  form.centralVendasAudiSubModules.includes(s)
+                    ? 'border-sky-500 bg-sky-100 dark:bg-sky-900/30 text-sky-800 dark:text-sky-300 font-medium'
+                    : 'border-border bg-background text-muted-foreground hover:border-input',
+                )}
+              >
+                {form.centralVendasAudiSubModules.includes(s) && <Check className="w-3 h-3 shrink-0" />}
+                {CENTRAL_VENDAS_AUDI_SUB_MODULE_LABELS[s]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Subpermissões Folha de Pagamento */}
       {!isAdmin && form.modules.includes('folha_pagamento') && (
         <div className="space-y-3 rounded-lg border border-teal-200 bg-teal-50/50 dark:bg-teal-950/10 dark:border-teal-800 p-4">
@@ -867,6 +902,7 @@ export function AdminPage({ onBack }: AdminPageProps) {
                       brands: editingUser.brands,
                       vendasSubModules: (editingUser as any).vendasSubModules ?? [],
                       centralVendasVWSubModules: (editingUser as any).centralVendasVWSubModules ?? [],
+                      centralVendasAudiSubModules: editingUser.centralVendasAudiSubModules ?? [],
                       folhaSubModules: (editingUser as any).folhaSubModules ?? [],
                       ebitdaSubModules: (editingUser as any).ebitdaSubModules ?? [],
                       active: editingUser.active,

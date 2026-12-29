@@ -2,11 +2,11 @@
 
 export type UserRole = 'admin' | 'gestor' | 'leitura';
 
-export type ModuleId = 'demonstrativo' | 'despesas' | 'fluxo_caixa' | 'vendas_bonificacoes' | 'folha_pagamento' | 'central_vendas_vw' | 'custos_alugueis' | 'analise_evolutiva_despesas' | 'numeros_estoque_usados' | 'analise_estoque_pecas' | 'controle_pagamentos_evora' | 'controle_veiculos_floorplan' | 'analise_financeira';
+export type ModuleId = 'demonstrativo' | 'despesas' | 'fluxo_caixa' | 'vendas_bonificacoes' | 'folha_pagamento' | 'central_vendas_vw' | 'central_vendas_audi' | 'custos_alugueis' | 'analise_evolutiva_despesas' | 'numeros_estoque_usados' | 'analise_estoque_pecas' | 'controle_pagamentos_evora' | 'controle_veiculos_floorplan' | 'analise_financeira';
 
 export type BrandId = 'vw' | 'audi' | 'consolidado' | 'resumo_dre' | 'analise_projecoes' | 'despesas_administracao' | 'despesas_depto_audi' | 'despesas_depto_vw' | 'ieo' | 'base_gerencial' | 'comparativo_rede_vw' | 'comparativo_rede_audi' | 'ebitda' | 'vw_outros' | 'audi_outros';
 
-export const ALL_MODULES: ModuleId[] = ['demonstrativo', 'despesas', 'fluxo_caixa', 'vendas_bonificacoes', 'folha_pagamento', 'central_vendas_vw', 'custos_alugueis', 'analise_evolutiva_despesas', 'numeros_estoque_usados', 'analise_estoque_pecas', 'controle_pagamentos_evora', 'controle_veiculos_floorplan', 'analise_financeira'];
+export const ALL_MODULES: ModuleId[] = ['demonstrativo', 'despesas', 'fluxo_caixa', 'vendas_bonificacoes', 'folha_pagamento', 'central_vendas_vw', 'central_vendas_audi', 'custos_alugueis', 'analise_evolutiva_despesas', 'numeros_estoque_usados', 'analise_estoque_pecas', 'controle_pagamentos_evora', 'controle_veiculos_floorplan', 'analise_financeira'];
 
 export const ALL_BRANDS: BrandId[] = ['vw', 'audi', 'consolidado', 'resumo_dre', 'analise_projecoes', 'despesas_administracao', 'despesas_depto_audi', 'despesas_depto_vw', 'ieo', 'base_gerencial', 'comparativo_rede_vw', 'comparativo_rede_audi', 'ebitda', 'vw_outros', 'audi_outros'];
 
@@ -17,6 +17,7 @@ export const MODULE_LABELS: Record<ModuleId, string> = {
   vendas_bonificacoes: 'Demonstrativo de Vendas e Bonificações',
   folha_pagamento: 'Folha de Pagamento',
   central_vendas_vw: 'Central de Vendas VW',
+  central_vendas_audi: 'Central de Vendas Audi',
   custos_alugueis: 'Custos com Aluguéis',
   analise_evolutiva_despesas: 'Análise Evolutiva de Despesas',
   numeros_estoque_usados: 'Números de Estoque de Usados',
@@ -161,6 +162,32 @@ export const CENTRAL_VENDAS_VW_SUB_MODULE_LABELS: Record<CentralVendasVWSubModul
   'central_vw.resumo': 'Resumo',
 };
 
+export type CentralVendasAudiSubModuleId =
+  | 'central_audi.analises'
+  | 'central_audi.vendas'
+  | 'central_audi.financeiro'
+  | 'central_audi.registros'
+  | 'central_audi.cadastros'
+  | 'central_audi.resumo';
+
+export const CENTRAL_VENDAS_AUDI_SUB_MODULE_IDS: CentralVendasAudiSubModuleId[] = [
+  'central_audi.analises',
+  'central_audi.vendas',
+  'central_audi.financeiro',
+  'central_audi.registros',
+  'central_audi.cadastros',
+  'central_audi.resumo',
+];
+
+export const CENTRAL_VENDAS_AUDI_SUB_MODULE_LABELS: Record<CentralVendasAudiSubModuleId, string> = {
+  'central_audi.analises': 'Análises',
+  'central_audi.vendas': 'Vendas',
+  'central_audi.financeiro': 'Financeiro',
+  'central_audi.registros': 'Registros',
+  'central_audi.cadastros': 'Cadastros',
+  'central_audi.resumo': 'Resumo',
+};
+
 export const VENDAS_SUB_MODULE_LABELS: Record<VendasSubModuleId, string> = {
   'blindagem.tabela': 'Tabela',
   'blindagem.analise': 'Análise',
@@ -208,6 +235,7 @@ export interface UserRecord {
   brands: BrandId[];
   vendasSubModules?: VendasSubModuleId[];
   centralVendasVWSubModules?: CentralVendasVWSubModuleId[];
+  centralVendasAudiSubModules?: CentralVendasAudiSubModuleId[];
   folhaSubModules?: FolhaSubModuleId[];
   ebitdaSubModules?: EbitdaSubModuleId[];
   active: boolean;
@@ -224,6 +252,7 @@ export interface SessionPayload {
   brands: BrandId[];
   vendasSubModules?: VendasSubModuleId[];
   centralVendasVWSubModules?: CentralVendasVWSubModuleId[];
+  centralVendasAudiSubModules?: CentralVendasAudiSubModuleId[];
   folhaSubModules?: FolhaSubModuleId[];
   ebitdaSubModules?: EbitdaSubModuleId[];
   expiresAt: number;

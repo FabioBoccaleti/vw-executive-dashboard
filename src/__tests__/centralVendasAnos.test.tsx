@@ -19,6 +19,7 @@ vi.mock('@/lib/kvClient', () => ({
 vi.mock('@/contexts/useAuth', () => ({
   useAuth: () => ({
     canAccessCentralVendasVWSub: () => true,
+    canAccessCentralVendasAudiSub: () => true,
     canAccessVendasSub: () => true,
     isAdmin: () => true,
     session: null,
@@ -53,6 +54,11 @@ function selecionarAnos(select: HTMLElement) {
 }
 
 describe('anos da Central de Vendas', () => {
+  it('identifica o resumo executivo da Central Audi', () => {
+    render(<ImportarPDFPage brand="audi" onBack={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Central de Vendas AUDI' })).toBeInTheDocument();
+  });
+
   it('inclui anos futuros sem perder anos existentes ou criar duplicatas', () => {
     expect(incluirAnosCentral([2021, 2027, 2031, 2021])).toEqual([2021, 2027, 2028, 2029, 2031]);
   });

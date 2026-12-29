@@ -8,6 +8,20 @@
  */
 
 const IS_DEV = import.meta.env.DEV;
+let kvNamespace: string | null = null;
+
+export function setKvNamespace(namespace: string | null): void {
+  kvNamespace = namespace;
+}
+
+function scopedKey(key: string, namespace: string | null): string {
+  return namespace ? `${namespace}:${key}` : key;
+}
+
+function unscopedKey(key: string, namespace: string | null): string {
+  const prefix = namespace ? `${namespace}:` : '';
+  return prefix && key.startsWith(prefix) ? key.slice(prefix.length) : key;
+}
 
 // ─── Modo dev: IndexedDB ───────────────────────────────────────────────────
 const IDB_NAME  = '__kvStore__';
@@ -73,9 +87,10 @@ const getApiBaseUrl = (): string => {
 // ─── API pública ───────────────────────────────────────────────────────────
 
 export async function kvGet<T = unknown>(key: string, options?: { throwOnError?: boolean }): Promise<T | null> {
-  if (IS_DEV) return idbGet<T>(key);
+  const storageKey = scopedKey(key, kvNamespace);
+  if (IS_DEV) return idbGet<T>(storageKey);
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/kv/get?key=${encodeURIComponent(key)}`);
+    const response = await fetch(`${getApiBaseUrl()}/api/kv/get?key=${encodeURIComponent(storageKey)}`);
     if (!response.ok) { throw new Error(`KV GET error: ${response.status}`); }
     const data = await response.json();
     return data.value as T | null;
@@ -87,14 +102,15 @@ export async function kvGet<T = unknown>(key: string, options?: { throwOnError?:
 }
 
 export async function kvSet(key: string, value: unknown): Promise<boolean> {
+  const storageKey = scopedKey(key, kvNamespace);
   if (IS_DEV) { 
-    console.log('[KV] Setting key in IndexedDB:', key);
+    console.log('[KV] Setting key in IndexedDB:', storageKey);
     try {
-      await idbSet(key, value); 
-      console.log('[KV] Successfully set key:', key);
+      await idbSet(storageKey, value);
+      console.log('[KV] Successfully set key:', storageKey);
       return true;
     } catch (error) {
-      console.error('[KV] Error setting key:', key, error);
+      console.error('[KV] Error setting key:', storageKey, error);
       throw error;
     }
   }
@@ -102,7 +118,7 @@ export async function kvSet(key: string, value: unknown): Promise<boolean> {
     const response = await fetch(`${getApiBaseUrl()}/api/kv/set`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key, value }),
+      body: JSON.stringify({ key: storageKey, value }),
     });
     if (!response.ok) { console.error(`KV SET error: ${response.status}`); return false; }
     return true;
@@ -110,9 +126,10 @@ export async function kvSet(key: string, value: unknown): Promise<boolean> {
 }
 
 export async function kvDelete(key: string): Promise<boolean> {
-  if (IS_DEV) { await idbDelete(key); return true; }
+  const storageKey = scopedKey(key, kvNamespace);
+  if (IS_DEV) { await idbDelete(storageKey); return true; }
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/kv/delete?key=${encodeURIComponent(key)}`, {
+    const response = await fetch(`${getApiBaseUrl()}/api/kv/delete?key=${encodeURIComponent(storageKey)}`, {
       method: 'DELETE',
     });
     if (!response.ok) { console.error(`KV DELETE error: ${response.status}`); return false; }
@@ -121,12 +138,14 @@ export async function kvDelete(key: string): Promise<boolean> {
 }
 
 export async function kvKeys(pattern: string = '*', options?: { throwOnError?: boolean }): Promise<string[]> {
-  if (IS_DEV) return idbKeys(pattern);
+  const namespace = kvNamespace;
+  const storagePattern = namespace ? `${namespace}:${pattern}` : pattern;
+  if (IS_DEV) return (await idbKeys(storagePattern)).map(key => unscopedKey(key, namespace));
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/kv/keys?pattern=${encodeURIComponent(pattern)}`);
+    const response = await fetch(`${getApiBaseUrl()}/api/kv/keys?pattern=${encodeURIComponent(storagePattern)}`);
     if (!response.ok) throw new Error(`KV KEYS error: ${response.status}`);
     const data = await response.json();
-    return data.keys || [];
+    return (data.keys || []).map((key: string) => unscopedKey(key, namespace));
   } catch (error) {
     console.error('KV KEYS error:', error);
     if (options?.throwOnError) throw error;
@@ -140,12 +159,13 @@ export async function kvCompareAndSet<T extends { version: string }>(
   expectedVersion: string | null,
 ): Promise<void> {
   const conflict = 'Este registro já foi salvo ou alterado em outra operação. Atualize as vendas antes de tentar novamente.';
+  const storageKey = scopedKey(key, kvNamespace);
   if (IS_DEV) {
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(IDB_STORE, 'readwrite');
       const store = transaction.objectStore(IDB_STORE);
-      const request = store.get(key);
+      const request = store.get(storageKey);
       let versionConflict = false;
       request.onsuccess = () => {
         const current = request.result;
@@ -154,7 +174,7 @@ export async function kvCompareAndSet<T extends { version: string }>(
           transaction.abort();
           return;
         }
-        store.put(value, key);
+        store.put(value, storageKey);
       };
       transaction.oncomplete = () => resolve();
       transaction.onabort = () => reject(new Error(versionConflict ? conflict : `Não foi possível salvar o registro: ${transaction.error?.message ?? 'transação interrompida'}`));
@@ -164,22 +184,24 @@ export async function kvCompareAndSet<T extends { version: string }>(
   const response = await fetch(`${getApiBaseUrl()}/api/kv/set`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ key, value, expectedVersion }),
+    body: JSON.stringify({ key: storageKey, value, expectedVersion }),
   });
   if (response.status === 409) throw new Error(conflict);
   if (!response.ok) throw new Error(`Erro ao salvar o registro: ${response.status}`);
 }
 
 export async function kvBulkSet(items: Array<{ key: string; value: unknown }>): Promise<boolean> {
+  const namespace = kvNamespace;
+  const storageItems = items.map(({ key, value }) => ({ key: scopedKey(key, namespace), value }));
   if (IS_DEV) {
-    await Promise.all(items.map(({ key, value }) => idbSet(key, value)));
+    await Promise.all(storageItems.map(({ key, value }) => idbSet(key, value)));
     return true;
   }
   try {
     const response = await fetch(`${getApiBaseUrl()}/api/kv/bulk-set`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items }),
+      body: JSON.stringify({ items: storageItems }),
     });
     if (!response.ok) { console.error(`KV BULK SET error: ${response.status}`); return false; }
     return true;
@@ -187,9 +209,11 @@ export async function kvBulkSet(items: Array<{ key: string; value: unknown }>): 
 }
 
 export async function kvBulkGet<T = unknown>(keys: string[]): Promise<Record<string, T | null>> {
+  const namespace = kvNamespace;
+  const storageKeys = keys.map(key => scopedKey(key, namespace));
   if (IS_DEV) {
     const result: Record<string, T | null> = {};
-    await Promise.all(keys.map(async k => { result[k] = await idbGet<T>(k); }));
+    await Promise.all(keys.map(async (key, index) => { result[key] = await idbGet<T>(storageKeys[index]); }));
     return result;
   }
   try {
@@ -197,22 +221,26 @@ export async function kvBulkGet<T = unknown>(keys: string[]): Promise<Record<str
     const response = await fetch(`${getApiBaseUrl()}/api/kv/bulk-get`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ keys }),
+      body: JSON.stringify({ keys: storageKeys }),
     });
     if (!response.ok) { console.error(`KV BULK GET error: ${response.status}`); return {}; }
     const data = await response.json();
-    return data.data || {};
+    const result: Record<string, T | null> = {};
+    keys.forEach((key, index) => { result[key] = data.data?.[storageKeys[index]] ?? null; });
+    return result;
   } catch (error) { console.error('KV BULK GET error:', error); return {}; }
 }
 
 export async function kvClearPattern(pattern: string): Promise<boolean> {
+  const namespace = kvNamespace;
+  const storagePattern = namespace ? `${namespace}:${pattern}` : pattern;
   if (IS_DEV) {
-    const keys = await idbKeys(pattern);
+    const keys = await idbKeys(storagePattern);
     await Promise.all(keys.map(k => idbDelete(k)));
     return true;
   }
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/kv/clear-pattern?pattern=${encodeURIComponent(pattern)}`, {
+    const response = await fetch(`${getApiBaseUrl()}/api/kv/clear-pattern?pattern=${encodeURIComponent(storagePattern)}`, {
       method: 'DELETE',
     });
     if (!response.ok) { console.error(`KV CLEAR PATTERN error: ${response.status}`); return false; }

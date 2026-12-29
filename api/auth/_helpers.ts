@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 
 // Tipos inline (evita importação cross-directory que pode falhar no bundler Vercel)
 export type UserRole = 'admin' | 'gestor' | 'leitura';
-export type ModuleId = 'demonstrativo' | 'despesas' | 'fluxo_caixa' | 'vendas_bonificacoes' | 'folha_pagamento' | 'central_vendas_vw' | 'custos_alugueis';
+export type ModuleId = 'demonstrativo' | 'despesas' | 'fluxo_caixa' | 'vendas_bonificacoes' | 'folha_pagamento' | 'central_vendas_vw' | 'central_vendas_audi' | 'custos_alugueis';
 export type BrandId = 'vw' | 'audi' | 'consolidado' | 'despesas_depto_audi' | 'despesas_depto_vw' | 'ieo' | 'vw_outros' | 'audi_outros';
 export type VendasSubModuleId =
   | 'blindagem.tabela'
@@ -30,7 +30,14 @@ export type CentralVendasVWSubModuleId =
   | 'central_vw.registros'
   | 'central_vw.cadastros'
   | 'central_vw.resumo';
-export const ALL_MODULES: ModuleId[] = ['demonstrativo', 'despesas', 'fluxo_caixa', 'vendas_bonificacoes', 'folha_pagamento', 'central_vendas_vw', 'custos_alugueis'];
+export type CentralVendasAudiSubModuleId =
+  | 'central_audi.analises'
+  | 'central_audi.vendas'
+  | 'central_audi.financeiro'
+  | 'central_audi.registros'
+  | 'central_audi.cadastros'
+  | 'central_audi.resumo';
+export const ALL_MODULES: ModuleId[] = ['demonstrativo', 'despesas', 'fluxo_caixa', 'vendas_bonificacoes', 'folha_pagamento', 'central_vendas_vw', 'central_vendas_audi', 'custos_alugueis'];
 export const ALL_BRANDS: BrandId[] = ['vw', 'audi', 'consolidado', 'vw_outros', 'audi_outros'];
 
 export interface UserRecord {
@@ -44,6 +51,7 @@ export interface UserRecord {
   vendasSubModules?: VendasSubModuleId[];
   folhaSubModules?: string[];
   centralVendasVWSubModules?: CentralVendasVWSubModuleId[];
+  centralVendasAudiSubModules?: CentralVendasAudiSubModuleId[];
   active: boolean;
   createdAt: number;
   updatedAt: number;
@@ -57,6 +65,7 @@ export interface SessionPayload {
   brands: BrandId[];
   vendasSubModules?: VendasSubModuleId[];
   centralVendasVWSubModules?: CentralVendasVWSubModuleId[];
+  centralVendasAudiSubModules?: CentralVendasAudiSubModuleId[];
   expiresAt: number;
 }
 
@@ -86,6 +95,7 @@ export async function createSession(user: UserRecord): Promise<string> {
     brands: user.brands,
     vendasSubModules: user.vendasSubModules,
     centralVendasVWSubModules: user.centralVendasVWSubModules,
+    centralVendasAudiSubModules: user.centralVendasAudiSubModules,
     expiresAt: Date.now() + SESSION_TTL * 1000,
   };
   await redis.setex(KEYS.session(token), SESSION_TTL, JSON.stringify(payload));

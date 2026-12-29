@@ -27,6 +27,7 @@ import { Brand, getSavedBrand, saveBrand, applyBrandTheme } from '@/lib/brands'
 import { initializeFromDatabase, isProduction, saveSelectedFiscalYear } from '@/lib/dataStorage'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { useAuth } from '@/contexts/useAuth'
+import { setKvNamespace } from '@/lib/kvClient'
 import { LoginScreen } from '@/components/LoginScreen'
 import { AdminPage } from '@/components/AdminPage'
 import { CustosAlugueisDashboard } from '@/components/CustosAlugueisDashboard'
@@ -60,7 +61,7 @@ function AppContent() {
   const [currentPage, setCurrentPage] = useState<'app' | 'admin' | 'cadastros'>(() =>
     window.location.pathname === '/admin' ? 'admin' : 'app'
   )
-  const [vendasSubPage, setVendasSubPage] = useState<'selection' | 'blindagem' | 'peliculas' | 'estetica' | 'importar-pdf' | 'assinatura-sign-drive' | 'financiamento-banco-volks' | 'vpecas-condicao-pagamento' | 'despachante' | 'passagem-oficina-funilaria-vw' | 'passagem-oficina-funilaria-audi' | 'consorcio'>('selection')
+  const [vendasSubPage, setVendasSubPage] = useState<'selection' | 'blindagem' | 'peliculas' | 'estetica' | 'importar-pdf' | 'central-vendas-audi' | 'assinatura-sign-drive' | 'financiamento-banco-volks' | 'vpecas-condicao-pagamento' | 'despachante' | 'passagem-oficina-funilaria-vw' | 'passagem-oficina-funilaria-audi' | 'consorcio'>('selection')
   const [folhaSubPage, setFolhaSubPage] = useState<'selection' | 'salarios_fixo' | 'remuneracoes_pj' | 'calculo_comissoes_vw' | 'calculo_comissoes_vw_pos_vendas' | 'remuneracoes_variaveis' | 'premios' | 'comissoes_signdrive_produtos' | 'remuneracao_produtos'>('selection')
   const [cadastrosVariant, setCadastrosVariant] = useState<'blindagem' | 'peliculas' | 'estetica' | 'assinatura-signdrive' | 'consorcio'>('blindagem')
   
@@ -123,6 +124,7 @@ function AppContent() {
   }
   
   const handleChangeBrand = () => {
+    setKvNamespace(null)
     setVendasSubPage('selection')
     setFolhaSubPage('selection')
     setShowBrandSelector(true)
@@ -274,12 +276,26 @@ function AppContent() {
       ) : brand === 'vendas_bonificacoes' ? (
         vendasSubPage === 'selection' ? (
           <VendasSelectionPage
-            onSelect={(option) => setVendasSubPage(option)}
+            onSelect={(option) => {
+              setKvNamespace(option === 'central-vendas-audi' ? 'central_vendas_audi' : null)
+              setVendasSubPage(option)
+            }}
             onChangeBrand={handleChangeBrand}
+          />
+        ) : vendasSubPage === 'central-vendas-audi' ? (
+          <ImportarPDFPage
+            brand="audi"
+            onBack={() => {
+              setKvNamespace(null)
+              setVendasSubPage('selection')
+            }}
           />
         ) : vendasSubPage === 'importar-pdf' ? (
           <ImportarPDFPage
-            onBack={() => setVendasSubPage('selection')}
+            onBack={() => {
+              setKvNamespace(null)
+              setVendasSubPage('selection')
+            }}
           />
         ) : vendasSubPage === 'assinatura-sign-drive' ? (
           <AssinaturaSignDriveDashboard

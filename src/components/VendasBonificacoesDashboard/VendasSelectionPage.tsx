@@ -19,13 +19,14 @@ const PASSAGEM_AUDI_SUBS: VendasSubModuleId[] = ['passagem_audi.cadastro', 'pass
 const CONSORCIO_SUBS: VendasSubModuleId[] = ['consorcio.tabela', 'consorcio.vendas', 'consorcio.analise', 'consorcio.cadastro'];
 
 interface VendasSelectionPageProps {
-  onSelect: (option: 'blindagem' | 'peliculas' | 'estetica' | 'importar-pdf' | 'assinatura-sign-drive' | 'financiamento-banco-volks' | 'vpecas-condicao-pagamento' | 'despachante' | 'passagem-oficina-funilaria-vw' | 'passagem-oficina-funilaria-audi' | 'consorcio') => void;
+  onSelect: (option: 'blindagem' | 'peliculas' | 'estetica' | 'importar-pdf' | 'central-vendas-audi' | 'assinatura-sign-drive' | 'financiamento-banco-volks' | 'vpecas-condicao-pagamento' | 'despachante' | 'passagem-oficina-funilaria-vw' | 'passagem-oficina-funilaria-audi' | 'consorcio') => void;
   onChangeBrand: () => void;
 }
 
 export function VendasSelectionPage({ onSelect, onChangeBrand }: VendasSelectionPageProps) {
   const { canAccessVendasSub, canAccessModule, isAdmin } = useAuth();
   const canCentralVW = isAdmin() || canAccessModule('central_vendas_vw');
+  const canCentralAudi = isAdmin() || canAccessModule('central_vendas_audi');
   const canBlindagem = isAdmin() || BLINDAGEM_SUBS.some(s => canAccessVendasSub(s));
   const canPeliculas = isAdmin() || PELICULAS_SUBS.some(s => canAccessVendasSub(s));
   const canEstetica  = isAdmin() || ESTETICA_SUBS.some(s => canAccessVendasSub(s));
@@ -124,6 +125,24 @@ export function VendasSelectionPage({ onSelect, onChangeBrand }: VendasSelection
                 Central de Vendas VW
               </h2>
               <BaseDateBadge dateKey="base_date:central_vendas_vw" />
+            </div>
+          </button>
+          )}
+
+          {/* Card — Central de Vendas Audi */}
+          {canCentralAudi && (
+          <button
+            onClick={() => onSelect('central-vendas-audi')}
+            className="w-56 bg-white rounded-2xl border-2 border-sky-400 shadow-md hover:shadow-xl hover:border-sky-500 hover:scale-[1.02] transition-all duration-200 p-8 flex flex-col items-center gap-4 text-center group"
+          >
+            <div className="p-4 rounded-full bg-sky-50 group-hover:bg-sky-100 transition-colors">
+              <Car className="w-10 h-10 text-sky-500" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-800 leading-snug">
+                Central de Vendas Audi
+              </h2>
+              <BaseDateBadge dateKey="base_date:central_vendas_audi" />
             </div>
           </button>
           )}

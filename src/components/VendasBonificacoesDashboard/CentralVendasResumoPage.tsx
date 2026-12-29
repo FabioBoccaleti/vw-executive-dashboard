@@ -143,7 +143,7 @@ interface DeptResult {
 }
 
 // ─── Componente principal ─────────────────────────────────────────────────────
-export function CentralVendasResumoPage() {
+export function CentralVendasResumoPage({ brandLabel = 'VW' }: { brandLabel?: 'VW' | 'Audi' }) {
   const CURRENT_YEAR = new Date().getFullYear();
   const CURRENT_MONTH = new Date().getMonth() + 1;
 
@@ -576,7 +576,7 @@ export function CentralVendasResumoPage() {
         <div className="print-header hidden print:block mb-2">
           <div className="flex items-end justify-between border-b-2 border-slate-800 pb-3 mb-4">
             <div>
-              <h1 className="text-2xl font-black text-slate-900 tracking-tight">Resumo Executivo — Central de Vendas VW</h1>
+              <h1 className="text-2xl font-black text-slate-900 tracking-tight">Resumo Executivo — Central de Vendas {brandLabel}</h1>
               <p className="text-sm text-slate-500 mt-0.5">{currLabel} &nbsp;|&nbsp; Comparativo vs. {prevLabel} &nbsp;|&nbsp; {diasUteis} dias úteis</p>
             </div>
             <div className="text-right text-xs text-slate-400">
@@ -1033,7 +1033,7 @@ export function CentralVendasResumoPage() {
 
         {/* Rodapé de impressão */}
         <div className="print:block hidden text-center text-[10px] text-slate-400 border-t border-slate-200 pt-3 mt-2">
-          Documento gerado automaticamente — uso exclusivo interno — Central de Vendas VW
+          Documento gerado automaticamente — uso exclusivo interno — Central de Vendas {brandLabel}
         </div>
 
       </div>

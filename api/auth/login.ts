@@ -91,6 +91,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       modules: foundUser.modules, brands: foundUser.brands,
       vendasSubModules: foundUser.vendasSubModules ?? [],
       centralVendasVWSubModules: foundUser.centralVendasVWSubModules ?? [],
+      centralVendasAudiSubModules: foundUser.centralVendasAudiSubModules ?? [],
       folhaSubModules: foundUser.folhaSubModules ?? [],
       ebitdaSubModules: foundUser.ebitdaSubModules ?? [],
       expiresAt: Date.now() + SESSION_TTL * 1000,

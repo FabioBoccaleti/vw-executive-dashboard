@@ -54,6 +54,7 @@ interface PageResult {
 
 interface ImportarPDFPageProps {
   onBack: () => void;
+  brand?: 'vw' | 'audi';
 }
 
 type RawItem = { x: number; y: number; str: string };
@@ -453,16 +454,16 @@ function pdfResultsToTableRows(pages: PageResult[]): Omit<TabelaDadosRow, 'id'>[
   }));
 }
 
-export function ImportarPDFPage({ onBack }: ImportarPDFPageProps) {
+export function ImportarPDFPage({ onBack, brand = 'vw' }: ImportarPDFPageProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { canAccessCentralVendasVWSub } = useAuth();
+  const { canAccessCentralVendasVWSub, canAccessCentralVendasAudiSub } = useAuth();
 
-  const canCadastros  = canAccessCentralVendasVWSub('central_vw.cadastros');
-  const canRegistros  = canAccessCentralVendasVWSub('central_vw.registros');
-  const canFinanceiro = canAccessCentralVendasVWSub('central_vw.financeiro');
-  const canVendas     = canAccessCentralVendasVWSub('central_vw.vendas');
-  const canAnalises   = canAccessCentralVendasVWSub('central_vw.analises');
-  const canResumo     = canAccessCentralVendasVWSub('central_vw.resumo');
+  const canCadastros  = brand === 'audi' ? canAccessCentralVendasAudiSub('central_audi.cadastros') : canAccessCentralVendasVWSub('central_vw.cadastros');
+  const canRegistros  = brand === 'audi' ? canAccessCentralVendasAudiSub('central_audi.registros') : canAccessCentralVendasVWSub('central_vw.registros');
+  const canFinanceiro = brand === 'audi' ? canAccessCentralVendasAudiSub('central_audi.financeiro') : canAccessCentralVendasVWSub('central_vw.financeiro');
+  const canVendas     = brand === 'audi' ? canAccessCentralVendasAudiSub('central_audi.vendas') : canAccessCentralVendasVWSub('central_vw.vendas');
+  const canAnalises   = brand === 'audi' ? canAccessCentralVendasAudiSub('central_audi.analises') : canAccessCentralVendasVWSub('central_vw.analises');
+  const canResumo     = brand === 'audi' ? canAccessCentralVendasAudiSub('central_audi.resumo') : canAccessCentralVendasVWSub('central_vw.resumo');
 
   const [mainView, setMainView] = useState<'cadastros' | 'manual' | 'registros' | 'financeiro' | 'vendas' | 'analises' | 'resumo'>('resumo');
   const [analiseTab, setAnaliseTab] = useState<'novos' | 'usados' | 'direta' | 'pecas' | 'oficina'>('novos');
@@ -597,7 +598,7 @@ export function ImportarPDFPage({ onBack }: ImportarPDFPageProps) {
       {/* Header */}
       <header className="print:hidden bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between shadow-sm">
         <div>
-          <h1 className="text-lg font-bold text-slate-800">Central de Vendas VW</h1>
+          <h1 className="text-lg font-bold text-slate-800">Central de Vendas {brand.toUpperCase()}</h1>
           <p className="text-xs text-slate-500 mt-0.5">Gerencie registros, importações e financeiro de vendas</p>
         </div>
         <div className="flex items-center gap-3">
@@ -1094,7 +1095,7 @@ export function ImportarPDFPage({ onBack }: ImportarPDFPageProps) {
       )}
 
       {/* Visão Resumo Executivo */}
-      {mainView === 'resumo' && <CentralVendasResumoPage />}
+      {mainView === 'resumo' && <CentralVendasResumoPage brandLabel={brand === 'audi' ? 'Audi' : 'VW'} />}
 
       {/* Visão Vendas */}
       {mainView === 'vendas' && <VendasResultadoDashboard />}
