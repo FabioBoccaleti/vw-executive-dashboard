@@ -10,8 +10,7 @@ import {
   ChevronDown, ChevronUp, Plus, Trash2, BarChart2, DollarSign,
   Percent, ShoppingCart,
 } from 'lucide-react';
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
+import { createAnalysisDataSheet, exportAnalysisWorkbook, type AnalysisExcelSheet } from './analysisExcelExport';
 import { loadVendasResultadoRows, type VendasResultadoRow } from './vendasResultadoStorage';
 import { loadGerentesSupervisores, applyGerenteSemComissao, type GerenteSupervisor } from './gerentesSupervisoresStorage';
 import {
@@ -606,46 +605,15 @@ const VENDOR_SORT_CFG: Record<VendorSort, { label: string }> = {
 
 // ─── Export Excel ─────────────────────────────────────────────────────────────
 async function exportExcel(
-  vendorData: { name: string; vol: number; res: number; marg: number; lb: number; lbPct: number; remVendedor: number }[],
-  monthlyData: { label: string; vol: number; recLiq: number; lb: number; lcb: number; res: number; marg: number }[],
-  modelData: { name: string; vol: number; lb: number; res: number; marg: number }[],
-  periodLabel: string,
   brandLabel: 'VW' | 'Audi',
-) {
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'Sorana Executive Dashboard'; wb.created = new Date();
-  const fill = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
-  const addSheet = (name: string, tab: string, headers: string[], rows: (string | number)[][], widths: number[]) => {
-    const ws = wb.addWorksheet(name, { properties: { tabColor: { argb: tab } } });
-    const t = ws.addRow([`Análise Usados ${brandLabel} — ${periodLabel} — ${name}`]);
-    ws.mergeCells(1, 1, 1, headers.length);
-    t.height = 26; t.eachCell(c => { c.fill = fill('FF1E3A5F'); c.font = { color: { argb: 'FFFFFFFF' }, bold: true, size: 12 }; c.alignment = { vertical: 'middle', horizontal: 'center' }; });
-    const h = ws.addRow(headers);
-    h.height = 22; h.eachCell(c => { c.fill = fill('FF2563EB'); c.font = { color: { argb: 'FFFFFFFF' }, bold: true, size: 10 }; c.alignment = { vertical: 'middle', horizontal: 'center' }; });
-    ws.columns = widths.map(w => ({ width: w }));
-    rows.forEach((row, i) => {
-      const dr = ws.addRow(row); dr.height = 16;
-      dr.eachCell({ includeEmpty: true }, (cell, ci) => {
-        cell.fill = fill(i % 2 === 0 ? 'FFFFFFFF' : 'FFF0F9FF');
-        if (typeof row[ci - 1] === 'number') { cell.numFmt = '"R$"\\ #,##0.00'; cell.alignment = { horizontal: 'right', vertical: 'middle' }; cell.font = { size: 9.5, name: 'Courier New' }; }
-        else { cell.alignment = { horizontal: ci === 1 ? 'left' : 'center', vertical: 'middle' }; cell.font = { size: 9.5 }; }
-      });
-    });
-  };
-  addSheet('Vendedores', 'FF3B82F6', ['Vendedor', 'Vol. Líq.', 'Resultado (R$)', 'Margem %', 'Lucro Bruto (R$)', 'LB %', 'Rem. Vendedor (R$)'],
-    vendorData.map(v => [v.name, v.vol, v.res, v.marg, v.lb, v.lbPct, v.remVendedor]), [28, 10, 18, 12, 18, 12, 18]);
-  const annual = monthlyData.reduce((acc, month) => ({
-    vol: acc.vol + month.vol, recLiq: acc.recLiq + month.recLiq, lb: acc.lb + month.lb,
-    lcb: acc.lcb + month.lcb, res: acc.res + month.res,
-  }), { vol: 0, recLiq: 0, lb: 0, lcb: 0, res: 0 });
-  addSheet('Evolução Mensal', 'FF10B981', ['Mês', 'Vol. Líq.', 'Receita Líq.', 'Lucro Bruto', 'Lucro c/ Bôn.', 'Resultado', 'Margem %'],
-    [...monthlyData.map(m => [m.label, m.vol, m.recLiq, m.lb, m.lcb, m.res, m.marg]),
-      ['Total anual', annual.vol, annual.recLiq, annual.lb, annual.lcb, annual.res, annual.recLiq ? annual.res / annual.recLiq * 100 : 0]], [10, 10, 18, 18, 18, 18, 12]);
-  addSheet('Mix por Marca', 'FFF59E0B', ['Marca', 'Vol.', 'Lucro Bruto', 'Margem %', 'Resultado'],
-    modelData.map(m => [m.name, m.vol, m.lb, m.marg, m.res]), [22, 10, 18, 12, 18]);
-  const buf = await wb.xlsx.writeBuffer();
-  saveAs(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-    `analise-${brandLabel.toLowerCase()}-usados-${periodLabel.toLowerCase().replace(/\//g, '-')}-${new Date().toISOString().split('T')[0]}.xlsx`);
+  year: number,
+  periodLabel: string,
+  records: { name: string; title: string; rows: readonly object[] }[],
+): Promise<void> {
+  const sheets: AnalysisExcelSheet[] = records.map(record =>
+    createAnalysisDataSheet(record.name, `${record.title} - ${brandLabel} - ${periodLabel}`, record.rows),
+  );
+  await exportAnalysisWorkbook(brandLabel, 'Usados', year, sheets);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -767,6 +735,7 @@ export function VendasUsadoAnalise({ brandLabel = 'VW' }: { brandLabel?: 'VW' | 
 
   const devolucoes = useMemo(() => filteredRows.filter(r => r.transacao === 'U07'), [filteredRows]);
   const metrics    = useMemo(() => agg(filteredRows, aliqBon, dsrCfg), [filteredRows, aliqBon, dsrCfg]);
+  const annualMetrics = useMemo(() => agg(yearRows, aliqBon, dsrCfg), [yearRows, aliqBon, dsrCfg]);
 
   const prevMetrics = useMemo(() => {
     if (month === null) return null;
@@ -1347,7 +1316,30 @@ export function VendasUsadoAnalise({ brandLabel = 'VW' }: { brandLabel?: 'VW' | 
           )}
         </div>
         <div className="ml-auto">
-          <button onClick={() => exportExcel(vendorData, monthlyData, modelFamilyData, periodLabel, brandLabel)} disabled={!metrics}
+          <button onClick={() => exportExcel(brandLabel, year, periodLabel, [
+            { name: 'Indicadores', title: 'Indicadores do período', rows: metrics ? [metrics] : [] },
+            { name: 'Resumo anual', title: 'Indicadores consolidados do ano', rows: annualMetrics ? [annualMetrics] : [] },
+            { name: 'Evolução mensal', title: 'Evolução mensal', rows: monthlyData },
+            { name: 'Vendedores', title: 'Ranking completo de vendedores', rows: vendorDataRaw },
+            { name: 'Marcas e famílias', title: 'Mix por marca e família', rows: modelFamilyData },
+            { name: 'Vendas diárias', title: 'Vendas diárias', rows: dailyUsadosData },
+            { name: 'Vendas diárias marca', title: 'Evolução diária por marca', rows: dailyMarcas },
+            { name: 'Vendas diárias vendedor', title: 'Evolução diária por vendedor', rows: dailyVendedores },
+            { name: 'Vendas mensais', title: 'Vendas por mês', rows: monthlyUsadosData },
+            { name: 'Comparativo períodos', title: 'Comparativo de períodos configurados', rows: periodMetrics.map((metric, index) => ({ periodo: periodLabels[index], ...(metric ?? {}) })) },
+            { name: 'Bonificações mensais', title: 'Bonificações por mês', rows: bonusMonthly },
+            { name: 'Bonificações por família', title: 'Bonificações por família', rows: bonFamilyData },
+            { name: 'Receita por origem', title: 'Receita por origem', rows: receitasFonteData },
+            { name: 'Receita por família', title: 'Receita por família', rows: receitasFamiliaData },
+            { name: 'Comissões', title: 'Comissões', rows: comissoesData },
+            { name: 'Juros', title: 'Juros rotativos', rows: jurosData },
+            { name: 'Giro de estoque', title: 'Giro de estoque', rows: giroEstoqueData },
+            { name: 'Matriz de vendas', title: 'Matriz analítica', rows: pivotData.rows },
+            { name: 'Cores', title: 'Mix completo de cores', rows: coresData },
+            { name: 'Comissões por grupo', title: 'Comissões por grupo', rows: comissoesPorGrupoData },
+            { name: 'Tendência', title: 'Tendências', rows: tendenciaData },
+            { name: 'Composição resultado', title: 'Composição do resultado', rows: waterfallData },
+          ])} disabled={!metrics}
             className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors disabled:opacity-40">
             <Download className="w-3.5 h-3.5" /> Exportar Excel
           </button>

@@ -1006,7 +1006,21 @@ function buildServiceExportSheets(
   ];
 
   const createAnalysisRows = (subset: VPecasRow[], onlyConsultants: boolean) => {
-    const groups = new Map<string, Map<number, { nfs: number; gross: number; taxes: number; net: number }>>();
+    type ServiceTotals = {
+      nfs: number;
+      gross: number;
+      iss: number;
+      icms: number;
+      pis: number;
+      cofins: number;
+      difal: number;
+      taxes: number;
+      net: number;
+    };
+    const emptyTotals = (): ServiceTotals => ({
+      nfs: 0, gross: 0, iss: 0, icms: 0, pis: 0, cofins: 0, difal: 0, taxes: 0, net: 0,
+    });
+    const groups = new Map<string, Map<number, ServiceTotals>>();
     const selectedDimensions = onlyConsultants ? dimensions.filter(d => d.label === 'Consultor') : dimensions;
     for (const dimension of selectedDimensions) {
       for (const row of subset) {
@@ -1014,14 +1028,19 @@ function buildServiceExportSheets(
         if (month < 1 || month > 12) continue;
         const groupName = dimension.getGroup(row);
         const key = `${dimension.label}\u0000${groupName}`;
-        const byMonth = groups.get(key) ?? new Map<number, { nfs: number; gross: number; taxes: number; net: number }>();
-        const agg = byMonth.get(month) ?? { nfs: 0, gross: 0, taxes: 0, net: 0 };
+        const byMonth = groups.get(key) ?? new Map<number, ServiceTotals>();
+        const total = byMonth.get(month) ?? emptyTotals();
         const calc = calcRow(row.data);
-        agg.nfs++;
-        agg.gross += calc.valorVenda;
-        agg.taxes += calc.totalImpostos;
-        agg.net += calc.recLiq;
-        byMonth.set(month, agg);
+        total.nfs++;
+        total.gross += calc.valorVenda;
+        total.iss += calc.iss;
+        total.icms += calc.icms;
+        total.pis += calc.pis;
+        total.cofins += calc.cofins;
+        total.difal += calc.difal;
+        total.taxes += calc.totalImpostos;
+        total.net += calc.recLiq;
+        byMonth.set(month, total);
         groups.set(key, byMonth);
       }
     }
@@ -1029,17 +1048,30 @@ function buildServiceExportSheets(
     const result: (string | number)[][] = [];
     for (const [key, byMonth] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       const [dimension, groupName] = key.split('\u0000');
-      const annual = { nfs: 0, gross: 0, taxes: 0, net: 0 };
+      const annual = emptyTotals();
       for (let month = 1; month <= 12; month++) {
         const value = byMonth.get(month);
         if (!value) continue;
-        result.push([monthLabels[month - 1], dimension, groupName, value.nfs, value.gross, value.taxes, value.net]);
+        result.push([
+          monthLabels[month - 1], dimension, groupName, value.nfs, value.gross,
+          value.iss, value.icms, value.pis, value.cofins, value.difal,
+          value.taxes, value.net, value.nfs ? value.gross / value.nfs : 0,
+        ]);
         annual.nfs += value.nfs;
         annual.gross += value.gross;
+        annual.iss += value.iss;
+        annual.icms += value.icms;
+        annual.pis += value.pis;
+        annual.cofins += value.cofins;
+        annual.difal += value.difal;
         annual.taxes += value.taxes;
         annual.net += value.net;
       }
-      result.push(['Total anual', dimension, groupName, annual.nfs, annual.gross, annual.taxes, annual.net]);
+      result.push([
+        'Total anual', dimension, groupName, annual.nfs, annual.gross,
+        annual.iss, annual.icms, annual.pis, annual.cofins, annual.difal,
+        annual.taxes, annual.net, annual.nfs ? annual.gross / annual.nfs : 0,
+      ]);
     }
     return result;
   };
@@ -1048,15 +1080,18 @@ function buildServiceExportSheets(
   for (const config of Object.values(SERVICO_CONFIG)) {
     const departmentRows = rows.filter(row => config.depts.includes(row.data['DEPARTAMENTO']?.trim() ?? ''));
     const yearRows = departmentRows.filter(row => getYr(row) === year);
-    const headers = ['Período', 'Visão', 'Grupo', 'NFs', 'Receita bruta', 'Impostos', 'Receita líquida'];
-    const currencyColumns = [4, 5, 6];
+    const headers = [
+      'Período', 'Visão', 'Grupo', 'NFs', 'Receita bruta', 'ISS', 'ICMS',
+      'PIS', 'COFINS', 'DIFAL', 'Total impostos', 'Receita líquida', 'Ticket médio',
+    ];
+    const currencyColumns = [4, 5, 6, 7, 8, 9, 10, 11, 12];
     result.push({
       name: `${config.label} - Geral`,
       title: `${brandLabel} — ${config.label} — Análise geral — ${year}`,
       headers,
       rows: createAnalysisRows(yearRows, false),
       currencyColumns,
-      columnWidths: [16, 24, 34, 12, 20, 18, 20],
+      columnWidths: [16, 24, 34, 12, 20, 16, 16, 16, 16, 16, 20, 20, 20],
     });
     result.push({
       name: `${config.label} - Consultores`,
@@ -1064,7 +1099,7 @@ function buildServiceExportSheets(
       headers,
       rows: createAnalysisRows(yearRows, true),
       currencyColumns,
-      columnWidths: [16, 24, 34, 12, 20, 18, 20],
+      columnWidths: [16, 24, 34, 12, 20, 16, 16, 16, 16, 16, 20, 20, 20],
     });
   }
   return result;

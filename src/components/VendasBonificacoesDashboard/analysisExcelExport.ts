@@ -5,10 +5,90 @@ export interface AnalysisExcelSheet {
   name: string;
   title: string;
   headers: string[];
-  rows: (string | number | null)[][];
+  rows: (string | number | boolean | null)[][];
   currencyColumns?: number[];
   percentageColumns?: number[];
   columnWidths?: number[];
+}
+
+function flattenRecord(
+  value: unknown,
+  prefix: string,
+  result: Record<string, string | number | boolean | null>,
+): void {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => flattenRecord(item, `${prefix} ${index + 1}`, result));
+    return;
+  }
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    for (const [key, nested] of Object.entries(value)) {
+      flattenRecord(nested, prefix ? `${prefix} / ${key}` : key, result);
+    }
+    return;
+  }
+  if (!prefix) return;
+  result[prefix] = typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? value
+    : null;
+}
+
+function formatHeader(key: string): string {
+  const known: Record<string, string> = {
+    label: 'Período',
+    mes: 'Mês',
+    dia: 'Dia',
+    name: 'Nome',
+    nfs: 'Nº de NFs',
+    vol: 'Volume',
+    qtd: 'Quantidade',
+    recLiq: 'Receita líquida',
+    lbPct: '% lucro bruto',
+    marg: 'Margem %',
+    margPct: 'Margem %',
+    total: 'Total',
+  };
+  if (known[key]) return known[key];
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_/]+/g, ' ')
+    .replace(/\bvol\b/gi, 'Volume')
+    .replace(/\bpct\b/gi, '%')
+    .replace(/\bnfs\b/gi, 'Nº de NFs')
+    .replace(/\bname\b/gi, 'Nome')
+    .replace(/\bmes\b/gi, 'Mês')
+    .replace(/\bqtd\b/gi, 'Quantidade')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^./, char => char.toLocaleUpperCase('pt-BR'));
+}
+
+export function createAnalysisDataSheet<T extends object>(
+  name: string,
+  title: string,
+  records: readonly T[],
+): AnalysisExcelSheet {
+  const flattened = records.map(record => {
+    const result: Record<string, string | number | boolean | null> = {};
+    flattenRecord(record, '', result);
+    return result;
+  });
+  const keys = [...new Set(flattened.flatMap(record => Object.keys(record)))];
+  const headers = keys.map(formatHeader);
+  const rows = flattened.map(record => keys.map(key => record[key] ?? null));
+  const currencyColumns = keys
+    .map((key, index) => /receita|valor|lucro|custo|imposto|taxa|juros|comiss|com\b|dsr|prov|enc|bonus|ticket|resultado|remuneracao|desp|blind|fin|salario|^lb$|^res$/i.test(key) ? index : -1)
+    .filter(index => index >= 0);
+  const percentageColumns = keys
+    .map((key, index) => /pct|percent|marg|%/i.test(key) ? index : -1)
+    .filter(index => index >= 0);
+  return {
+    name,
+    title,
+    headers: headers.length > 0 ? headers : ['Informação'],
+    rows,
+    currencyColumns,
+    percentageColumns,
+  };
 }
 
 const fill = (argb: string): ExcelJS.Fill => ({
