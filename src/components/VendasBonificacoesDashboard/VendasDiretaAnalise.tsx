@@ -538,13 +538,14 @@ async function exportExcel(
   monthlyData: { label: string; vol: number; recLiq: number; lb: number; lcb: number; res: number; marg: number }[],
   modelData: { name: string; vol: number; lb: number; res: number; marg: number }[],
   periodLabel: string,
+  brandLabel: 'VW' | 'Audi',
 ) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Sorana Executive Dashboard'; wb.created = new Date();
   const fill = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
   const addSheet = (name: string, tab: string, headers: string[], rows: (string | number)[][], widths: number[]) => {
     const ws = wb.addWorksheet(name, { properties: { tabColor: { argb: tab } } });
-    const t = ws.addRow([`Análise VD / Frotista — ${periodLabel} — ${name}`]);
+    const t = ws.addRow([`Análise VD / Frotista ${brandLabel} — ${periodLabel} — ${name}`]);
     ws.mergeCells(1, 1, 1, headers.length);
     t.height = 26; t.eachCell(c => { c.fill = fill('FF1E3A5F'); c.font = { color: { argb: 'FFFFFFFF' }, bold: true, size: 12 }; c.alignment = { vertical: 'middle', horizontal: 'center' }; });
     const h = ws.addRow(headers);
@@ -561,19 +562,24 @@ async function exportExcel(
   };
   addSheet('Vendedores', 'FF3B82F6', ['Vendedor', 'Vol. Líq.', 'Resultado (R$)', 'Margem %', 'Com. Líquida (R$)', 'LB %', 'Rem. Vendedor (R$)'],
     vendorData.map(v => [v.name, v.vol, v.res, v.marg, v.lb, v.lbPct, v.remVendedor]), [28, 10, 18, 12, 18, 12, 18]);
+  const annual = monthlyData.reduce((acc, month) => ({
+    vol: acc.vol + month.vol, recLiq: acc.recLiq + month.recLiq, lb: acc.lb + month.lb,
+    lcb: acc.lcb + month.lcb, res: acc.res + month.res,
+  }), { vol: 0, recLiq: 0, lb: 0, lcb: 0, res: 0 });
   addSheet('Evolução Mensal', 'FF10B981', ['Mês', 'Vol. Líq.', 'Receita Líq.', 'Com. Líquida', 'Lucro c/ Bôn.', 'Resultado', 'Margem %'],
-    monthlyData.map(m => [m.label, m.vol, m.recLiq, m.lb, m.lcb, m.res, m.marg]), [10, 10, 18, 18, 18, 18, 12]);
+    [...monthlyData.map(m => [m.label, m.vol, m.recLiq, m.lb, m.lcb, m.res, m.marg]),
+      ['Total anual', annual.vol, annual.recLiq, annual.lb, annual.lcb, annual.res, annual.recLiq ? annual.res / annual.recLiq * 100 : 0]], [10, 10, 18, 18, 18, 18, 12]);
   addSheet('Mix por Marca VD', 'FFF59E0B', ['Modelo', 'Vol.', 'Com. Líquida', 'Margem %', 'Resultado'],
     modelData.map(m => [m.name, m.vol, m.lb, m.marg, m.res]), [22, 10, 18, 12, 18]);
   const buf = await wb.xlsx.writeBuffer();
   saveAs(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-    `analise-vd-frotista-${periodLabel.toLowerCase().replace(/\//g, '-')}-${new Date().toISOString().split('T')[0]}.xlsx`);
+    `analise-${brandLabel.toLowerCase()}-vd-frotista-${periodLabel.toLowerCase().replace(/\//g, '-')}-${new Date().toISOString().split('T')[0]}.xlsx`);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // COMPONENTE PRINCIPAL
 // ═══════════════════════════════════════════════════════════════════════════════
-export function VendasDiretaAnalise() {
+export function VendasDiretaAnalise({ brandLabel = 'VW' }: { brandLabel?: 'VW' | 'Audi' }) {
   const today    = new Date();
   const curYear  = today.getFullYear();
   const curMonth = today.getMonth() + 1;
@@ -1233,7 +1239,7 @@ export function VendasDiretaAnalise() {
           )}
         </div>
         <div className="ml-auto">
-          <button onClick={() => exportExcel(vendorData, monthlyData, modelFamilyData, periodLabel)} disabled={!metrics}
+          <button onClick={() => exportExcel(vendorData, monthlyData, modelFamilyData, periodLabel, brandLabel)} disabled={!metrics}
             className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors disabled:opacity-40">
             <Download className="w-3.5 h-3.5" /> Exportar Excel
           </button>

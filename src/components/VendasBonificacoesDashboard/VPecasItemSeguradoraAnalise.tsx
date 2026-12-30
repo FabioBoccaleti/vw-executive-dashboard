@@ -44,7 +44,7 @@ function SH({ children, right }: { children: React.ReactNode; right?: React.Reac
   );
 }
 
-export default function VPecasItemSeguradoraAnalise() {
+export default function VPecasItemSeguradoraAnalise({ onYearChange }: { onYearChange?: (year: number) => void }) {
   const curYear = new Date().getFullYear();
   const [allItemRows, setAllItemRows] = useState<VPecasItemRow[]>([]);
   const [segNomes, setSegNomes]       = useState<Set<string>>(new Set());
@@ -53,6 +53,8 @@ export default function VPecasItemSeguradoraAnalise() {
   const [month, setMonth]             = useState<number | null>(new Date().getMonth() + 1);
   const [prejExpanded, setPrejExpanded] = useState(false);
   const [lucroExpanded, setLucroExpanded] = useState(false);
+
+  useEffect(() => onYearChange?.(year), [year, onYearChange]);
 
   useEffect(() => {
     Promise.all([
@@ -196,7 +198,11 @@ export default function VPecasItemSeguradoraAnalise() {
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-3 flex items-center gap-4 flex-wrap">
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
           ANO
-          <select value={year} onChange={e => setYear(+e.target.value)}
+          <select value={year} onChange={e => {
+            const nextYear = +e.target.value;
+            setYear(nextYear);
+            onYearChange?.(nextYear);
+          }}
             className="border border-slate-200 rounded px-2 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-sky-400">
             {availYears.map(y => <option key={y} value={y}>{y}</option>)}
           </select>

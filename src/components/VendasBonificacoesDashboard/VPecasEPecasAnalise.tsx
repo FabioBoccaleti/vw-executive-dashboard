@@ -196,7 +196,7 @@ function TipTaxaEP({ active, payload, label }: {
 }
 
 // ─── Componente principal ─────────────────────────────────────────────────────
-export default function VPecasEPecasAnalise() {
+export default function VPecasEPecasAnalise({ onYearChange }: { onYearChange?: (year: number) => void }) {
   const curYear = new Date().getFullYear();
   const [allRows, setAllRows]     = useState<VPecasEPecasRow[]>([]);
   const [overrides, setOverrides] = useState<Record<string, PecasOverride>>({});
@@ -212,6 +212,8 @@ export default function VPecasEPecasAnalise() {
   const [showPrevYear, setShowPrevYear] = useState(false);
   const [prejExpanded, setPrejExpanded] = useState(false);
   const [lucroExpanded, setLucroExpanded] = useState(false);
+
+  useEffect(() => onYearChange?.(year), [year, onYearChange]);
 
   useEffect(() => {
     Promise.all([loadVPecasEPecasRows(), loadVPecasEPecasDevolucaoRows(), loadOverrides(), loadTaxaEPecasRows()]).then(([rows, devol, ov, taxaRows]) => {
@@ -454,7 +456,11 @@ export default function VPecasEPecasAnalise() {
           ANO
           <select
             value={year}
-            onChange={e => setYear(+e.target.value)}
+            onChange={e => {
+              const nextYear = +e.target.value;
+              setYear(nextYear);
+              onYearChange?.(nextYear);
+            }}
             className="border border-slate-200 rounded px-2 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-teal-400"
           >
             {availYears.map(y => <option key={y} value={y}>{y}</option>)}

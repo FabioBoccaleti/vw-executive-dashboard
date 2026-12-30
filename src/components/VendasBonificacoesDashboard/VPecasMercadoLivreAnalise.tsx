@@ -195,7 +195,7 @@ function TipTaxaML({ active, payload, label }: {
 }
 
 // ─── Componente principal ─────────────────────────────────────────────────────
-export default function VPecasMercadoLivreAnalise() {
+export default function VPecasMercadoLivreAnalise({ onYearChange }: { onYearChange?: (year: number) => void }) {
   const curYear = new Date().getFullYear();
   const [allRows, setAllRows]   = useState<VPecasMLRow[]>([]);
   const [overrides, setOverrides] = useState<Record<string, PecasOverride>>({});
@@ -211,6 +211,8 @@ export default function VPecasMercadoLivreAnalise() {
   const [showPrevYear, setShowPrevYear] = useState(false);
   const [prejExpanded, setPrejExpanded] = useState(false);
   const [lucroExpanded, setLucroExpanded] = useState(false);
+
+  useEffect(() => onYearChange?.(year), [year, onYearChange]);
 
   useEffect(() => {
     Promise.all([loadVPecasMLRows(), loadVPecasMLDevolucaoRows(), loadOverrides(), loadTaxaMLRows()]).then(([rows, devol, ov, taxaRows]) => {
@@ -480,7 +482,11 @@ export default function VPecasMercadoLivreAnalise() {
           ANO
           <select
             value={year}
-            onChange={e => setYear(+e.target.value)}
+            onChange={e => {
+              const nextYear = +e.target.value;
+              setYear(nextYear);
+              onYearChange?.(nextYear);
+            }}
             className="border border-slate-200 rounded px-2 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-orange-400"
           >
             {availYears.map(y => <option key={y} value={y}>{y}</option>)}

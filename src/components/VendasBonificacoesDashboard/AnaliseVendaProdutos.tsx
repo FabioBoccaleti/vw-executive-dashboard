@@ -331,7 +331,7 @@ function TipVendors({ active, payload, label }: { active?: boolean; payload?: { 
 }
 
 // ─── Componente principal ─────────────────────────────────────────────────────
-export default function AnaliseVendaProdutos() {
+export default function AnaliseVendaProdutos({ onYearChange }: { onYearChange?: (year: number) => void }) {
   const curYear = new Date().getFullYear();
 
   const [allRows, setAllRows]   = useState<VPecasItemRow[]>([]);
@@ -348,6 +348,8 @@ export default function AnaliseVendaProdutos() {
   const [dsrCfg, setDsrCfg]             = useState<VendasDsrConfig[]>([]);
   const [remunMode, setRemunMode]       = useState<RemunMode>('total');
   const [showAllRemun, setShowAllRemun] = useState(false);
+
+  useEffect(() => onYearChange?.(year), [year, onYearChange]);
 
   useEffect(() => {
     Promise.all([loadProdutosRows(), loadRemuneracaoProdutos(), loadVendasDsr()]).then(([rows, rem, dsr]) => {
@@ -579,7 +581,11 @@ export default function AnaliseVendaProdutos() {
           <div className="relative mr-2">
             <select
               value={year}
-              onChange={e => setYear(Number(e.target.value))}
+              onChange={e => {
+                const nextYear = Number(e.target.value);
+                setYear(nextYear);
+                onYearChange?.(nextYear);
+              }}
               className="appearance-none text-sm font-bold text-slate-700 border border-slate-200 rounded-lg pl-3 pr-7 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-violet-400 cursor-pointer"
             >
               {availYears.map(y => <option key={y} value={y}>{y}</option>)}

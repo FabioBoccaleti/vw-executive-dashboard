@@ -1086,11 +1086,11 @@ export function ImportarPDFPage({ onBack, brand = 'vw' }: ImportarPDFPageProps) 
             ))}
           </div>
           {/* Conteúdo */}
-          {analiseTab === 'novos' && <VendasNovoAnalise />}
-          {analiseTab === 'usados' && <VendasUsadoAnalise />}
-          {analiseTab === 'direta' && <VendasDiretaAnalise />}
-          {analiseTab === 'pecas' && <VPecasAnalise />}
-          {analiseTab === 'oficina' && <VServicosAnalise />}
+          {analiseTab === 'novos' && <VendasNovoAnalise brandLabel={brand === 'audi' ? 'Audi' : 'VW'} />}
+          {analiseTab === 'usados' && <VendasUsadoAnalise brandLabel={brand === 'audi' ? 'Audi' : 'VW'} />}
+          {analiseTab === 'direta' && <VendasDiretaAnalise brandLabel={brand === 'audi' ? 'Audi' : 'VW'} />}
+          {analiseTab === 'pecas' && <VPecasAnalise brandLabel={brand === 'audi' ? 'Audi' : 'VW'} />}
+          {analiseTab === 'oficina' && <VServicosAnalise brandLabel={brand === 'audi' ? 'Audi' : 'VW'} />}
         </div>
       )}
 

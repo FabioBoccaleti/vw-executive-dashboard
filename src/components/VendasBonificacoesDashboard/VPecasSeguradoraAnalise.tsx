@@ -133,7 +133,7 @@ function TipBRL({ active, payload, label }: { active?: boolean; payload?: { name
 }
 
 // ─── Componente principal ─────────────────────────────────────────────────────
-export default function VPecasSeguradoraAnalise() {
+export default function VPecasSeguradoraAnalise({ onYearChange }: { onYearChange?: (year: number) => void }) {
   const curYear = new Date().getFullYear();
   const [allRows, setAllRows]   = useState<VPecasSegRow[]>([]);
   const [loading, setLoading]   = useState(true);
@@ -158,6 +158,7 @@ export default function VPecasSeguradoraAnalise() {
   // NFs com lucro
   const [lucroExpanded, setLucroExpanded] = useState(false);
   const [lucroSeg, setLucroSeg] = useState('Todas');
+  useEffect(() => onYearChange?.(year), [year, onYearChange]);
   useEffect(() => {
     Promise.all([loadVPecasSegRows(), loadVPecasSegDevolucaoRows()]).then(([rows, devol]) => {
       setAllRows([...rows, ...devol]);
@@ -402,7 +403,11 @@ export default function VPecasSeguradoraAnalise() {
           ANO
           <select
             value={year}
-            onChange={e => setYear(+e.target.value)}
+            onChange={e => {
+              const nextYear = +e.target.value;
+              setYear(nextYear);
+              onYearChange?.(nextYear);
+            }}
             className="border border-slate-200 rounded px-2 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-sky-400"
           >
             {availYears.map(y => <option key={y} value={y}>{y}</option>)}

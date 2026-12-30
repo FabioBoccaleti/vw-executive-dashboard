@@ -95,10 +95,11 @@ interface Props {
   servicosRows: VPecasRow[];
   /** Departamentos usados para filtrar peças (SERIE ≠ RPS). Padrão: ['104','122'] */
   pecasDepts?: string[];
+  onYearChange?: (year: number) => void;
 }
 
 // ─── Componente ───────────────────────────────────────────────────────────────
-export default function VServicosConsultorAnalise({ servicosRows, pecasDepts }: Props) {
+export default function VServicosConsultorAnalise({ servicosRows, pecasDepts, onYearChange }: Props) {
   const deptSet = useMemo(() => new Set(pecasDepts ?? ['104', '122']), [pecasDepts]);
   const curYear = new Date().getFullYear();
 
@@ -115,6 +116,8 @@ export default function VServicosConsultorAnalise({ servicosRows, pecasDepts }: 
   const [cmpActive, setCmpActive] = useState(false);
   const [cmpMonth, setCmpMonth]   = useState<number>(new Date().getMonth() + 1);
   const [cmpYear, setCmpYear]     = useState<number>(curYear - 1);
+
+  useEffect(() => onYearChange?.(year), [year, onYearChange]);
 
   // Carrega peças (SERIE ≠ RPS) filtradas pelo dept configurado
   useEffect(() => {
@@ -498,7 +501,11 @@ export default function VServicosConsultorAnalise({ servicosRows, pecasDepts }: 
             ANO
             <select
               value={year}
-              onChange={e => setYear(+e.target.value)}
+              onChange={e => {
+                const nextYear = +e.target.value;
+                setYear(nextYear);
+                onYearChange?.(nextYear);
+              }}
               className="border border-slate-200 rounded px-2 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-teal-400"
             >
               {availYears.map(y => <option key={y} value={y}>{y}</option>)}

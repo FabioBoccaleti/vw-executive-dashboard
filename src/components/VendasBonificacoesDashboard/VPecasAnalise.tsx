@@ -5,9 +5,13 @@ import {
   ResponsiveContainer, ComposedChart, Line, Cell, PieChart, Pie, LabelList,
   ReferenceLine, Legend,
 } from 'recharts';
-import { TrendingUp, TrendingDown } from 'lucide-react';
+import { Download, TrendingUp, TrendingDown } from 'lucide-react';
 import { loadVPecasRows, loadVPecasDevolucaoRows, type VPecasRow } from './vPecasStorage';
-import { loadVPecasItemRows, type VPecasItemRow } from './vPecasItemStorage';
+import { loadVPecasItemRows, loadVPecasItemDevolucaoRows, type VPecasItemRow } from './vPecasItemStorage';
+import { loadVPecasSegRows, loadVPecasSegDevolucaoRows, type VPecasSegRow } from './vPecasSeguradoraStorage';
+import { loadVPecasMLRows, loadVPecasMLDevolucaoRows, type VPecasMLRow } from './vPecasMercadoLivreStorage';
+import { loadVPecasEPecasRows, loadVPecasEPecasDevolucaoRows, type VPecasEPecasRow } from './vPecasEPecasStorage';
+import { loadProdutosRows } from './produtosMonitoradosStorage';
 import VPecasSeguradoraAnalise from './VPecasSeguradoraAnalise';
 import VPecasComparativo from './VPecasComparativo';
 import VPecasItemSeguradoraAnalise from './VPecasItemSeguradoraAnalise';
@@ -19,6 +23,8 @@ import { loadTaxaMLRows } from './taxaMercadoLivreStorage';
 import type { TaxaMLRow } from './taxaMercadoLivreStorage';
 import { loadTaxaEPecasRows } from './taxaEPecasStorage';
 import type { TaxaEPecasRow } from './taxaEPecasStorage';
+import { toast } from 'sonner';
+import { exportAnalysisWorkbook, type AnalysisExcelSheet } from './analysisExcelExport';
 
 // ─── Paleta ───────────────────────────────────────────────────────────────────
 const MS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
@@ -259,11 +265,150 @@ function calcItem(d: Record<string, string>): { recLiq: number; lucroBruto: numb
   return { recLiq, lucroBruto, lbPct };
 }
 
+type ExportablePecasRow = {
+  periodoImport?: string;
+  isDevolucao?: boolean;
+  data: Record<string, string>;
+};
+
+type ExportDataset = { name: string; rows: ExportablePecasRow[]; fields: string[] };
+
+const PECAS_NF_EXPORT_FIELDS = [
+  'DTA_ENTRADA_SAIDA', 'DTA_DOCUMENTO', 'NUMERO_NOTA_FISCAL', 'SERIE_NOTA_FISCAL',
+  'DEPARTAMENTO', 'NOME_DEPARTAMENTO', 'TIPO_TRANSACAO', 'NOME_TIPO_TRANSACAO',
+  'NOME_VENDEDOR', 'NOME_CLIENTE', 'CIDADE', 'ESTADO', 'LIQ_NOTA_FISCAL',
+  'VAL_ISS', 'VAL_ICMS', 'VAL_PIS', 'VAL_COFINS', 'VAL_ICMS_PARTIL_UF_DEST',
+  'VAL_ICMS_COMB_POBREZA', 'TOT_CUSTO_MEDIO',
+];
+const PECAS_ITEM_EXPORT_FIELDS = [
+  'DTA_ENTRADA_SAIDA', 'NUMERO_NOTA_FISCAL', 'SERIE_NOTA_FISCAL',
+  'ITEM_ESTOQUE_PUB', 'DES_ITEM_ESTOQUE', 'DEPARTAMENTO', 'NOME_DEPARTAMENTO',
+  'TIPO_TRANSACAO', 'NOME_VENDEDOR', 'NOME_CLIENTE', 'QUANTIDADE', 'VAL_VENDA',
+  'VAL_IMPOSTOS', 'VAL_DESCONTO', 'CUSTO_MEDIO', 'VAL_RENTABILIDADE',
+];
+
+function getExportPeriod(row: ExportablePecasRow): { year: number; month: number } {
+  if (row.periodoImport) {
+    const [year, month] = row.periodoImport.split('-').map(Number);
+    if (year > 2000 && month >= 1 && month <= 12) return { year, month };
+  }
+  const date = row.data['DTA_ENTRADA_SAIDA'] ?? row.data['DTA_DOCUMENTO'] ?? '';
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(date)) {
+    const [, month, year] = date.split('/').map(Number);
+    return { year, month };
+  }
+  if (/^\d{4}-\d{2}-\d{2}/.test(date)) {
+    const [year, month] = date.split('-').map(Number);
+    return { year, month };
+  }
+  return { year: 0, month: 0 };
+}
+
+function buildPecasExportSheets(datasets: ExportDataset[], year: number): AnalysisExcelSheet[] {
+  const monthLabels = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  const summaries: (string | number)[][] = [];
+  const sheets: AnalysisExcelSheet[] = [];
+
+  for (const dataset of datasets) {
+    const rows = dataset.rows.filter(row => getExportPeriod(row).year === year);
+    const byMonth = Array.from({ length: 12 }, () => ({
+      records: 0, units: 0, gross: 0, taxes: 0, cost: 0,
+    }));
+
+    for (const row of rows) {
+      const { month } = getExportPeriod(row);
+      if (month < 1 || month > 12) continue;
+      const total = byMonth[month - 1];
+      const d = row.data;
+      const gross = n(d['LIQ_NOTA_FISCAL'] ?? d['VAL_VENDA']);
+      const taxes = n(d['VAL_ISS']) + n(d['VAL_ICMS']) + n(d['VAL_PIS']) + n(d['VAL_COFINS'])
+        + n(d['VAL_ICMS_PARTIL_UF_DEST']) + n(d['VAL_ICMS_COMB_POBREZA'])
+        + n(d['VAL_IMPOSTOS']);
+      total.records++;
+      total.units += n(d['QUANTIDADE']);
+      total.gross += gross;
+      total.taxes += taxes;
+      total.cost += n(d['TOT_CUSTO_MEDIO'] ?? d['CUSTO_MEDIO']);
+    }
+
+    const annual = byMonth.reduce((acc, month) => ({
+      records: acc.records + month.records,
+      units: acc.units + month.units,
+      gross: acc.gross + month.gross,
+      taxes: acc.taxes + month.taxes,
+      cost: acc.cost + month.cost,
+    }), { records: 0, units: 0, gross: 0, taxes: 0, cost: 0 });
+
+    byMonth.forEach((month, index) => {
+      const net = month.gross - month.taxes;
+      const profit = net - month.cost;
+      summaries.push([
+        dataset.name, monthLabels[index], month.records, month.units, month.gross,
+        month.taxes, net, month.cost, profit, net ? profit / net * 100 : 0,
+      ]);
+    });
+    const annualNet = annual.gross - annual.taxes;
+    summaries.push([
+      dataset.name, 'Total anual', annual.records, annual.units, annual.gross,
+      annual.taxes, annualNet, annual.cost, annualNet - annual.cost,
+      annualNet ? (annualNet - annual.cost) / annualNet * 100 : 0,
+    ]);
+
+    const dataHeaders = dataset.fields;
+    const headers = ['Ano', 'Mês', 'Registro', ...dataHeaders];
+    const currencyColumns = dataHeaders
+      .map((key, index) => /^(VAL_|TOT_|LIQ_|CUSTO_|PERCENT_)/.test(key) ? index + 3 : -1)
+      .filter(index => index >= 0);
+    const percentageColumns = dataHeaders
+      .map((key, index) => key.startsWith('PERCENT_') ? index + 3 : -1)
+      .filter(index => index >= 0);
+    const dataRows = rows.map(row => {
+      const { year: rowYear, month } = getExportPeriod(row);
+      return [
+        rowYear,
+        monthLabels[month - 1] ?? '',
+        row.isDevolucao ? 'Devolução' : 'Venda',
+        ...dataHeaders.map(key => {
+          const value = row.data[key] ?? '';
+          if (/^(VAL_|TOT_|LIQ_|CUSTO_|PERCENT_|QUANTIDADE)/.test(key) && value !== '') {
+            const parsed = Number(value.replace(',', '.'));
+            if (Number.isFinite(parsed)) return parsed;
+          }
+          return value;
+        }),
+      ];
+    });
+
+    sheets.push({
+      name: dataset.name,
+      title: `${dataset.name} — ${year} — ${rows.length.toLocaleString('pt-BR')} registros`,
+      headers,
+      rows: dataRows,
+      currencyColumns,
+      percentageColumns,
+    });
+  }
+
+  return [
+    {
+      name: 'Resumo mensal e anual',
+      title: `Peças ${year} — visão mensal e total anual`,
+      headers: ['Análise', 'Período', 'Registros', 'Unidades', 'Receita bruta', 'Impostos', 'Receita líquida', 'Custo', 'Lucro bruto', 'Margem %'],
+      rows: summaries,
+      currencyColumns: [4, 5, 6, 7, 8],
+      percentageColumns: [9],
+      columnWidths: [28, 16, 14, 14, 20, 18, 20, 18, 18, 14],
+    },
+    ...sheets,
+  ];
+}
+
 // ─── Componente principal ─────────────────────────────────────────────────────
-export default function VPecasAnalise() {
+export default function VPecasAnalise({ brandLabel = 'VW' }: { brandLabel?: 'VW' | 'Audi' }) {
   const curYear = new Date().getFullYear();
   const [allRows, setAllRows] = useState<VPecasRow[]>([]);
   const [loading, setLoading]  = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [year, setYear]        = useState(curYear);
   const [month, setMonth]      = useState<number | null>(new Date().getMonth() + 1);
   const [deptMetric, setDeptMetric] = useState<'nfs' | 'valorVenda' | 'recLiq' | 'lucroBruto'>('valorVenda');
@@ -782,6 +927,53 @@ export default function VPecasAnalise() {
       .slice(0, 40);
   }, [filteredItemRows, itemPrejuizoDept]);
 
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const [
+        itemRows, itemDevolutions, insurerRows, insurerDevolutions,
+        marketRows, marketDevolutions, ePecasRows, ePecasDevolutions, monitoredRows,
+      ] = await Promise.all([
+        loadVPecasItemRows(),
+        loadVPecasItemDevolucaoRows(),
+        loadVPecasSegRows(),
+        loadVPecasSegDevolucaoRows(),
+        loadVPecasMLRows(),
+        loadVPecasMLDevolucaoRows(),
+        loadVPecasEPecasRows(),
+        loadVPecasEPecasDevolucaoRows(),
+        loadProdutosRows(),
+      ]);
+      const insurerNames = new Set(insurerRows.map(row => row.data['NOME_CLIENTE']?.trim()).filter(Boolean));
+      const allItemRows = [...itemRows, ...itemDevolutions];
+      const insurerItems = allItemRows.filter(row => {
+        const department = row.data['DEPARTAMENTO']?.trim() ?? '';
+        const customer = row.data['NOME_CLIENTE']?.trim() ?? '';
+        return ['103', '108'].includes(department) && (insurerNames.size === 0 || insurerNames.has(customer));
+      });
+      const datasets: ExportDataset[] = [
+        { name: 'Análise por NF', rows: allRows, fields: PECAS_NF_EXPORT_FIELDS },
+        { name: 'Análise por Item', rows: allItemRows, fields: PECAS_ITEM_EXPORT_FIELDS },
+        { name: 'Seguradora Balcão', rows: [...insurerRows, ...insurerDevolutions], fields: PECAS_NF_EXPORT_FIELDS },
+        { name: 'Itens Seguradora', rows: insurerItems, fields: PECAS_ITEM_EXPORT_FIELDS },
+        { name: 'Mercado Livre', rows: [...marketRows, ...marketDevolutions], fields: PECAS_NF_EXPORT_FIELDS },
+        { name: 'E-Peças', rows: [...ePecasRows, ...ePecasDevolutions], fields: PECAS_NF_EXPORT_FIELDS },
+        { name: 'Venda de Produtos', rows: monitoredRows, fields: PECAS_ITEM_EXPORT_FIELDS },
+      ];
+      const sheets = buildPecasExportSheets(datasets, year).map(sheet => ({
+        ...sheet,
+        title: `${brandLabel} — ${sheet.title}`,
+      }));
+      await exportAnalysisWorkbook(brandLabel, 'Pecas', year, sheets);
+      toast.success(`Arquivo de análises de Peças (${brandLabel}) exportado.`);
+    } catch (error) {
+      console.error('Erro ao exportar análises de Peças:', error);
+      toast.error('Não foi possível exportar as análises de Peças. Tente novamente.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const itemDeptSummary = useMemo(() => {
     const map = new Map<string, { total: number; comLucro: number; comPrejuizo: number; lucroBruto: number; recLiq: number }>();
     for (const r of filteredItemRows) {
@@ -858,7 +1050,7 @@ export default function VPecasAnalise() {
       </div>}
 
       {/* ── Sub-tabs Análise ──────────────────────────────────────────────── */}
-      <div className="flex gap-1 bg-white rounded-xl border border-slate-200 shadow-sm px-3 py-2">
+      <div className="flex flex-wrap items-center gap-1 bg-white rounded-xl border border-slate-200 shadow-sm px-3 py-2">
         <button
           onClick={() => setAnaliseTab('nfs')}
           className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${analiseTab === 'nfs' ? 'bg-violet-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100'}`}
@@ -900,6 +1092,14 @@ export default function VPecasAnalise() {
           className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${analiseTab === 'produtosvp' ? 'bg-violet-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100'}`}
         >
           Análise Venda de Produtos
+        </button>
+        <button
+          onClick={handleExport}
+          disabled={exporting}
+          className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-wait disabled:opacity-60"
+        >
+          <Download className="h-3.5 w-3.5" />
+          {exporting ? 'Gerando...' : 'Exportar Excel'}
         </button>
       </div>
 
@@ -1972,11 +2172,11 @@ export default function VPecasAnalise() {
 
       </>}
 
-      {analiseTab === 'seg' && <VPecasSeguradoraAnalise />}
-      {analiseTab === 'itemSeg' && <VPecasItemSeguradoraAnalise />}
-      {analiseTab === 'ml' && <VPecasMercadoLivreAnalise />}
-      {analiseTab === 'ep' && <VPecasEPecasAnalise />}
-      {analiseTab === 'produtosvp' && <AnaliseVendaProdutos />}
+      {analiseTab === 'seg' && <VPecasSeguradoraAnalise onYearChange={setYear} />}
+      {analiseTab === 'itemSeg' && <VPecasItemSeguradoraAnalise onYearChange={setYear} />}
+      {analiseTab === 'ml' && <VPecasMercadoLivreAnalise onYearChange={setYear} />}
+      {analiseTab === 'ep' && <VPecasEPecasAnalise onYearChange={setYear} />}
+      {analiseTab === 'produtosvp' && <AnaliseVendaProdutos onYearChange={setYear} />}
     </div>
   );
 }

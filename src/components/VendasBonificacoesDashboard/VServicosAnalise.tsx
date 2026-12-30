@@ -4,10 +4,12 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, ComposedChart, Line, Cell, PieChart, Pie, LabelList, Legend,
 } from 'recharts';
-import { TrendingUp, TrendingDown } from 'lucide-react';
+import { Download, TrendingUp, TrendingDown } from 'lucide-react';
 import { loadVPecasRows, type VPecasRow } from './vPecasStorage';
 import VServicosConsultorAnalise from './VServicosConsultorAnalise';
 import { calcServicoValorVenda } from './vServicosCalculos';
+import { toast } from 'sonner';
+import { exportAnalysisWorkbook, type AnalysisExcelSheet } from './analysisExcelExport';
 
 // ─── Paleta ───────────────────────────────────────────────────────────────────
 const MS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
@@ -193,7 +195,12 @@ function latestPeriod(rows: VPecasRow[]): { year: number; month: number } {
 }
 
 // ─── Painel de análise de uma categoria ──────────────────────────────────────
-function ServicoPanel({ rows, color, depts }: { rows: VPecasRow[]; color: string; depts: string[] }) {
+function ServicoPanel({ rows, color, depts, onYearChange }: {
+  rows: VPecasRow[];
+  color: string;
+  depts: string[];
+  onYearChange: (year: number) => void;
+}) {
   const curYear = new Date().getFullYear();
   const [year, setYear]   = useState(() => latestPeriod(rows).year);
   const [month, setMonth] = useState<number | null>(() => latestPeriod(rows).month);
@@ -203,6 +210,8 @@ function ServicoPanel({ rows, color, depts }: { rows: VPecasRow[]; color: string
   const [vendorExpanded, setVendorExpanded] = useState(false);
   const [estadoExpanded, setEstadoExpanded] = useState(false);
   const [clienteExpanded, setClienteExpanded] = useState(false);
+
+  useEffect(() => onYearChange(year), [year, onYearChange]);
 
   // ─── Evolução Diária: estados ──────────────────────────────────────────────
   const [selConsultor, setSelConsultor]   = useState<string | null>(null);
@@ -425,7 +434,11 @@ function ServicoPanel({ rows, color, depts }: { rows: VPecasRow[]; color: string
           ANO
           <select
             value={year}
-            onChange={e => setYear(+e.target.value)}
+            onChange={e => {
+              const nextYear = +e.target.value;
+              setYear(nextYear);
+              onYearChange(nextYear);
+            }}
             className="border border-slate-200 rounded px-2 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-teal-400"
           >
             {availYears.map(y => <option key={y} value={y}>{y}</option>)}
@@ -978,10 +991,91 @@ function ServicoPanel({ rows, color, depts }: { rows: VPecasRow[]; color: string
   );
 }
 
+function buildServiceExportSheets(
+  rows: VPecasRow[],
+  year: number,
+  brandLabel: 'VW' | 'Audi',
+): AnalysisExcelSheet[] {
+  const monthLabels = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  const dimensions: { label: string; getGroup: (row: VPecasRow) => string }[] = [
+    { label: 'Total do mês', getGroup: () => 'Todos os serviços' },
+    { label: 'Tipo de transação', getGroup: row => row.data['TIPO_TRANSACAO']?.trim() || '(sem tipo)' },
+    { label: 'Consultor', getGroup: row => row.data['NOME_VENDEDOR']?.trim() || '(sem consultor)' },
+    { label: 'Estado', getGroup: row => row.data['ESTADO']?.trim() || '(sem UF)' },
+    { label: 'Cliente', getGroup: row => row.data['NOME_CLIENTE']?.trim() || '(sem cliente)' },
+  ];
+
+  const createAnalysisRows = (subset: VPecasRow[], onlyConsultants: boolean) => {
+    const groups = new Map<string, Map<number, { nfs: number; gross: number; taxes: number; net: number }>>();
+    const selectedDimensions = onlyConsultants ? dimensions.filter(d => d.label === 'Consultor') : dimensions;
+    for (const dimension of selectedDimensions) {
+      for (const row of subset) {
+        const month = getMo(row);
+        if (month < 1 || month > 12) continue;
+        const groupName = dimension.getGroup(row);
+        const key = `${dimension.label}\u0000${groupName}`;
+        const byMonth = groups.get(key) ?? new Map<number, { nfs: number; gross: number; taxes: number; net: number }>();
+        const agg = byMonth.get(month) ?? { nfs: 0, gross: 0, taxes: 0, net: 0 };
+        const calc = calcRow(row.data);
+        agg.nfs++;
+        agg.gross += calc.valorVenda;
+        agg.taxes += calc.totalImpostos;
+        agg.net += calc.recLiq;
+        byMonth.set(month, agg);
+        groups.set(key, byMonth);
+      }
+    }
+
+    const result: (string | number)[][] = [];
+    for (const [key, byMonth] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      const [dimension, groupName] = key.split('\u0000');
+      const annual = { nfs: 0, gross: 0, taxes: 0, net: 0 };
+      for (let month = 1; month <= 12; month++) {
+        const value = byMonth.get(month);
+        if (!value) continue;
+        result.push([monthLabels[month - 1], dimension, groupName, value.nfs, value.gross, value.taxes, value.net]);
+        annual.nfs += value.nfs;
+        annual.gross += value.gross;
+        annual.taxes += value.taxes;
+        annual.net += value.net;
+      }
+      result.push(['Total anual', dimension, groupName, annual.nfs, annual.gross, annual.taxes, annual.net]);
+    }
+    return result;
+  };
+
+  const result: AnalysisExcelSheet[] = [];
+  for (const config of Object.values(SERVICO_CONFIG)) {
+    const departmentRows = rows.filter(row => config.depts.includes(row.data['DEPARTAMENTO']?.trim() ?? ''));
+    const yearRows = departmentRows.filter(row => getYr(row) === year);
+    const headers = ['Período', 'Visão', 'Grupo', 'NFs', 'Receita bruta', 'Impostos', 'Receita líquida'];
+    const currencyColumns = [4, 5, 6];
+    result.push({
+      name: `${config.label} - Geral`,
+      title: `${brandLabel} — ${config.label} — Análise geral — ${year}`,
+      headers,
+      rows: createAnalysisRows(yearRows, false),
+      currencyColumns,
+      columnWidths: [16, 24, 34, 12, 20, 18, 20],
+    });
+    result.push({
+      name: `${config.label} - Consultores`,
+      title: `${brandLabel} — ${config.label} — Análise por consultor — ${year}`,
+      headers,
+      rows: createAnalysisRows(yearRows, true),
+      currencyColumns,
+      columnWidths: [16, 24, 34, 12, 20, 18, 20],
+    });
+  }
+  return result;
+}
+
 // ─── Componente principal ─────────────────────────────────────────────────────
-export default function VServicosAnalise() {
+export default function VServicosAnalise({ brandLabel = 'VW' }: { brandLabel?: 'VW' | 'Audi' }) {
   const [allRows, setAllRows]   = useState<VPecasRow[]>([]);
   const [loading, setLoading]   = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportYear, setExportYear] = useState(new Date().getFullYear());
   const [activeTab, setActiveTab] = useState<ServicoTab>('oficina');
   const [oficinaInnerTab, setOficinaInnerTab]       = useState<'analise' | 'consultor'>('analise');
   const [funilariaInnerTab, setFunilariaInnerTab]   = useState<'analise' | 'consultor'>('analise');
@@ -989,7 +1083,9 @@ export default function VServicosAnalise() {
 
   useEffect(() => {
     loadVPecasRows().then(rows => {
-      setAllRows(rows.filter(r => r.data['SERIE_NOTA_FISCAL'] === 'RPS'));
+      const serviceRows = rows.filter(r => r.data['SERIE_NOTA_FISCAL'] === 'RPS');
+      setAllRows(serviceRows);
+      setExportYear(latestPeriod(serviceRows).year);
       setLoading(false);
     });
   }, []);
@@ -997,6 +1093,24 @@ export default function VServicosAnalise() {
   const tabRows = useMemo(() =>
     filterByDepts(allRows, SERVICO_CONFIG[activeTab].depts)
   , [allRows, activeTab]);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await exportAnalysisWorkbook(
+        brandLabel,
+        'Servicos',
+        exportYear,
+        buildServiceExportSheets(allRows, exportYear, brandLabel),
+      );
+      toast.success(`Arquivo de análises de Serviços (${brandLabel}) exportado.`);
+    } catch (error) {
+      console.error('Erro ao exportar análises de Serviços:', error);
+      toast.error('Não foi possível exportar as análises de Serviços. Tente novamente.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -1037,6 +1151,14 @@ export default function VServicosAnalise() {
         <span className="ml-auto self-center text-[11px] text-slate-400 pr-1">
           {tabRows.length} NF{tabRows.length !== 1 ? 's' : ''} · Depts: {SERVICO_CONFIG[activeTab].depts.join(', ')}
         </span>
+        <button
+          onClick={handleExport}
+          disabled={exporting}
+          className="flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-wait disabled:opacity-60"
+        >
+          <Download className="h-3.5 w-3.5" />
+          {exporting ? 'Gerando...' : 'Exportar Excel'}
+        </button>
       </div>
 
       {/* Inner tabs da Oficina */}
@@ -1119,12 +1241,12 @@ export default function VServicosAnalise() {
 
       {/* Painel da sub-tab ativa */}
       {activeTab === 'oficina' && oficinaInnerTab === 'consultor'
-        ? <VServicosConsultorAnalise servicosRows={tabRows} pecasDepts={['104', '122']} />
+        ? <VServicosConsultorAnalise servicosRows={tabRows} pecasDepts={['104', '122']} onYearChange={setExportYear} />
         : activeTab === 'funilaria' && funilariaInnerTab === 'consultor'
-        ? <VServicosConsultorAnalise servicosRows={tabRows} pecasDepts={['106', '129']} />
+        ? <VServicosConsultorAnalise servicosRows={tabRows} pecasDepts={['106', '129']} onYearChange={setExportYear} />
         : activeTab === 'acessorios' && acessoriosInnerTab === 'consultor'
-        ? <VServicosConsultorAnalise servicosRows={tabRows} pecasDepts={['107']} />
-        : <ServicoPanel key={activeTab} rows={tabRows} color={SERVICO_CONFIG[activeTab].color} depts={SERVICO_CONFIG[activeTab].depts} />
+        ? <VServicosConsultorAnalise servicosRows={tabRows} pecasDepts={['107']} onYearChange={setExportYear} />
+        : <ServicoPanel key={activeTab} rows={tabRows} color={SERVICO_CONFIG[activeTab].color} depts={SERVICO_CONFIG[activeTab].depts} onYearChange={setExportYear} />
       }
     </div>
   );
