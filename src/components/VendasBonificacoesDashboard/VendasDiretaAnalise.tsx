@@ -10,7 +10,14 @@ import {
   ChevronDown, ChevronUp, Plus, Trash2, BarChart2, DollarSign,
   Percent, ShoppingCart,
 } from 'lucide-react';
-import { createAnalysisDataSheet, exportAnalysisWorkbook, type AnalysisExcelSheet } from './analysisExcelExport';
+import {
+  createAnalysisDataSheet,
+  createVehicleExecutiveSummarySheet,
+  exportAnalysisWorkbook,
+  type AnalysisExcelSheet,
+  type VehicleAnnualSummary,
+  type VehicleMonthlySummaryRow,
+} from './analysisExcelExport';
 import { loadVendasResultadoRows, type VendasResultadoRow } from './vendasResultadoStorage';
 import { loadGerentesSupervisores, applyGerenteSemComissao, type GerenteSupervisor } from './gerentesSupervisoresStorage';
 import {
@@ -538,9 +545,25 @@ async function exportExcel(
   periodLabel: string,
   records: { name: string; title: string; rows: readonly object[] }[],
 ): Promise<void> {
-  const sheets: AnalysisExcelSheet[] = records.map(record =>
-    createAnalysisDataSheet(record.name, `${record.title} - ${brandLabel} - ${periodLabel}`, record.rows),
+  const annualRecord = records.find(record => record.name === 'Resumo anual')?.rows[0] as VehicleAnnualSummary | undefined;
+  const monthlyRecord = records.find(record => record.name === 'Evolução mensal');
+  if (!annualRecord || !monthlyRecord) throw new Error('Não foi possível montar o resumo anual da exportação de VD/Frotista.');
+  const executiveSummary = createVehicleExecutiveSummarySheet(
+    brandLabel,
+    'VD Frotista',
+    year,
+    periodLabel,
+    annualRecord,
+    monthlyRecord.rows as readonly VehicleMonthlySummaryRow[],
   );
+  const sheets: AnalysisExcelSheet[] = [
+    executiveSummary,
+    ...records
+      .filter(record => record.name !== 'Resumo anual' && record.name !== 'Evolução mensal')
+      .map(record =>
+        createAnalysisDataSheet(record.name, `${record.title} - ${brandLabel} - ${periodLabel}`, record.rows),
+      ),
+  ];
   await exportAnalysisWorkbook(brandLabel, 'VD Frotista', year, sheets);
 }
 

@@ -9,7 +9,7 @@ import { loadVPecasRows, type VPecasRow } from './vPecasStorage';
 import VServicosConsultorAnalise from './VServicosConsultorAnalise';
 import { calcServicoValorVenda } from './vServicosCalculos';
 import { toast } from 'sonner';
-import { exportAnalysisWorkbook, type AnalysisExcelSheet } from './analysisExcelExport';
+import { createExecutiveSummarySheet, exportAnalysisWorkbook, type AnalysisExcelSheet } from './analysisExcelExport';
 
 // ─── Paleta ───────────────────────────────────────────────────────────────────
 const MS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
@@ -1080,6 +1080,41 @@ function buildServiceExportSheets(
   for (const config of Object.values(SERVICO_CONFIG)) {
     const departmentRows = rows.filter(row => config.depts.includes(row.data['DEPARTAMENTO']?.trim() ?? ''));
     const yearRows = departmentRows.filter(row => getYr(row) === year);
+    const annual = agg(yearRows);
+    const monthlySummary = monthLabels.map((label, index) => {
+      const monthAgg = agg(yearRows.filter(row => getMo(row) === index + 1));
+      return {
+        periodo: label,
+        nfs: monthAgg.nfs,
+        receitaBruta: monthAgg.valorVenda,
+        impostos: monthAgg.totalImpostos,
+        receitaLiquida: monthAgg.recLiq,
+        ticketMedio: monthAgg.nfs ? monthAgg.valorVenda / monthAgg.nfs : 0,
+      };
+    });
+    const annualSummary = [
+      ...monthlySummary,
+      {
+        periodo: 'Total anual',
+        nfs: annual.nfs,
+        receitaBruta: annual.valorVenda,
+        impostos: annual.totalImpostos,
+        receitaLiquida: annual.recLiq,
+        ticketMedio: annual.nfs ? annual.valorVenda / annual.nfs : 0,
+      },
+    ];
+    result.push(createExecutiveSummarySheet(
+      `${config.label} resumo`,
+      `${brandLabel} — ${config.label} — Resumo executivo — ${year}`,
+      `Consolidado anual e evolução mensal dos departamentos ${config.depts.join(', ')}.`,
+      [
+        { label: 'Notas fiscais', value: annual.nfs, format: 'number' },
+        { label: 'Receita bruta', value: annual.valorVenda, format: 'currency' },
+        { label: 'Total de impostos', value: annual.totalImpostos, format: 'currency' },
+        { label: 'Receita líquida', value: annual.recLiq, format: 'currency' },
+      ],
+      annualSummary,
+    ));
     const headers = [
       'Período', 'Visão', 'Grupo', 'NFs', 'Receita bruta', 'ISS', 'ICMS',
       'PIS', 'COFINS', 'DIFAL', 'Total impostos', 'Receita líquida', 'Ticket médio',

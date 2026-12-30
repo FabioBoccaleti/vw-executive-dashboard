@@ -24,7 +24,12 @@ import type { TaxaMLRow } from './taxaMercadoLivreStorage';
 import { loadTaxaEPecasRows } from './taxaEPecasStorage';
 import type { TaxaEPecasRow } from './taxaEPecasStorage';
 import { toast } from 'sonner';
-import { createAnalysisDataSheet, exportAnalysisWorkbook, type AnalysisExcelSheet } from './analysisExcelExport';
+import {
+  createAnalysisDataSheet,
+  createExecutiveSummarySheet,
+  exportAnalysisWorkbook,
+  type AnalysisExcelSheet,
+} from './analysisExcelExport';
 
 // ─── Paleta ───────────────────────────────────────────────────────────────────
 const MS = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
@@ -327,20 +332,32 @@ function buildPecasExportSheets(datasets: ExportDataset[], year: number, taxaCon
     target.cost += value.cost;
     target.profit += value.profit;
   };
-  const summaries: Record<string, string | number>[] = [];
   const sheets: AnalysisExcelSheet[] = [];
+  const sheetNames: Record<string, string> = {
+    'Análise por NF': 'Vendas por NF',
+    'Análise por Item': 'Itens de Peças',
+    'Seguradora Balcão': 'Seguradora balcão',
+    'Itens Seguradora': 'Itens seguradora',
+    'Mercado Livre': 'Mercado Livre',
+    'E-Peças': 'E-Peças',
+    'Venda de Produtos': 'Produtos monitorados',
+  };
 
   for (const dataset of datasets) {
     const rows = dataset.rows.filter(row => getExportPeriod(row).year === year);
     const itemDataset = dataset.fields === PECAS_ITEM_EXPORT_FIELDS;
     const byMonth = Array.from({ length: 12 }, emptyTotals);
-    const groups = new Map<string, Map<string, Totals>>([
-      ['Departamento', new Map()],
-      ['Vendedor', new Map()],
-      ['Cliente', new Map()],
-      ['Estado', new Map()],
-      [itemDataset ? 'Item' : 'Tipo de transação', new Map()],
-    ]);
+    const groups = new Map<string, Map<string, Totals>>();
+    const groupDimensions = [
+      { label: 'Departamento', getKey: (data: Record<string, string>) => data['NOME_DEPARTAMENTO']?.trim() || deptName(data['DEPARTAMENTO']?.trim() || '(sem departamento)') },
+      { label: 'Vendedor', getKey: (data: Record<string, string>) => data['NOME_VENDEDOR']?.trim() || '(sem vendedor)' },
+      { label: 'Cliente', getKey: (data: Record<string, string>) => data['NOME_CLIENTE']?.trim() || '(sem cliente)' },
+      { label: 'UF', getKey: (data: Record<string, string>) => data['ESTADO']?.trim() || '(sem UF)' },
+      itemDataset
+        ? { label: 'Item', getKey: (data: Record<string, string>) => [data['ITEM_ESTOQUE_PUB']?.trim(), data['DES_ITEM_ESTOQUE']?.trim()].filter(Boolean).join(' — ') || '(sem item)' }
+        : { label: 'Transação', getKey: (data: Record<string, string>) => data['NOME_TIPO_TRANSACAO']?.trim() || transacaoName(data['TIPO_TRANSACAO']?.trim() || '(sem transação)') },
+    ];
+    groupDimensions.forEach(dimension => groups.set(dimension.label, new Map()));
 
     for (const row of rows) {
       const { month } = getExportPeriod(row);
@@ -373,17 +390,9 @@ function buildPecasExportSheets(datasets: ExportDataset[], year: number, taxaCon
         profit,
       };
       addTotals(byMonth[month - 1], value);
-      const keys = [
-        d['DEPARTAMENTO']?.trim() || '(sem departamento)',
-        d['NOME_VENDEDOR']?.trim() || '(sem vendedor)',
-        d['NOME_CLIENTE']?.trim() || '(sem cliente)',
-        d['ESTADO']?.trim() || '(sem UF)',
-        itemDataset
-          ? [d['ITEM_ESTOQUE_PUB']?.trim(), d['DES_ITEM_ESTOQUE']?.trim()].filter(Boolean).join(' - ') || '(sem item)'
-          : d['TIPO_TRANSACAO']?.trim() || '(sem transação)',
-      ];
-      [...groups.entries()].forEach(([dimension, dimensionGroups], index) => {
-        const key = keys[index];
+      groupDimensions.forEach(dimension => {
+        const dimensionGroups = groups.get(dimension.label)!;
+        const key = dimension.getKey(d);
         const total = dimensionGroups.get(key) ?? emptyTotals();
         addTotals(total, value);
         dimensionGroups.set(key, total);
@@ -394,62 +403,46 @@ function buildPecasExportSheets(datasets: ExportDataset[], year: number, taxaCon
       addTotals(acc, month);
       return acc;
     }, emptyTotals());
+    const analysisRows: Record<string, string | number>[] = [];
+    const toRecord = (visao: string, periodo: string, grupo: string, total: Totals) => ({
+      visao,
+      periodo,
+      grupo,
+      registros: total.records,
+      unidades: total.units,
+      receitaBruta: total.gross,
+      impostos: total.taxes,
+      receitaLiquida: total.net,
+      custoETaxas: total.cost,
+      lucroBruto: total.profit,
+      margemPct: total.net ? total.profit / total.net * 100 : 0,
+    });
 
     byMonth.forEach((month, index) => {
-      summaries.push({
-        analise: dataset.name,
-        periodo: monthLabels[index],
-        registros: month.records,
-        unidades: month.units,
-        receitaBruta: month.gross,
-        impostos: month.taxes,
-        receitaLiquida: month.net,
-        custoETaxas: month.cost,
-        lucroBruto: month.profit,
-        margemPct: month.net ? month.profit / month.net * 100 : 0,
-      });
+      analysisRows.push(toRecord('Evolução mensal', monthLabels[index], 'Total geral', month));
     });
-    summaries.push({
-      analise: dataset.name,
-      periodo: 'Total anual',
-      registros: annual.records,
-      unidades: annual.units,
-      receitaBruta: annual.gross,
-      impostos: annual.taxes,
-      receitaLiquida: annual.net,
-      custoETaxas: annual.cost,
-      lucroBruto: annual.profit,
-      margemPct: annual.net ? annual.profit / annual.net * 100 : 0,
-    });
+    analysisRows.push(toRecord('Evolução mensal', 'Total anual', 'Total geral', annual));
 
-    for (const [dimension, dimensionGroups] of groups) {
+    for (const dimension of groupDimensions) {
+      const dimensionGroups = groups.get(dimension.label)!;
       const records = [...dimensionGroups.entries()]
         .map(([group, total]) => ({
-          grupo: group,
-          registros: total.records,
-          unidades: total.units,
-          receitaBruta: total.gross,
-          impostos: total.taxes,
-          receitaLiquida: total.net,
-          custoETaxas: total.cost,
-          lucroBruto: total.profit,
-          margemPct: total.net ? total.profit / total.net * 100 : 0,
+          group,
+          total,
         }))
-        .sort((a, b) => b.receitaLiquida - a.receitaLiquida);
-      const safePrefix = dataset.name.slice(0, 17);
-      const sheetName = `${safePrefix} ${dimension}`.slice(0, 31);
-      sheets.push(createAnalysisDataSheet(
-        sheetName,
-        `${dataset.name} — ${dimension} — ${year} — dados completos`,
-        records,
-      ));
+        .sort((a, b) => b.total.net - a.total.net);
+      records.forEach(({ group, total }) => {
+        analysisRows.push(toRecord(dimension.label, 'Ano', group, total));
+      });
     }
+    sheets.push(createAnalysisDataSheet(
+      sheetNames[dataset.name] ?? dataset.name,
+      `${sheetNames[dataset.name] ?? dataset.name} — evolução mensal e rankings completos — ${year}`,
+      analysisRows,
+    ));
   }
 
-  return [
-    createAnalysisDataSheet('Resumo mensal e anual', `Peças ${year} — visão mensal e total anual`, summaries),
-    ...sheets,
-  ];
+  return sheets;
 }
 
 // ─── Componente principal ─────────────────────────────────────────────────────
@@ -1010,45 +1003,185 @@ export default function VPecasAnalise({ brandLabel = 'VW' }: { brandLabel?: 'VW'
         { name: 'Venda de Produtos', rows: monitoredRows, fields: PECAS_ITEM_EXPORT_FIELDS },
       ];
       const annualTaxaContext = buildTaxaContext(taxaMLRows, taxaEPRows, overrides, year, null);
-      const pivotExportRows = pecasPivotData.rows.map(row => {
-        const result: Record<string, string | number> = { grupo: row.name };
-        for (const monthNumber of pecasPivotData.activeMeses) {
-          const monthLabel = MS[monthNumber - 1];
-          const values = row.cells[monthNumber];
-          result[`${monthLabel} Receita bruta`] = values?.recBruta ?? 0;
-          result[`${monthLabel} Margem %`] = values?.lbPct ?? 0;
-          result[`${monthLabel} Resultado %`] = values?.resPct ?? 0;
-        }
-        result['Total anual Receita bruta'] = row.total.recBruta;
-        result['Total anual Margem %'] = row.total.lbPct;
-        result['Total anual Resultado %'] = row.total.resPct;
-        return result;
-      });
-      const pivotTotals: Record<string, string | number> = { grupo: 'Total geral' };
-      for (const monthNumber of pecasPivotData.activeMeses) {
-        const monthLabel = MS[monthNumber - 1];
-        const values = pecasPivotData.monthTotals[monthNumber];
-        pivotTotals[`${monthLabel} Receita bruta`] = values?.recBruta ?? 0;
-        pivotTotals[`${monthLabel} Margem %`] = values?.lbPct ?? 0;
-        pivotTotals[`${monthLabel} Resultado %`] = values?.resPct ?? 0;
-      }
-      pivotTotals['Total anual Receita bruta'] = pecasPivotData.grandTotal.recBruta;
-      pivotTotals['Total anual Margem %'] = pecasPivotData.grandTotal.lbPct;
-      pivotTotals['Total anual Resultado %'] = pecasPivotData.grandTotal.resPct;
-      const parentAnalysisSheets = [
-        createAnalysisDataSheet('Indicadores Peças', `Indicadores de Peças — ${year} — ${month === null ? 'ano' : MS[month - 1]}`, [metrics]),
-        createAnalysisDataSheet('Resumo anual', `Indicadores consolidados de Peças — ${year}`, [agg(yearRows, annualTaxaContext)]),
-        createAnalysisDataSheet('Evolução mensal', `Evolução mensal — Peças — ${year}`, monthlyData),
-        createAnalysisDataSheet('Departamento', `Vendas por departamento — ${year}`, deptData),
-        createAnalysisDataSheet('Matriz anual', `Comparativo ${pecasPivotGroupBy === 'dept' ? 'por departamento' : 'por transação'} — Peças — ${year}`, pivotExportRows),
-        createAnalysisDataSheet('Totais da matriz', `Totais da matriz mensal — Peças — ${year}`, [pivotTotals]),
-        createAnalysisDataSheet('Composição impostos', `Composição dos impostos — ${year}`, impostosData),
-        createAnalysisDataSheet('Análise de risco', `Risco por departamento — ${year}`, deptRiskData),
-        createAnalysisDataSheet('Tipo de transação', `Vendas por tipo de transação — ${year}`, transacaoData),
-        createAnalysisDataSheet('Resumo de itens', `Indicadores de itens — ${year}`, [itemKpis]),
+      const annualMetrics = agg(yearRows, annualTaxaContext);
+      if (!annualMetrics) throw new Error(`Não há vendas de Peças para exportar em ${year}.`);
+      const executiveRows = [
+        ...monthlyData.map(row => ({
+          periodo: row.label,
+          nfs: row.nfs,
+          valorVenda: row.valorVenda,
+          recLiq: row.recLiq,
+          lucroBruto: row.lucroBruto,
+          lbPct: row.lbPct,
+        })),
+        {
+          periodo: 'Total anual',
+          nfs: annualMetrics.nfs,
+          valorVenda: annualMetrics.valorVenda,
+          recLiq: annualMetrics.recLiq,
+          lucroBruto: annualMetrics.lucroBruto,
+          lbPct: annualMetrics.lbPct,
+        },
       ];
+      const executiveSheet = createExecutiveSummarySheet(
+        'Resumo executivo',
+        `${brandLabel} — Peças — ${year}`,
+        `Consolidado anual. A tabela abaixo mostra a evolução mensal e o total do exercício.`,
+        [
+          { label: 'Notas fiscais', value: annualMetrics.nfs, format: 'number' },
+          { label: 'Receita bruta', value: annualMetrics.valorVenda, format: 'currency' },
+          { label: 'Receita líquida', value: annualMetrics.recLiq, format: 'currency' },
+          { label: 'Lucro bruto', value: annualMetrics.lucroBruto, format: 'currency' },
+        ],
+        executiveRows,
+      );
+
+      const annualTaxTotal = annualMetrics.icms + annualMetrics.pis + annualMetrics.cofins + annualMetrics.difal;
+      const annualTaxRows = [
+        { nome: 'ICMS', valor: annualMetrics.icms },
+        { nome: 'PIS', valor: annualMetrics.pis },
+        { nome: 'COFINS', valor: annualMetrics.cofins },
+        { nome: 'DIFAL', valor: annualMetrics.difal },
+      ].map(tax => ({
+        secao: 'Composição tributária',
+        grupo: tax.nome,
+        registros: annualMetrics.nfs,
+        valor: tax.valor,
+        participacaoPct: annualTaxTotal ? tax.valor / annualTaxTotal * 100 : 0,
+      }));
+
+      const annualRiskGroups = new Map<string, {
+        total: number;
+        withPrej: number;
+        sumPrej: number;
+        gt5: number;
+        gt10: number;
+        gt15: number;
+        gt20: number;
+        gt25: number;
+      }>();
+      for (const row of yearRows) {
+        const department = normDept(row.data['DEPARTAMENTO']?.trim() || '(sem departamento)');
+        const risk = annualRiskGroups.get(department) ?? {
+          total: 0, withPrej: 0, sumPrej: 0, gt5: 0, gt10: 0, gt15: 0, gt20: 0, gt25: 0,
+        };
+        const taxa = rowTaxa(row.data, annualTaxaContext);
+        const calc = calcPecas(row.data, taxa.taxaML, taxa.taxaEP);
+        risk.total++;
+        if (calc.lucroBruto < 0) {
+          risk.withPrej++;
+          risk.sumPrej += calc.lucroBruto;
+          if (calc.recLiq !== 0 && Math.abs(calc.lucroBruto / calc.recLiq * 100) > 5) risk.gt5++;
+          if (calc.recLiq !== 0 && Math.abs(calc.lucroBruto / calc.recLiq * 100) > 10) risk.gt10++;
+          if (calc.recLiq !== 0 && Math.abs(calc.lucroBruto / calc.recLiq * 100) > 15) risk.gt15++;
+          if (calc.recLiq !== 0 && Math.abs(calc.lucroBruto / calc.recLiq * 100) > 20) risk.gt20++;
+          if (calc.recLiq !== 0 && Math.abs(calc.lucroBruto / calc.recLiq * 100) > 25) risk.gt25++;
+        }
+        annualRiskGroups.set(department, risk);
+      }
+      const annualRiskRows = [...annualRiskGroups.entries()].map(([department, risk]) => ({
+        secao: 'Risco de prejuízo',
+        grupo: deptName(department),
+        registros: risk.total,
+        nfsComPrejuizo: risk.withPrej,
+        prejuizoPct: risk.total ? risk.withPrej / risk.total * 100 : 0,
+        prejuizoTotal: risk.sumPrej,
+        acima5: risk.gt5,
+        acima10: risk.gt10,
+        acima15: risk.gt15,
+        acima20: risk.gt20,
+        acima25: risk.gt25,
+      }));
+
+      const itemYearRows = allItemRows.filter(row => getItemYr(row) === year);
+      const annualItemSummary = itemYearRows.reduce((summary, row) => {
+        const calc = calcItem(row.data);
+        summary.receitaLiquida += calc.recLiq;
+        summary.lucroBruto += calc.lucroBruto;
+        if (calc.lucroBruto > 0) summary.comLucro++;
+        else if (calc.lucroBruto < 0) {
+          summary.comPrejuizo++;
+          summary.totalPrejuizo += calc.lucroBruto;
+        }
+        return summary;
+      }, { registros: 0, comLucro: 0, comPrejuizo: 0, receitaLiquida: 0, lucroBruto: 0, totalPrejuizo: 0 });
+      annualItemSummary.registros = itemYearRows.length;
+      const annualItemRow = [{
+        secao: 'Desempenho de itens',
+        grupo: 'Total anual',
+        registros: annualItemSummary.registros,
+        itensComPrejuizo: annualItemSummary.comPrejuizo,
+        prejuizoPct: annualItemSummary.registros ? annualItemSummary.comPrejuizo / annualItemSummary.registros * 100 : 0,
+        prejuizoTotal: annualItemSummary.totalPrejuizo,
+        receitaLiquida: annualItemSummary.receitaLiquida,
+        lucroBruto: annualItemSummary.lucroBruto,
+        margemPct: annualItemSummary.receitaLiquida ? annualItemSummary.lucroBruto / annualItemSummary.receitaLiquida * 100 : 0,
+      }];
+
+      const performanceSheet = createAnalysisDataSheet(
+        'Impostos e risco',
+        `Impostos, risco e desempenho de itens — ${year}`,
+        [...annualTaxRows, ...annualRiskRows, ...annualItemRow],
+      );
+
+      type MonthlyGroupTotals = { nfs: number; gross: number; net: number; profit: number };
+      const groupByMonth = new Map<string, Map<number, MonthlyGroupTotals>>();
+      for (const row of yearRows) {
+        const monthNumber = getMo(row);
+        if (monthNumber < 1 || monthNumber > 12) continue;
+        const group = pecasPivotGroupBy === 'dept'
+          ? deptName(row.data['DEPARTAMENTO']?.trim() || '(sem departamento)')
+          : transacaoName(row.data['TIPO_TRANSACAO']?.trim() || '(sem transação)');
+        const monthlyGroups = groupByMonth.get(group) ?? new Map<number, MonthlyGroupTotals>();
+        const total = monthlyGroups.get(monthNumber) ?? { nfs: 0, gross: 0, net: 0, profit: 0 };
+        const taxa = rowTaxa(row.data, annualTaxaContext);
+        const calc = calcPecas(row.data, taxa.taxaML, taxa.taxaEP);
+        total.nfs++;
+        total.gross += calc.valorVenda;
+        total.net += calc.recLiq;
+        total.profit += calc.lucroBruto;
+        monthlyGroups.set(monthNumber, total);
+        groupByMonth.set(group, monthlyGroups);
+      }
+      const monthlyGroupRows: Record<string, string | number>[] = [];
+      for (const [group, months] of groupByMonth) {
+        const annualGroup = { nfs: 0, gross: 0, net: 0, profit: 0 };
+        for (const [monthNumber, value] of [...months.entries()].sort(([a], [b]) => a - b)) {
+          monthlyGroupRows.push({
+            grupo: group,
+            periodo: MS[monthNumber - 1],
+            nfs: value.nfs,
+            receitaBruta: value.gross,
+            receitaLiquida: value.net,
+            lucroBruto: value.profit,
+            margemLiquidaPct: value.net ? value.profit / value.net * 100 : 0,
+            margemBrutaPct: value.gross ? value.profit / value.gross * 100 : 0,
+          });
+          annualGroup.nfs += value.nfs;
+          annualGroup.gross += value.gross;
+          annualGroup.net += value.net;
+          annualGroup.profit += value.profit;
+        }
+        monthlyGroupRows.push({
+          grupo: group,
+          periodo: 'Total anual',
+          nfs: annualGroup.nfs,
+          receitaBruta: annualGroup.gross,
+          receitaLiquida: annualGroup.net,
+          lucroBruto: annualGroup.profit,
+          margemLiquidaPct: annualGroup.net ? annualGroup.profit / annualGroup.net * 100 : 0,
+          margemBrutaPct: annualGroup.gross ? annualGroup.profit / annualGroup.gross * 100 : 0,
+        });
+      }
+      const monthlyComparisonSheet = createAnalysisDataSheet(
+        'Evolução por grupo',
+        `Evolução mensal por ${pecasPivotGroupBy === 'dept' ? 'departamento' : 'tipo de transação'} — ${year}`,
+        monthlyGroupRows,
+      );
       const sheets = [
-        ...parentAnalysisSheets,
+        executiveSheet,
+        performanceSheet,
+        monthlyComparisonSheet,
         ...buildPecasExportSheets(datasets, year, annualTaxaContext),
       ].map(sheet => ({
         ...sheet,

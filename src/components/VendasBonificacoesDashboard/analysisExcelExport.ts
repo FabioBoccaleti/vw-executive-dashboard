@@ -6,6 +6,10 @@ export interface AnalysisExcelSheet {
   title: string;
   headers: string[];
   rows: (string | number | boolean | null)[][];
+  executiveSummary?: {
+    subtitle: string;
+    kpis: { label: string; value: number; format: 'currency' | 'percentage' | 'number' }[];
+  };
   currencyColumns?: number[];
   percentageColumns?: number[];
   columnWidths?: number[];
@@ -22,6 +26,7 @@ function flattenRecord(
   }
   if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
     for (const [key, nested] of Object.entries(value)) {
+      if (/^(color|fill|stroke)$/i.test(key)) continue;
       flattenRecord(nested, prefix ? `${prefix} / ${key}` : key, result);
     }
     return;
@@ -34,17 +39,95 @@ function flattenRecord(
 
 function formatHeader(key: string): string {
   const known: Record<string, string> = {
+    acima5: 'NFs com prejuízo acima de 5%',
+    acima10: 'NFs com prejuízo acima de 10%',
+    acima15: 'NFs com prejuízo acima de 15%',
+    acima20: 'NFs com prejuízo acima de 20%',
+    acima25: 'NFs com prejuízo acima de 25%',
+    analise: 'Análise',
+    average: 'Média',
+    ano: 'Ano',
+    brand: 'Marca',
+    bonus: 'Bônus',
+    code: 'Código',
+    category: 'Análise',
+    cliente: 'Cliente',
+    cofins: 'COFINS',
+    comLucro: 'NFs com lucro',
+    comPrejuizo: 'NFs com prejuízo',
+    cost: 'Custo',
+    custoETaxas: 'Custo e taxas',
+    dept: 'Departamento',
+    difal: 'DIFAL',
+    familia: 'Família',
+    family: 'Família',
+    gross: 'Receita bruta',
+    group: 'Grupo',
+    grupo: 'Grupo',
+    icms: 'ICMS',
+    impostos: 'Impostos',
+    iss: 'ISS',
+    itensComPrejuizo: 'Itens com prejuízo',
+    lb: 'Lucro bruto',
+    lbPct: 'Margem bruta (%)',
     label: 'Período',
+    lucroBruto: 'Lucro bruto',
+    margemPct: 'Margem (%)',
+    margemBrutaPct: 'Margem sobre receita bruta (%)',
+    margemLiquidaPct: 'Margem sobre receita líquida (%)',
+    mediaDias: 'Média de dias',
+    medianaDias: 'Mediana de dias',
     mes: 'Mês',
     dia: 'Dia',
+    month: 'Mês',
+    model: 'Modelo',
+    modelo: 'Modelo',
     name: 'Nome',
     nfs: 'Nº de NFs',
-    vol: 'Volume',
+    nfsComPrejuizo: 'NFs com prejuízo',
+    net: 'Receita líquida',
+    netVol: 'Volume líquido',
+    year: 'Ano',
+    seller: 'Vendedor',
+    vendedor: 'Vendedor',
+    uf: 'UF',
+    period: 'Período',
+    periodo: 'Período',
+    pis: 'PIS',
+    participacaoPct: 'Participação (%)',
+    prejuizoPct: 'Com prejuízo (%)',
+    prejuizoTotal: 'Prejuízo total',
+    pctGt5: 'NFs com prejuízo > 5% (%)',
+    pctGt10: 'NFs com prejuízo > 10% (%)',
+    pctGt15: 'NFs com prejuízo > 15% (%)',
+    pctGt20: 'NFs com prejuízo > 20% (%)',
+    pctGt25: 'NFs com prejuízo > 25% (%)',
+    pctPrej: 'NFs com prejuízo (%)',
+    profit: 'Lucro bruto',
     qtd: 'Quantidade',
     recLiq: 'Receita líquida',
-    lbPct: '% lucro bruto',
-    marg: 'Margem %',
-    margPct: 'Margem %',
+    receitaBruta: 'Receita bruta',
+    receitaLiquida: 'Receita líquida',
+    records: 'Registros',
+    registros: 'Registros',
+    res: 'Resultado',
+    resPct: 'Resultado (%)',
+    result: 'Resultado',
+    sumPrej: 'Prejuízo total',
+    taxes: 'Impostos',
+    totalImpostos: 'Total de impostos',
+    ticket: 'Ticket médio',
+    ticketMedio: 'Ticket médio',
+    vol: 'Volume',
+    valor: 'Valor',
+    value: 'Valor',
+    visao: 'Visão',
+    units: 'Unidades',
+    unidades: 'Unidades',
+    valorVenda: 'Receita bruta',
+    withPrej: 'NFs com prejuízo',
+    marg: 'Margem (%)',
+    margPct: 'Margem (%)',
     total: 'Total',
   };
   if (known[key]) return known[key];
@@ -76,7 +159,8 @@ export function createAnalysisDataSheet<T extends object>(
   const headers = keys.map(formatHeader);
   const rows = flattened.map(record => keys.map(key => record[key] ?? null));
   const currencyColumns = keys
-    .map((key, index) => /receita|valor|lucro|custo|imposto|taxa|juros|comiss|com\b|dsr|prov|enc|bonus|ticket|resultado|remuneracao|desp|blind|fin|salario|^lb$|^res$/i.test(key) ? index : -1)
+    .map((key, index) => /receita|valor|lucro|custo|imposto|taxa|juros|comiss|com\b|dsr|prov|enc|bonus|ticket|resultado|remuneracao|desp|blind|fin|salario|prejuizoTotal|sumPrej|^lb$|^res$|^value$/i.test(key)
+      && !/pct|percent|marg|%/i.test(key) ? index : -1)
     .filter(index => index >= 0);
   const percentageColumns = keys
     .map((key, index) => /pct|percent|marg|%/i.test(key) ? index : -1)
@@ -89,6 +173,71 @@ export function createAnalysisDataSheet<T extends object>(
     currencyColumns,
     percentageColumns,
   };
+}
+
+export function createExecutiveSummarySheet<T extends object>(
+  name: string,
+  title: string,
+  subtitle: string,
+  kpis: { label: string; value: number; format: 'currency' | 'percentage' | 'number' }[],
+  records: readonly T[],
+): AnalysisExcelSheet {
+  return {
+    ...createAnalysisDataSheet(name, title, records),
+    executiveSummary: { subtitle, kpis },
+  };
+}
+
+export interface VehicleMonthlySummaryRow {
+  label: string;
+  vol: number;
+  recLiq: number;
+  lb: number;
+  lcb: number;
+  res: number;
+  marg: number;
+}
+
+export interface VehicleAnnualSummary {
+  netVol: number;
+  recLiq: number;
+  lb: number;
+  lcb: number;
+  res: number;
+  marg: number;
+}
+
+export function createVehicleExecutiveSummarySheet(
+  brand: 'VW' | 'Audi',
+  department: string,
+  year: number,
+  periodLabel: string,
+  annual: VehicleAnnualSummary,
+  monthly: readonly VehicleMonthlySummaryRow[],
+): AnalysisExcelSheet {
+  return createExecutiveSummarySheet(
+    'Resumo executivo',
+    `Resumo executivo — ${department} — ${brand} — ${year}`,
+    `Filtro selecionado: ${periodLabel}. A tabela inclui os 12 meses e o consolidado anual.`,
+    [
+      { label: 'Volume líquido anual', value: annual.netVol, format: 'number' },
+      { label: 'Receita líquida anual', value: annual.recLiq, format: 'currency' },
+      { label: 'Resultado anual', value: annual.res, format: 'currency' },
+      { label: 'Margem anual', value: annual.marg, format: 'percentage' },
+    ],
+    [
+      ...monthly,
+      {
+        label: 'Total anual',
+        vol: annual.netVol,
+        recLiq: annual.recLiq,
+        lb: annual.lb,
+        lcb: annual.lcb,
+        res: annual.res,
+        marg: annual.marg,
+      },
+    ],
+  );
 }
 
 const fill = (argb: string): ExcelJS.Fill => ({
@@ -110,12 +259,37 @@ export async function exportAnalysisWorkbook(
   workbook.created = new Date();
   workbook.subject = `Análises de ${department} - ${brand} - ${year}`;
 
+  const usedNames = new Set<string>();
   for (const sheet of sheets) {
-    const worksheet = workbook.addWorksheet(sheet.name.slice(0, 31), {
-      views: [{ state: 'frozen', ySplit: 2 }],
+    const baseName = sheet.name.replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 31) || 'Análise';
+    let worksheetName = baseName;
+    let suffix = 2;
+    while (usedNames.has(worksheetName.toLocaleLowerCase('pt-BR'))) {
+      const suffixText = ` (${suffix++})`;
+      worksheetName = `${baseName.slice(0, 31 - suffixText.length)}${suffixText}`;
+    }
+    usedNames.add(worksheetName.toLocaleLowerCase('pt-BR'));
+
+    const headerRow = sheet.executiveSummary ? 7 : 2;
+    const worksheet = workbook.addWorksheet(worksheetName, {
+      views: [{ state: 'frozen', ySplit: headerRow }],
+      properties: sheet.executiveSummary ? { tabColor: { argb: 'FF0F766E' } } : {},
     });
+    worksheet.showGridLines = false;
+    worksheet.pageSetup = {
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      paperSize: 9,
+    };
+    worksheet.headerFooter.oddFooter = '&A  |  Página &P de &N';
+
+    const titleColumnCount = sheet.executiveSummary
+      ? Math.max(sheet.headers.length, sheet.executiveSummary.kpis.length * 2)
+      : sheet.headers.length;
     const title = worksheet.addRow([sheet.title]);
-    worksheet.mergeCells(1, 1, 1, sheet.headers.length);
+    worksheet.mergeCells(1, 1, 1, titleColumnCount);
     title.height = 28;
     title.eachCell(cell => {
       cell.fill = fill('FF17365D');
@@ -123,7 +297,51 @@ export async function exportAnalysisWorkbook(
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
     });
 
-    const header = worksheet.addRow(sheet.headers);
+    if (sheet.executiveSummary) {
+      const subtitle = worksheet.getCell(2, 1);
+      subtitle.value = sheet.executiveSummary.subtitle;
+      subtitle.font = { color: { argb: 'FF475569' }, italic: true, size: 10 };
+      worksheet.mergeCells(2, 1, 2, titleColumnCount);
+      worksheet.getRow(3).height = 8;
+
+      const cardColors = ['FF0F766E', 'FF1D4ED8', 'FF7C3AED', 'FFB45309'];
+      sheet.executiveSummary.kpis.forEach((kpi, index) => {
+        const firstColumn = index * 2 + 1;
+        const lastColumn = firstColumn + 1;
+        worksheet.mergeCells(4, firstColumn, 4, lastColumn);
+        worksheet.mergeCells(5, firstColumn, 5, lastColumn);
+        const labelCell = worksheet.getCell(4, firstColumn);
+        const valueCell = worksheet.getCell(5, firstColumn);
+        labelCell.value = kpi.label;
+        valueCell.value = kpi.value;
+        const cardColor = cardColors[index % cardColors.length];
+        for (let column = firstColumn; column <= lastColumn; column++) {
+          for (const rowNumber of [4, 5]) {
+            const cell = worksheet.getCell(rowNumber, column);
+            cell.fill = fill(cardColor);
+            cell.border = {
+              left: { style: 'thin', color: { argb: 'FFFFFFFF' } },
+              right: { style: 'thin', color: { argb: 'FFFFFFFF' } },
+            };
+          }
+        }
+        labelCell.font = { bold: true, color: { argb: 'FFE2E8F0' }, size: 9 };
+        labelCell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        valueCell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 16 };
+        valueCell.alignment = { vertical: 'middle', horizontal: 'center' };
+        if (kpi.format === 'currency') valueCell.numFmt = '"R$" #,##0.00;[Red]-"R$" #,##0.00';
+        else if (kpi.format === 'percentage') valueCell.numFmt = '0.0"%"';
+        else valueCell.numFmt = '#,##0;[Red]-#,##0';
+      });
+      worksheet.getRow(4).height = 24;
+      worksheet.getRow(5).height = 34;
+      worksheet.getRow(6).height = 10;
+    }
+
+    const header = worksheet.getRow(headerRow);
+    sheet.headers.forEach((headerText, index) => {
+      header.getCell(index + 1).value = headerText;
+    });
     header.height = 24;
     header.eachCell(cell => {
       cell.fill = fill('FF2563EB');
@@ -145,7 +363,7 @@ export async function exportAnalysisWorkbook(
           };
           if (sheet.currencyColumns?.includes(columnIndex - 1)) cell.numFmt = '"R$" #,##0.00';
           if (sheet.percentageColumns?.includes(columnIndex - 1)) cell.numFmt = '0.0"%"';
-          if (values.includes('Total anual')) {
+          if (values.some(value => typeof value === 'string' && /total anual|total geral/i.test(value))) {
             cell.font = { bold: true, color: { argb: 'FF17365D' } };
             cell.border = { top: { style: 'thin', color: { argb: 'FF94A3B8' } } };
           }
@@ -153,13 +371,15 @@ export async function exportAnalysisWorkbook(
       });
     }
 
-    worksheet.columns = sheet.headers.map((headerText, index) => ({
-      width: sheet.columnWidths?.[index] ?? Math.min(Math.max(headerText.length + 3, 14), 36),
+    worksheet.columns = Array.from({ length: titleColumnCount }, (_, index) => ({
+      width: index < sheet.headers.length
+        ? sheet.columnWidths?.[index] ?? Math.min(Math.max(sheet.headers[index].length + 3, 14), 36)
+        : 15,
     }));
     if (sheet.rows.length > 0) {
       worksheet.autoFilter = {
-        from: { row: 2, column: 1 },
-        to: { row: sheet.rows.length + 2, column: sheet.headers.length },
+        from: { row: headerRow, column: 1 },
+        to: { row: sheet.rows.length + headerRow, column: sheet.headers.length },
       };
     }
   }
